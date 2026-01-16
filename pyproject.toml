@@ -6,7 +6,16 @@ authors = [
     { name = "copilot-swe-agent[bot]", email = "198982749+Copilot@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "camel-ai>=0.2.82",
+    "chromadb>=0.6.0",
+    "sentence-transformers>=3.0.0",
+    "PyPDF2>=3.0.0",
+    "pypdf>=5.0.0",
+    "rank-bm25>=0.2.2",
+    "numpy>=1.24.0",
+    "python-dotenv>=1.0.0",
+]
 
 [project.scripts]
 eco-policy-agent = "eco_policy_agent:main"
