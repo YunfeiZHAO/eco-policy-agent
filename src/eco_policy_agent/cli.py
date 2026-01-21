@@ -5,10 +5,14 @@ Command-line interface for the policy document RAG system.
 import argparse
 from pathlib import Path
 from typing import Optional
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 from eco_policy_agent.rag.pipeline import RAGPipeline, ChunkingStrategy
 from eco_policy_agent.agents.policy_agent import PolicyDocumentAgent
-from camel.types import ModelType
+from camel.types import ModelType, ModelPlatformType
 
 
 def index_command(args) -> None:
@@ -83,11 +87,35 @@ def query_command(args) -> None:
     else:
         print("Warning: No index metadata found, assuming indexes exist")
 
+    # Rebuild BM25 index if not already indexed
+    if pipeline.bm25_search.bm25 is None and pipeline.vector_store.count() > 0:
+        print("Rebuilding BM25 index from vector store...")
+        results = pipeline.vector_store.collection.get()
+        documents = []
+        for i, doc_id in enumerate(results['ids']):
+            metadata = results['metadatas'][i] if results['metadatas'] else {}
+            documents.append({
+                'id': doc_id,
+                'content': results['documents'][i] if results['documents'] else '',
+                'metadata': metadata
+            })
+        pipeline.bm25_search.index_documents(documents)
+        print(f"BM25 index ready with {len(documents)} documents")
+
+        # Reinitialize hybrid searcher
+        from eco_policy_agent.rag.hybrid_search import HybridSearcher
+        pipeline.hybrid_searcher = HybridSearcher(
+            vector_store=pipeline.vector_store,
+            bm25_search=pipeline.bm25_search,
+            alpha=pipeline.hybrid_alpha,
+        )
+
     # Initialize agent
     print("Initializing policy agent...")
     agent = PolicyDocumentAgent(
         rag_pipeline=pipeline,
-        model_type=ModelType(args.model_type),
+        model_type=getattr(ModelType, args.model_type),
+        model_platform=getattr(ModelPlatformType, args.model_platform),
     )
 
     # Query
@@ -125,11 +153,35 @@ def interactive_command(args) -> None:
     else:
         print("Warning: No index metadata found")
 
+    # Rebuild BM25 index if not already indexed
+    if pipeline.bm25_search.bm25 is None and pipeline.vector_store.count() > 0:
+        print("Rebuilding BM25 index from vector store...")
+        results = pipeline.vector_store.collection.get()
+        documents = []
+        for i, doc_id in enumerate(results['ids']):
+            metadata = results['metadatas'][i] if results['metadatas'] else {}
+            documents.append({
+                'id': doc_id,
+                'content': results['documents'][i] if results['documents'] else '',
+                'metadata': metadata
+            })
+        pipeline.bm25_search.index_documents(documents)
+        print(f"BM25 index ready with {len(documents)} documents")
+
+        # Reinitialize hybrid searcher
+        from eco_policy_agent.rag.hybrid_search import HybridSearcher
+        pipeline.hybrid_searcher = HybridSearcher(
+            vector_store=pipeline.vector_store,
+            bm25_search=pipeline.bm25_search,
+            alpha=pipeline.hybrid_alpha,
+        )
+
     # Initialize agent
     print("Initializing policy agent...")
     agent = PolicyDocumentAgent(
         rag_pipeline=pipeline,
-        model_type=ModelType(args.model_type),
+        model_type=getattr(ModelType, args.model_type),
+        model_platform=getattr(ModelPlatformType, args.model_platform),
     )
 
     print("\n=== Interactive Mode ===")
@@ -328,9 +380,15 @@ Examples:
     )
     query_parser.add_argument(
         "--model-type",
-        default="GPT_4O",
-        choices=["GPT_4O", "GPT_4O_MINI", "GPT_3_5_TURBO"],
+        default="GLM_4_AIR",
+        choices=["GLM_4_AIR", "GLM_4", "GLM_3_TURBO", "GLM_4_PLUS", "GLM_4_AIRX", "GPT_4O", "GPT_4O_MINI", "GPT_3_5_TURBO"],
         help="LLM model to use for answering",
+    )
+    query_parser.add_argument(
+        "--model-platform",
+        default="ZHIPU",
+        choices=["ZHIPU", "OPENAI"],
+        help="Model platform (ZHIPU for GLM models, OPENAI for GPT models)",
     )
     query_parser.add_argument(
         "--explain",
@@ -351,9 +409,15 @@ Examples:
     )
     interactive_parser.add_argument(
         "--model-type",
-        default="GPT_4O",
-        choices=["GPT_4O", "GPT_4O_MINI", "GPT_3_5_TURBO"],
+        default="GLM_4_AIR",
+        choices=["GLM_4_AIR", "GLM_4", "GLM_3_TURBO", "GLM_4_PLUS", "GLM_4_AIRX", "GPT_4O", "GPT_4O_MINI", "GPT_3_5_TURBO"],
         help="LLM model to use",
+    )
+    interactive_parser.add_argument(
+        "--model-platform",
+        default="ZHIPU",
+        choices=["ZHIPU", "OPENAI"],
+        help="Model platform (ZHIPU for GLM models, OPENAI for GPT models)",
     )
 
     # Stats command

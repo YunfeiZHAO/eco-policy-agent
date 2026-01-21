@@ -11,7 +11,7 @@ import os
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
 from camel.models import ModelFactory
-from camel.types import ModelType, RoleType
+from camel.types import ModelType, RoleType, ModelPlatformType
 
 from eco_policy_agent.rag.pipeline import RAGPipeline
 
@@ -33,7 +33,8 @@ class PolicyDocumentAgent:
     def __init__(
         self,
         rag_pipeline: RAGPipeline,
-        model_type: ModelType = ModelType.GPT_4O,
+        model_type: ModelType = ModelType.GLM_4_AIR,
+        model_platform: ModelPlatformType = ModelPlatformType.ZHIPU,
         api_key: Optional[str] = None,
     ):
         """
@@ -41,23 +42,27 @@ class PolicyDocumentAgent:
 
         Args:
             rag_pipeline: RAG pipeline for context retrieval
-            model_type: CamelAI model type to use
+            model_type: CamelAI model type to use (default: GLM_4_AIR for z.ai)
+            model_platform: Model platform type (default: ZHIPU for z.ai/GLM)
             api_key: API key for the model (optional, reads from env if not provided)
         """
         self.rag_pipeline = rag_pipeline
         self.model_type = model_type
+        self.model_platform = model_platform
 
         # Get API key
         if api_key is None:
-            api_key = os.getenv("OPENAI_API_KEY")
+            # Try ZHIPU_API_KEY first, then OPENAI_API_KEY as fallback
+            api_key = os.getenv("ZHIPU_API_KEY") or os.getenv("OPENAI_API_KEY")
             if not api_key:
                 raise ValueError(
-                    "OpenAI API key not found. Set OPENAI_API_KEY environment variable "
+                    "API key not found. Set ZHIPU_API_KEY or OPENAI_API_KEY environment variable "
                     "or pass api_key parameter."
                 )
 
-        # Configure model
+        # Configure model with platform
         self.model = ModelFactory.create(
+            model_platform=model_platform,
             model_type=model_type,
             api_key=api_key,
         )
