@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  eco-policy-agent:
+    build: .
+    container_name: eco-policy-agent
+    volumes:
+      # Mount data directory for persistence
+      - ./data:/app/data
+      # Mount .env file for API keys
+      - ./.env:/app/.env:ro
+    environment:
+      # OpenAI API key (set in .env file)
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      # Optional: Zhipu API key
+      - ZHIPU_API_KEY=${ZHIPU_API_KEY:-}
+      # Log level
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      # For future web UI
+      - "8501:8501"
+    command: uv run eco-policy-agent interactive
+
+  # Development service with hot-reload
+  dev:
+    build: .
+    container_name: eco-policy-agent-dev
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src
+      - ./.env:/app/.env:ro
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ZHIPU_API_KEY=${ZHIPU_API_KEY:-}
+      - LOG_LEVEL=DEBUG
+    ports:
+      - "8501:8501"
+    command: uv run eco-policy-agent interactive
+    profiles:
+      - dev

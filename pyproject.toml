@@ -17,8 +17,21 @@ dependencies = [
     "python-dotenv>=1.0.0",
 ]
 
+[project.optional-dependencies]
+web = [
+    "streamlit>=1.28.0",
+]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "mypy>=1.6.0",
+    "ruff>=0.1.0",
+    "pre-commit>=3.5.0",
+]
+
 [project.scripts]
 eco-policy-agent = "eco_policy_agent:main"
+eco-policy-agent-web = "eco_policy_agent.web_app:main"
 
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]

@@ -5,10 +5,15 @@ This module handles parsing PDF documents while preserving document structure
 for hierarchical chunking strategies.
 """
 
+import re
 from pathlib import Path
 from typing import List, Dict, Any
+
 import pypdf
 from dataclasses import dataclass
+
+from eco_policy_agent.exceptions import DocumentParsingError, FileNotFoundError as EcoFileNotFoundError
+from eco_policy_agent.config import get_logger
 
 
 @dataclass
@@ -47,6 +52,7 @@ class PDFParser:
             detect_structure: Whether to attempt automatic structure detection
         """
         self.detect_structure = detect_structure
+        self.logger = get_logger(__name__)
 
     def parse(self, pdf_path: str | Path) -> ParsedDocument:
         """
@@ -57,32 +63,54 @@ class PDFParser:
 
         Returns:
             ParsedDocument containing the document structure and content
+
+        Raises:
+            EcoFileNotFoundError: If PDF file doesn't exist
+            DocumentParsingError: If PDF parsing fails
         """
         pdf_path = Path(pdf_path)
         if not pdf_path.exists():
-            raise FileNotFoundError(f"PDF file not found: {pdf_path}")
+            raise EcoFileNotFoundError(str(pdf_path), "PDF parsing")
 
-        reader = pypdf.PdfReader(str(pdf_path))
+        self.logger.info(f"Parsing PDF: {pdf_path}")
+
+        try:
+            reader = pypdf.PdfReader(str(pdf_path))
+        except Exception as e:
+            raise DocumentParsingError(
+                f"Failed to read PDF file: {pdf_path}",
+                {"error": str(e), "pdf_path": str(pdf_path)}
+            )
         full_text = ""
         sections = []
 
         # Extract text page by page
-        for page_num, page in enumerate(reader.pages, start=1):
-            page_text = page.extract_text()
-            full_text += page_text + "\n\n"
+        try:
+            for page_num, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text()
+                if page_text is None:
+                    self.logger.warning(f"Page {page_num} has no extractable text")
+                    page_text = ""
+                full_text += page_text + "\n\n"
 
-            if self.detect_structure:
-                # Try to identify sections based on common patterns
-                page_sections = self._extract_sections_from_page(
-                    page_text, page_num
-                )
-                sections.extend(page_sections)
+                if self.detect_structure:
+                    # Try to identify sections based on common patterns
+                    page_sections = self._extract_sections_from_page(
+                        page_text, page_num
+                    )
+                    sections.extend(page_sections)
+        except Exception as e:
+            raise DocumentParsingError(
+                f"Failed to extract text from PDF: {pdf_path}",
+                {"error": str(e), "pdf_path": str(pdf_path)}
+            )
 
         # Get document title from first page or filename
         title = self._extract_title(reader, pdf_path)
 
         # If no structure detected, create a single root section
         if not sections:
+            self.logger.debug(f"No structure detected in {pdf_path}, creating single root section")
             sections = [
                 DocumentSection(
                     level=0,
@@ -92,8 +120,10 @@ class PDFParser:
                     metadata={"source": str(pdf_path)}
                 )
             ]
+        else:
+            self.logger.debug(f"Detected {len(sections)} sections in {pdf_path}")
 
-        return ParsedDocument(
+        parsed_doc = ParsedDocument(
             source_path=str(pdf_path),
             title=title,
             sections=sections,
@@ -103,6 +133,9 @@ class PDFParser:
                 "source": str(pdf_path)
             }
         )
+
+        self.logger.info(f"Successfully parsed {pdf_path}: {len(reader.pages)} pages, {len(sections)} sections")
+        return parsed_doc
 
     def _extract_sections_from_page(
         self, page_text: str, page_num: int
@@ -149,7 +182,6 @@ class PDFParser:
             heading_level = 1
 
             for pattern in section_patterns:
-                import re
                 if re.match(pattern, line, re.IGNORECASE):
                     is_heading = True
                     # Determine level based on pattern
@@ -226,11 +258,17 @@ class PDFParser:
             List of ParsedDocument objects
         """
         documents = []
+        errors = []
+
         for path in pdf_paths:
             try:
                 doc = self.parse(path)
                 documents.append(doc)
             except Exception as e:
-                print(f"Warning: Failed to parse {path}: {e}")
+                self.logger.error(f"Failed to parse {path}: {e}")
+                errors.append({"path": str(path), "error": str(e)})
+
+        if errors:
+            self.logger.warning(f"Failed to parse {len(errors)} out of {len(pdf_paths)} documents")
 
         return documents

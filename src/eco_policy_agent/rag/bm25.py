@@ -5,11 +5,14 @@ This module implements BM25 (Best Matching 25) algorithm for keyword-based
 search to complement vector similarity search in a hybrid approach.
 """
 
-from typing import List, Dict, Any
-import math
-import re
-from rank_bm25 import BM25Okapi
 import string
+from typing import List, Dict, Any
+
+import numpy as np
+from rank_bm25 import BM25Okapi
+
+from eco_policy_agent.exceptions import SearchError
+from eco_policy_agent.config import get_logger
 
 
 class BM25Search:
@@ -50,6 +53,7 @@ class BM25Search:
         self.bm25 = None
         self.documents = []
         self.tokenized_docs = []
+        self.logger = get_logger(__name__)
 
     def index_documents(self, documents: List[Dict[str, Any]]) -> None:
         """
@@ -58,6 +62,10 @@ class BM25Search:
         Args:
             documents: List of dicts with 'id' and 'content' keys
         """
+        if not documents:
+            self.logger.warning("No documents provided for indexing")
+            return
+
         self.documents = documents
 
         # Tokenize documents
@@ -74,7 +82,7 @@ class BM25Search:
             epsilon=0.25
         )
 
-        print(f"Indexed {len(documents)} documents for BM25 search")
+        self.logger.info(f"Indexed {len(documents)} documents for BM25 search")
 
     def _tokenize(self, text: str) -> List[str]:
         """
@@ -117,9 +125,15 @@ class BM25Search:
 
         Returns:
             List of results with scores
+
+        Raises:
+            SearchError: If no documents are indexed
         """
         if self.bm25 is None:
-            raise ValueError("No documents indexed. Call index_documents first.")
+            raise SearchError(
+                "No documents indexed",
+                {"hint": "Call index_documents() first"}
+            )
 
         # Tokenize query
         tokenized_query = self._tokenize(query)
@@ -128,7 +142,7 @@ class BM25Search:
         scores = self.bm25.get_scores(tokenized_query)
 
         # Get top-k indices
-        top_indices = scores.argsort()[-top_k:][::-1]
+        top_indices = np.argsort(scores)[-top_k:][::-1]
 
         # Format results
         results = []
@@ -141,6 +155,7 @@ class BM25Search:
                     "score": float(scores[idx]),
                 })
 
+        self.logger.debug(f"BM25 search for '{query}' returned {len(results)} results")
         return results
 
     def get_document_frequency(self, term: str) -> int:
@@ -152,9 +167,15 @@ class BM25Search:
 
         Returns:
             Document frequency
+
+        Raises:
+            SearchError: If no documents are indexed
         """
         if self.bm25 is None:
-            raise ValueError("No documents indexed. Call index_documents first.")
+            raise SearchError(
+                "No documents indexed",
+                {"hint": "Call index_documents() first"}
+            )
 
         term = term.lower()
         count = 0
@@ -173,9 +194,15 @@ class BM25Search:
 
         Returns:
             Term frequency
+
+        Raises:
+            SearchError: If no documents are indexed
         """
         if self.bm25 is None:
-            raise ValueError("No documents indexed. Call index_documents first.")
+            raise SearchError(
+                "No documents indexed",
+                {"hint": "Call index_documents() first"}
+            )
 
         term = term.lower()
 
