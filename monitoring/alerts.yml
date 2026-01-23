@@ -1,0 +1,102 @@
+groups:
+  - name: rag_system_alerts
+    interval: 30s
+    rules:
+      # High error rate alert
+      - alert: HighErrorRate
+        expr: rate(rag_errors_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value }} errors/sec for the last 5 minutes"
+
+      # Critical error rate alert
+      - alert: CriticalErrorRate
+        expr: rate(rag_errors_total[1m]) > 1.0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical error rate"
+          description: "Error rate is {{ $value }} errors/sec"
+
+      # High query latency alert
+      - alert: HighQueryLatency
+        expr: histogram_quantile(0.95, rag_query_duration_seconds_bucket) > 5.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High query latency"
+          description: "P95 query latency is {{ $value }}s"
+
+      # Critical query latency alert
+      - alert: CriticalQueryLatency
+        expr: histogram_quantile(0.95, rag_query_duration_seconds_bucket) > 10.0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical query latency"
+          description: "P95 query latency is {{ $value }}s"
+
+      # Low cache hit rate alert
+      - alert: LowCacheHitRate
+        expr: rag_cache_hit_rate < 0.2
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Low cache hit rate"
+          description: "Cache hit rate is {{ $value }}, consider increasing cache size"
+
+      # High disk usage alert
+      - alert: HighDiskUsage
+        expr: rag_system_disk_usage_percent > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High disk usage"
+          description: "Disk usage is {{ $value }}%"
+
+      # Critical disk usage alert
+      - alert: CriticalDiskUsage
+        expr: rag_system_disk_usage_percent > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical disk usage"
+          description: "Disk usage is {{ $value }}%, immediate action required"
+
+      # High memory usage alert
+      - alert: HighMemoryUsage
+        expr: rag_system_memory_bytes / 1024 / 1024 / 1024 > 4
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value }}GB"
+
+      # Vector store empty alert
+      - alert: VectorStoreEmpty
+        expr: rag_vector_store_size == 0
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Vector store is empty"
+          description: "No documents indexed, consider indexing documents"
+
+      # System restart alert
+      - alert: SystemRestart
+        expr: rag_system_uptime_seconds < 60
+        labels:
+          severity: info
+        annotations:
+          summary: "System recently restarted"
+          description: "System uptime is {{ $value }}s"
