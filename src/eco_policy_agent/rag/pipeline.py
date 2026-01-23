@@ -6,8 +6,9 @@ building indexes, and retrieving relevant context for queries.
 """
 
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set, Tuple, Union
 import json
+import logging
 
 from eco_policy_agent.utils.pdf_parser import PDFParser, ParsedDocument
 from eco_policy_agent.rag.chunker import DocumentChunker, ChunkingStrategy, DocumentChunk
@@ -15,6 +16,8 @@ from eco_policy_agent.rag.embeddings import EmbeddingModel
 from eco_policy_agent.rag.vector_store import VectorStore
 from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.hybrid_search import HybridSearcher
+
+logger = logging.getLogger(__name__)
 
 
 class RAGPipeline:
@@ -43,7 +46,7 @@ class RAGPipeline:
         chunk_size: int = 512,
         chunk_overlap: int = 50,
         hybrid_alpha: float = 0.5,
-    ):
+    ) -> None:
         """
         Initialize the RAG pipeline.
 
@@ -57,29 +60,31 @@ class RAGPipeline:
             hybrid_alpha: Weight for vector search in hybrid (0-1)
         """
         # Initialize components
-        self.pdf_parser = PDFParser(detect_structure=True)
-        self.chunker = DocumentChunker(
+        self.pdf_parser: PDFParser = PDFParser(detect_structure=True)
+        self.chunker: DocumentChunker = DocumentChunker(
             strategy=chunking_strategy,
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
         )
-        self.embedding_model = EmbeddingModel(model_name=embedding_model)
-        self.vector_store = VectorStore(
+        self.embedding_model: EmbeddingModel = EmbeddingModel(model_name=embedding_model)
+        self.vector_store: VectorStore = VectorStore(
             collection_name=collection_name,
             persist_directory=vector_db_path,
             embedding_model=self.embedding_model,
         )
-        self.bm25_search = BM25Search()
-        self.hybrid_searcher = None  # Initialized after indexing
+        self.bm25_search: BM25Search = BM25Search()
+        self.hybrid_searcher: Optional[HybridSearcher] = None  # Initialized after indexing
 
-        self.hybrid_alpha = hybrid_alpha
+        self.hybrid_alpha: float = hybrid_alpha
+        self.chunk_size: int = chunk_size
+        self.chunk_overlap: int = chunk_overlap
 
         # Track indexed documents
-        self.indexed_docs = set()
+        self.indexed_docs: Set[str] = set()
 
     def index_documents(
         self,
-        pdf_paths: List[str | Path],
+        pdf_paths: List[Union[str, Path]],
         force_reindex: bool = False,
     ) -> Dict[str, Any]:
         """
@@ -92,7 +97,7 @@ class RAGPipeline:
         Returns:
             Statistics about indexing process
         """
-        stats = {
+        stats: Dict[str, Any] = {
             "total_docs": len(pdf_paths),
             "parsed": 0,
             "chunked": 0,
@@ -100,7 +105,7 @@ class RAGPipeline:
             "errors": [],
         }
 
-        all_chunks = []
+        all_chunks: List[DocumentChunk] = []
 
         for pdf_path in pdf_paths:
             pdf_path = Path(pdf_path)
@@ -108,44 +113,44 @@ class RAGPipeline:
             # Check if already indexed
             doc_id = str(pdf_path)
             if not force_reindex and doc_id in self.indexed_docs:
-                print(f"Skipping already indexed: {pdf_path}")
+                logger.info(f"Skipping already indexed: {pdf_path}")
                 continue
 
             try:
                 # Parse PDF
-                print(f"Parsing: {pdf_path}")
+                logger.info(f"Parsing: {pdf_path}")
                 document = self.pdf_parser.parse(pdf_path)
                 stats["parsed"] += 1
 
                 # Chunk document
                 chunks = self.chunker.chunk_document(document)
                 stats["chunked"] += len(chunks)
-                print(f"  Created {len(chunks)} chunks")
+                logger.info(f"  Created {len(chunks)} chunks")
 
                 all_chunks.extend(chunks)
                 self.indexed_docs.add(doc_id)
 
             except Exception as e:
                 error_msg = f"Failed to process {pdf_path}: {e}"
-                print(f"  ERROR: {error_msg}")
+                logger.error(f"  ERROR: {error_msg}")
                 stats["errors"].append(error_msg)
 
         if not all_chunks:
-            print("No chunks created, nothing to index")
+            logger.warning("No chunks created, nothing to index")
             return stats
 
         # Generate embeddings
-        print(f"\nGenerating embeddings for {len(all_chunks)} chunks...")
+        logger.info(f"Generating embeddings for {len(all_chunks)} chunks...")
         texts = [chunk.content for chunk in all_chunks]
         embeddings = self.embedding_model.embed_batch(texts)
         stats["embedded"] = len(embeddings)
 
         # Add to vector store
-        print("Adding to vector store...")
+        logger.info("Adding to vector store...")
         self.vector_store.add_chunks(all_chunks, embeddings)
 
         # Index for BM25
-        print("Indexing for BM25...")
+        logger.info("Indexing for BM25...")
         bm25_docs = [
             {
                 "id": chunk.chunk_id,
@@ -163,9 +168,9 @@ class RAGPipeline:
             alpha=self.hybrid_alpha,
         )
 
-        print(f"\nIndexing complete!")
-        print(f"  Total chunks: {stats['chunked']}")
-        print(f"  Vector store size: {self.vector_store.count()}")
+        logger.info(f"Indexing complete!")
+        logger.info(f"  Total chunks: {stats['chunked']}")
+        logger.info(f"  Vector store size: {self.vector_store.count()}")
 
         return stats
 

@@ -90,10 +90,72 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.mypy]
+# Mypy configuration for type checking
+
+# Basic options
 python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+follow_imports = "normal"
+strict_optional = true
+check_untyped_defs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+no_implicit_optional = true
+
+# Disallow dynamism (gradually enable these)
+disallow_any_unimported = false
+disallow_any_expr = false
+disallow_any_decorated = false
+disallow_any_explicit = false
+disallow_any_generics = false
+
+# Incremental mode
+incremental = true
+cache_dir = ".mypy_cache"
+
+# Per-module options
+[[tool.mypy.overrides]]
+module = [
+    "chromadb.*",
+    "sentence_transformers.*",
+    "pypdf.*",
+    "rank_bm25.*",
+    "streamlit.*",
+    "uvicorn.*",
+    "fastapi.*",
+    "pydantic.*",
+    "click.*",
+    "rich.*",
+    "numpy.*",
+    "pytest.*",
+    "camel.*",
+]
 ignore_missing_imports = true
+
+# Stricter checking for specific modules
+[[tool.mypy.overrides]]
+module = "eco_policy_agent.api.*"
+disallow_untyped_defs = false
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "eco_policy_agent.config.*"
+disallow_untyped_defs = false
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "eco_policy_agent.monitoring.*"
+disallow_untyped_defs = false
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "eco_policy_agent.rag.pipeline"
+disallow_untyped_defs = false
+check_untyped_defs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
