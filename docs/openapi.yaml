@@ -1,0 +1,504 @@
+openapi: 3.0.3
+info:
+  title: Eco-Policy-Agent API
+  description: |
+    REST API for querying and analyzing policy documents using RAG (Retrieval-Augmented Generation).
+
+    ## Features
+
+    * Document indexing and management
+    * Hybrid search (vector + keyword)
+    * Query expansion and caching
+    * System monitoring and metrics
+
+    ## Authentication
+
+    Currently, the API does not require authentication. For production use, implement API keys, OAuth2, or reverse proxy authentication.
+
+    ## Rate Limiting
+
+    Rate limiting is not currently implemented. Consider implementing rate limiting for production use.
+  version: 0.1.0
+  contact:
+    name: YunfeiZHAO
+    url: https://github.com/YunfeiZHAO/eco-policy-agent
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+  - url: http://localhost:8501
+    description: Web UI server
+
+tags:
+  - name: Health
+    description: Health check and status endpoints
+  - name: Query
+    description: Query and search operations
+  - name: Documents
+    description: Document indexing and management
+  - name: System
+    description: System configuration and metrics
+
+paths:
+  /:
+    get:
+      tags: [Health]
+      summary: Get API information
+      description: Returns API information and available endpoints
+      operationId: root
+      responses:
+        '200':
+          description: API information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootResponse'
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      description: Check API and system health
+      operationId: health
+      responses:
+        '200':
+          description: System is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: System is unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /metrics:
+    get:
+      tags: [System]
+      summary: Get metrics
+      description: Get metrics in Prometheus format
+      operationId: metrics
+      responses:
+        '200':
+          description: Metrics in Prometheus format
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: |
+                  # TYPE queries_total counter
+                  queries_total{method="hybrid",status="success"} 42.0
+
+  /api/v1/status:
+    get:
+      tags: [System]
+      summary: Get system status
+      description: Get system status and statistics
+      operationId: getStatus
+      responses:
+        '200':
+          description: System status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+
+  /api/v1/config:
+    get:
+      tags: [System]
+      summary: Get configuration
+      description: Get current configuration
+      operationId: getConfig
+      responses:
+        '200':
+          description: Current configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigResponse'
+
+  /api/v1/query:
+    post:
+      tags: [Query]
+      summary: Query documents
+      description: Execute a query against indexed documents
+      operationId: query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+      responses:
+        '200':
+          description: Query results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/index:
+    post:
+      tags: [Documents]
+      summary: Index documents
+      description: Index documents from file paths
+      operationId: indexDocuments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndexRequest'
+      responses:
+        '200':
+          description: Indexing result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Indexing error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/upload:
+    post:
+      tags: [Documents]
+      summary: Upload document
+      description: Upload and index a single document
+      operationId: uploadDocument
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadRequest'
+      responses:
+        '200':
+          description: Upload result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+        '400':
+          description: Invalid file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Upload error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/index:
+    delete:
+      tags: [Documents]
+      summary: Clear index
+      description: Clear all indexed documents
+      operationId: clearIndex
+      responses:
+        '200':
+          description: Index cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '500':
+          description: Clear error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    RootResponse:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Eco-Policy-Agent API
+        version:
+          type: string
+          example: 0.1.0
+        description:
+          type: string
+          example: REST API for querying and analyzing policy documents
+        endpoints:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            query: /api/v1/query
+            index: /api/v1/index
+            status: /api/v1/status
+            health: /health
+            metrics: /metrics
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded]
+          example: healthy
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            api: healthy
+            pipeline: ready
+            imports: ok
+
+    StatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: running
+        version:
+          type: string
+          example: 0.1.0
+        documents_indexed:
+          type: integer
+          example: 10
+        chunks_indexed:
+          type: integer
+          example: 1250
+        uptime_seconds:
+          type: number
+          format: float
+          example: 3600.5
+
+    ConfigResponse:
+      type: object
+      properties:
+        embedding_model:
+          type: string
+          example: all-MiniLM-L6-v2
+        chunk_size:
+          type: integer
+          example: 1000
+        chunk_overlap:
+          type: integer
+          example: 200
+        use_cache:
+          type: boolean
+          example: true
+        use_query_expansion:
+          type: boolean
+          example: true
+        use_multi_query:
+          type: boolean
+          example: true
+        use_reranking:
+          type: boolean
+          example: true
+
+    QueryRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          description: The query text
+          example: What are the tariff elimination provisions?
+        top_k:
+          type: integer
+          description: Number of results to return
+          default: 5
+          minimum: 1
+          maximum: 100
+          example: 5
+        search_method:
+          type: string
+          description: Search method
+          enum: [vector, bm25, hybrid]
+          default: hybrid
+          example: hybrid
+        alpha:
+          type: number
+          description: Balance for hybrid search (0.0 = pure BM25, 1.0 = pure vector)
+          format: float
+          minimum: 0.0
+          maximum: 1.0
+          example: 0.5
+        use_cache:
+          type: boolean
+          description: Enable semantic caching
+          default: true
+          example: true
+        explain:
+          type: boolean
+          description: Return search explanation instead of results
+          default: false
+          example: false
+
+    SearchResult:
+      type: object
+      properties:
+        content:
+          type: string
+          example: The parties agree to eliminate all tariffs...
+        metadata:
+          type: object
+          properties:
+            source:
+              type: string
+              example: agreement.pdf
+            page:
+              type: integer
+              example: 15
+            chunk_index:
+              type: integer
+              example: 42
+        score:
+          type: number
+          format: float
+          example: 0.89
+
+    QueryResponse:
+      type: object
+      properties:
+        query:
+          type: string
+          example: What are the tariff elimination provisions?
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+        count:
+          type: integer
+          example: 5
+        duration_seconds:
+          type: number
+          format: float
+          example: 0.234
+        cached:
+          type: boolean
+          example: false
+
+    IndexRequest:
+      type: object
+      required:
+        - file_paths
+      properties:
+        file_paths:
+          type: array
+          items:
+            type: string
+          description: Paths to documents
+          example: ["data/raw/agreement.pdf", "data/raw/policy.txt"]
+        chunking_strategy:
+          type: string
+          description: Chunking strategy
+          enum: [recursive, fixed_size, semantic]
+          default: recursive
+          example: recursive
+        chunk_size:
+          type: integer
+          description: Chunk size in characters
+          default: 1000
+          minimum: 100
+          maximum: 10000
+          example: 1000
+        chunk_overlap:
+          type: integer
+          description: Overlap between chunks
+          default: 200
+          minimum: 0
+          maximum: 1000
+          example: 200
+
+    IndexResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Successfully indexed 2 documents
+        documents_indexed:
+          type: integer
+          example: 2
+        chunks_created:
+          type: integer
+          example: 250
+        duration_seconds:
+          type: number
+          format: float
+          example: 45.2
+
+    UploadRequest:
+      type: object
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Document file (PDF or TXT)
+
+    UploadResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Document uploaded and indexed successfully
+        filename:
+          type: string
+          example: document.pdf
+        documents_indexed:
+          type: integer
+          example: 1
+
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Index cleared successfully
+
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: Error message here
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key authentication (not currently implemented)
+
+security: []
