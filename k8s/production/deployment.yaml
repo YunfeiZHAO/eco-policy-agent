@@ -1,0 +1,333 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: eco-policy-agent
+  labels:
+    name: eco-policy-agent
+    environment: production
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eco-policy-agent-config
+  namespace: eco-policy-agent
+data:
+  # Vector Store Configuration
+  VECTOR_DB_PATH: "/data/chroma_db"
+  COLLECTION_NAME: "policy_documents"
+  EMBEDDING_MODEL: "all-MiniLM-L6-v2"
+
+  # Chunking Configuration
+  CHUNK_SIZE: "512"
+  CHUNK_OVERLAP: "50"
+  CHUNKING_STRATEGY: "hierarchical"
+
+  # Cache Configuration
+  ENABLE_CACHE: "true"
+  CACHE_TYPE: "semantic"
+  CACHE_TTL: "3600"
+
+  # API Configuration
+  API_HOST: "0.0.0.0"
+  API_PORT: "8000"
+  WORKERS: "4"
+
+  # Logging
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+
+  # Performance
+  MAX_WORKERS: "4"
+  BATCH_SIZE: "10"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: eco-policy-agent-secrets
+  namespace: eco-policy-agent
+type: Opaque
+stringData:
+  # Add secrets here (use kubectl create secret for production)
+  # DATABASE_URL: "postgresql://..."
+  # API_KEY: "..."
+  # SECRET_KEY: "..."
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eco-policy-agent-api
+  namespace: eco-policy-agent
+  labels:
+    app: eco-policy-agent
+    component: api
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: eco-policy-agent
+      component: api
+  template:
+    metadata:
+      labels:
+        app: eco-policy-agent
+        component: api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: eco-policy-agent
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+
+      # Init container to download models
+      initContainers:
+      - name: download-models
+        image: python:3.12-slim
+        command:
+          - /bin/sh
+          - -c
+          - |
+            pip install --no-cache-dir sentence-transformers
+            python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+        volumeMounts:
+          - name: model-cache
+            mountPath: /root/.cache
+
+      containers:
+      - name: api
+        image: eco-policy-agent:latest
+        imagePullPolicy: Always
+        ports:
+          - name: http
+            containerPort: 8000
+            protocol: TCP
+
+        env:
+          - name: VECTOR_DB_PATH
+            valueFrom:
+              configMapKeyRef:
+                name: eco-policy-agent-config
+                key: VECTOR_DB_PATH
+
+          - name: COLLECTION_NAME
+            valueFrom:
+              configMapKeyRef:
+                name: eco-policy-agent-config
+                key: COLLECTION_NAME
+
+          - name: EMBEDDING_MODEL
+            valueFrom:
+              configMapKeyRef:
+                name: eco-policy-agent-config
+                key: EMBEDDING_MODEL
+
+          - name: CHUNK_SIZE
+            valueFrom:
+              configMapKeyRef:
+                name: eco-policy-agent-config
+                key: CHUNK_SIZE
+
+          - name: WORKERS
+            valueFrom:
+              configMapKeyRef:
+                name: eco-policy-agent-config
+                key: WORKERS
+
+          - name: LOG_LEVEL
+            valueFrom:
+              configMapKeyRef:
+                name: eco-policy-agent-config
+                key: LOG_LEVEL
+
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+
+        volumeMounts:
+          - name: data
+            mountPath: /data
+          - name: model-cache
+            mountPath: /root/.cache
+
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 0
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 30
+
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: eco-policy-agent-pvc
+        - name: model-cache
+          emptyDir: {}
+
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                      - eco-policy-agent
+              topologyKey: kubernetes.io/hostname
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eco-policy-agent-service
+  namespace: eco-policy-agent
+  labels:
+    app: eco-policy-agent
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+  selector:
+    app: eco-policy-agent
+    component: api
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: eco-policy-agent-pvc
+  namespace: eco-policy-agent
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: fast-ssd  # Adjust based on your cluster
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: eco-policy-agent-hpa
+  namespace: eco-policy-agent
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: eco-policy-agent-api
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: eco-policy-agent-pdb
+  namespace: eco-policy-agent
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: eco-policy-agent
+      component: api
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: eco-policy-agent-netpol
+  namespace: eco-policy-agent
+spec:
+  podSelector:
+    matchLabels:
+      app: eco-policy-agent
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx  # Allow from ingress
+      ports:
+        - protocol: TCP
+          port: 8000
+    - from:
+        - podSelector: {}  # Allow from same namespace
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 443  # HTTPS for external APIs
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53  # DNS
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eco-policy-agent
+  namespace: eco-policy-agent
