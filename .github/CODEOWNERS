@@ -1,0 +1,48 @@
+# CODEOWNERS for Eco-Policy-Agent
+# This file defines who owns which parts of the codebase
+# Format: <pattern> <@username> or <email>
+#
+# Documentation: https://docs.github.com/en/repositories/managing-your-repositorys-health-and-settings/about-codeowners
+
+# Global owners (will be requested for review on all PRs)
+* @YunfeiZHAO
+
+# Core RAG system
+/src/eco_policy_agent/rag/ @YunfeiZHAO
+/src/eco_policy_agent/agents/ @YunfeiZHAO
+
+# REST API
+/src/eco_policy_agent/api/ @YunfeiZHAO
+
+# Monitoring and metrics
+/src/eco_policy_agent/monitoring/ @YunfeiZHAO
+
+# Configuration
+/src/eco_policy_agent/config/ @YunfeiZHAO
+
+# Documentation
+/docs/ @YunfeiZHAO
+*.md @YunfeiZHAO
+
+# Tests
+/tests/ @YunfeiZHAO
+
+# Deployment and infrastructure
+/Dockerfile @YunfeiZHAO
+/docker-compose.yml @YunfeiZHAO
+/k8s/ @YunfeiZHAO
+
+# CI/CD
+/.github/workflows/ @YunfeiZHAO
+
+# Scripts
+/scripts/ @YunfeiZHAO
+
+# Examples
+/examples/ @YunfeiZHAO
+/notebooks/ @YunfeiZHAO
+
+# Configuration files
+pyproject.toml @YunfeiZHAO
+Makefile @YunfeiZHAO
+.pre-commit-config.yaml @YunfeiZHAO

@@ -257,7 +257,7 @@ async def index_documents(request: IndexRequest):
 
     try:
         # Index documents
-        documents_indexed = pipe.index_documents(
+        stats = pipe.index_documents(
             request.file_paths,
             chunking_strategy=request.chunking_strategy,
             chunk_size=request.chunk_size,
@@ -265,6 +265,10 @@ async def index_documents(request: IndexRequest):
         )
 
         duration = time.time() - start_time
+
+        # Extract statistics
+        documents_indexed = stats.get("parsed", 0)
+        chunks_created = stats.get("chunked", 0)
 
         # Update gauges
         current_docs = gauge("documents_indexed")
@@ -276,7 +280,7 @@ async def index_documents(request: IndexRequest):
         return IndexResponse(
             message=f"Successfully indexed {documents_indexed} documents",
             documents_indexed=documents_indexed,
-            chunks_created=0,  # TODO: Get actual chunk count
+            chunks_created=chunks_created,
             duration_seconds=duration,
         )
 

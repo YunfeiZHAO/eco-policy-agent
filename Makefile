@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-web test lint format clean build run run-web run-api benchmark docker-build docker-run docs setup check-env quickstart backup backup-restore backup-list backup-cleanup perf-test analytics health
+.PHONY: help install install-dev install-web test lint format clean build run run-web run-api benchmark docker-build docker-run docs setup check-env quickstart dev-mode backup backup-restore backup-list backup-cleanup perf-test analytics health
 
 # Default target
 help:

@@ -1,0 +1,118 @@
+# MANIFEST.in for eco-policy-agent
+# Specifies which files to include in the source distribution
+
+# Include README and license
+include README.md
+include LICENSE
+include CHANGELOG.md
+include CITATION.cff
+include pyproject.toml
+
+# Include requirements files
+include requirements.txt
+include requirements-dev.txt
+include requirements-web.txt
+
+# Include configuration files
+include .env.example
+
+# Include Makefile
+include Makefile
+
+# Include all source code
+recursive-include src/eco_policy_agent *.py
+recursive-include src/eco_policy_agent *.yaml
+recursive-include src/eco_policy_agent *.yml
+recursive-include src/eco_policy_agent *.json
+recursive-include src/eco_policy_agent *.txt
+recursive-include src/eco_policy_agent *.md
+
+# Include documentation
+recursive-include docs *.md
+recursive-include docs *.yaml
+recursive-include docs *.yml
+recursive-include docs *.json
+
+# Include examples
+recursive-include examples *.py
+recursive-include examples *.sh
+recursive-include examples *.js
+recursive-include examples *.md
+
+# Include notebooks
+recursive-include notebooks *.ipynb
+recursive-include notebooks *.md
+
+# Include scripts
+recursive-include scripts *.py
+recursive-include scripts *.sh
+
+# Include Kubernetes manifests
+recursive-include k8s *.yaml
+recursive-include k8s *.yml
+
+# Include GitHub workflows
+recursive-include .github/workflows *.yaml
+recursive-include .github/workflows *.yml
+recursive-include .github/ISSUE_TEMPLATE *.md
+recursive-include .github/PULL_REQUEST_TEMPLATE *.md
+
+# Include test files
+recursive-include tests *.py
+recursive-include tests *.json
+recursive-include tests *.txt
+
+# Include data directory structure (but not large data files)
+recursive-include data *.gitkeep
+recursive-include data *.md
+recursive-include data/raw *.txt
+recursive-include data raw/README.md
+
+# Include Docker files
+include Dockerfile
+include docker-compose.yml
+include .dockerignore
+
+# Include grafana dashboard
+recursive-include grafana *.json
+
+# Exclude compiled Python files
+global-exclude *.pyc
+global-exclude *.pyo
+global-exclude *.pyd
+global-exclude __pycache__
+global-exclude *.so
+
+# Exclude test cache
+global-exclude .pytest_cache
+global-exclude .ruff_cache
+global-exclude .mypy_cache
+
+# Exclude environment files
+exclude .env
+exclude .env.local
+exclude .env.*.local
+
+# Exclude IDE files
+exclude .vscode
+exclude .idea
+exclude *.swp
+exclude *.swo
+
+# Exclude git
+exclude .git
+exclude .gitignore
+
+# Exclude Claude
+exclude .claude
+
+# Exclude uv (keep only lock file)
+exclude .uv/
+recursive-exclude .uv *
+
+# Exclude large data files
+exclude data/chroma_db/*
+exclude data/processed/*.json
+exclude data/processed/*.pkl
+exclude models/*
+exclude cache/*
