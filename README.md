@@ -34,7 +34,7 @@ This project implements a complete RAG pipeline for analyzing policy documents, 
 - ⚙️ **Configuration Presets**: 9 ready-to-use configurations for different scenarios
 - 📈 **+20% F1 Score**: Significant improvement in retrieval quality
 
-[Learn more about enhancements](docs/ENHANCEMENTS.md) | [Iteration 1](docs/ITERATION_1_SUMMARY.md) | [Iteration 2](docs/ITERATION_2_SUMMARY.md)
+[Learn more about enhancements](docs/ENHANCEMENTS.md) | [Iterations](docs/ITERATION_4_SUMMARY.md)
 
 ## Architecture
 
@@ -307,8 +307,11 @@ Storage requirements:
 
 ## Documentation
 
-- [Architecture Documentation](docs/ARCHITECTURE.md) - Design decisions and trade-offs
-- [TODO.md](TODO.md) - Implementation roadmap
+- [User Guide](docs/USER_GUIDE.md) - Complete usage guide
+- [API Documentation](docs/API.md) - Detailed API reference
+- [Architecture](docs/ARCHITECTURE.md) - Design decisions and trade-offs
+- [Enhancements](docs/ENHANCEMENTS.md) - Enhanced features documentation
+- [Iteration Summaries](docs/ITERATION_4_SUMMARY.md) - Development history
 
 ## License
 
