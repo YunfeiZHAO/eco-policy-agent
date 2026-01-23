@@ -1,13 +1,18 @@
-.PHONY: help install install-dev install-web test lint format clean build run run-web benchmark docker-build docker-run docs
+.PHONY: help install install-dev install-web test lint format clean build run run-web benchmark docker-build docker-run docs setup check-env quickstart
 
 # Default target
 help:
 	@echo "Eco-Policy-Agent - Available Commands:"
 	@echo ""
-	@echo "Development:"
+	@echo "Setup & Installation:"
+	@echo "  make setup         - Run interactive setup wizard"
+	@echo "  make check-env     - Validate environment configuration"
+	@echo "  make quickstart    - Run interactive quickstart guide"
 	@echo "  make install       - Install dependencies"
 	@echo "  make install-dev   - Install development dependencies"
 	@echo "  make install-web   - Install web UI dependencies"
+	@echo ""
+	@echo "Development:"
 	@echo "  make test          - Run tests"
 	@echo "  make lint          - Run linting"
 	@echo "  make format        - Format code"
@@ -24,7 +29,7 @@ help:
 	@echo "  make docker-run    - Run Docker container"
 	@echo ""
 	@echo "Documentation:"
-	@echo "  make docs          - Generate documentation"
+	@echo "  make docs          - Show documentation links"
 
 # Installation
 install:
@@ -155,8 +160,18 @@ release:
 	git tag $(VERSION)
 	git push origin $(VERSION)
 
-# Quick start
-quickstart: install
+# Setup & Validation
+setup:
+	uv run python scripts/setup.py
+
+check-env:
+	uv run python scripts/check_environment.py
+
+quickstart:
+	uv run python scripts/quickstart.py
+
+# Quick start (legacy)
+quickstart-legacy: install
 	@echo "Quick start complete!"
 	@echo ""
 	@echo "1. Place PDF documents in data/raw/"
