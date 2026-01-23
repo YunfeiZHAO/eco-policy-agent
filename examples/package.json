@@ -1,0 +1,25 @@
+{
+  "name": "eco-policy-agent-client",
+  "version": "0.1.0",
+  "description": "JavaScript client for Eco-Policy-Agent REST API",
+  "main": "api_client_example.js",
+  "scripts": {
+    "test": "node api_client_example.js"
+  },
+  "keywords": [
+    "rag",
+    "retrieval",
+    "llm",
+    "api-client"
+  ],
+  "author": "YunfeiZHAO",
+  "license": "MIT",
+  "dependencies": {
+    "node-fetch": "^2.7.0",
+    "form-data": "^4.0.0"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}
