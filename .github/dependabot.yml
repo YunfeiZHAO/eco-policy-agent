@@ -1,0 +1,89 @@
+version: 2
+updates:
+  # Enable version updates for Python dependencies
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    reviewers:
+      - "YunfeiZHAO"
+    assignees:
+      - "YunfeiZHAO"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "python"
+    allow:
+      - dependency-type: "direct"
+      - dependency-type: "indirect"
+    ignore:
+      # Ignore major version updates for stability
+      - dependency-name: "camel-ai"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "chromadb"
+        update-types: ["version-update:semver-major"]
+    groups:
+      # Group camel-ai and related packages
+      camel-dependencies:
+        patterns:
+          - "camel-ai*"
+        exclude-patterns:
+          - "*camel*"
+      # Group machine learning dependencies
+      ml-dependencies:
+        patterns:
+          - "sentence-transformers*"
+          - "transformers*"
+          - "torch*"
+      # Group testing dependencies
+      test-dependencies:
+        patterns:
+          - "pytest*"
+          - "coverage*"
+          - "mypy*"
+          - "ruff*"
+
+  # Enable version updates for GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "YunfeiZHAO"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "github-actions"
+    # Group GitHub Actions updates
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Enable version updates for Docker
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    reviewers:
+      - "YunfeiZHAO"
+    commit-message:
+      prefix: "docker"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "docker"
+    groups:
+      docker-base:
+        patterns:
+          - "python*"

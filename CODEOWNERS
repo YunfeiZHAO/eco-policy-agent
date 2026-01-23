@@ -1,0 +1,46 @@
+# Code Owners
+
+This file defines who needs to review changes to which files.
+
+# Owners for all changes
+* @YunfeiZHAO
+
+# Owners for specific directories
+
+# Core RAG system
+src/eco_policy_agent/rag/ @YunfeiZHAO
+
+# Agents
+src/eco_policy_agent/agents/ @YunfeiZHAO
+
+# CLI and web interface
+src/eco_policy_agent/cli.py @YunfeiZHAO
+src/eco_policy_agent/web_app.py @YunfeiZHAO
+
+# Infrastructure
+.github/ @YunfeiZHAO
+Dockerfile @YunfeiZHAO
+docker-compose.yml @YunfeiZHAO
+
+# Configuration
+pyproject.toml @YunfeiZHAO
+src/eco_policy_agent/config/ @YunfeiZHAO
+
+# Tests
+tests/ @YunfeiZHAO
+
+# Documentation
+docs/ @YunfeiZHAO
+*.md @YunfeiZHAO
+
+# Default reviewers for specific file types
+
+# All Python files
+*.py @YunfeiZHAO
+
+# YAML configuration files
+*.yml @YunfeiZHAO
+*.yaml @YunfeiZHAO
+
+# Documentation
+*.md @YunfeiZHAO

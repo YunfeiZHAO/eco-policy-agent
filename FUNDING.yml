@@ -1,0 +1,18 @@
+# These are the funding configurations for the project.
+# You can add multiple funding entries for different platforms and tiers.
+
+github: # Replace with actual GitHub Sponsors username
+  - https://github.com/sponsors/YunfeiZHAO
+
+# Optional: Add other funding platforms
+# patreon: # Replace with Patreon username
+# open_collective: # Replace with OpenCollective username
+# ko_fi: # Replace with Ko-fi username
+# tidelift: # Replace with Tidelift platform name/package-name
+# community_bridge: # Replace with Community Bridge project name
+# issuehunt: # Replace with IssueHunt username
+# otechie: # Replace with Otechie username
+# lfx_crowdfunding: # Replace with LFX Crowdfunding project name
+# custom: # Replace with up to 4 custom sponsorship URLs
+#   - https://example.com/donate
+#   - https://example.com/sponsor
