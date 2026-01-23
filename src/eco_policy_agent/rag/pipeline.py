@@ -185,10 +185,22 @@ class RAGPipeline:
 
         Returns:
             List of relevant document chunks with metadata
+
+        Raises:
+            InvalidQueryError: If query parameters are invalid
+            IndexNotFoundError: If no documents are indexed
         """
+        from eco_policy_agent.utils.validation import validate_query, validate_top_k, validate_search_method
+        from eco_policy_agent.exceptions import IndexNotFoundError
+
+        # Validate inputs
+        query_text = validate_query(query_text)
+        top_k = validate_top_k(top_k)
+        method = validate_search_method(method)
+
         if not self.hybrid_searcher:
-            raise ValueError(
-                "No documents indexed. Call index_documents() first."
+            raise IndexNotFoundError(
+                self.vector_store.collection_name
             )
 
         if method == "hybrid":
