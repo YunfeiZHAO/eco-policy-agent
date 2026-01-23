@@ -52,14 +52,17 @@ class EmbeddingModel:
         self.model_name = model_name
         self.device = device
 
-        print(f"Loading embedding model: {model_name}")
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info(f"Loading embedding model: {model_name}")
+
         self.model = SentenceTransformer(
             model_name,
             device=device,
             cache_folder=cache_dir
         )
         self.embedding_dim = self.model.get_sentence_embedding_dimension()
-        print(f"Model loaded. Embedding dimension: {self.embedding_dim}")
+        logger.info(f"Model loaded. Embedding dimension: {self.embedding_dim}")
 
     def embed(self, texts: Union[str, List[str]]) -> np.ndarray:
         """

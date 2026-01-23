@@ -64,8 +64,11 @@ class VectorStore:
             metadata={"hnsw:space": "cosine"}  # Cosine similarity
         )
 
-        print(f"Vector store initialized: {collection_name}")
-        print(f"Existing documents: {self.collection.count()}")
+        # Log initialization
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info(f"Vector store initialized: {collection_name}")
+        logger.info(f"Existing documents: {self.collection.count()}")
 
     def add_chunks(
         self,
@@ -109,7 +112,8 @@ class VectorStore:
             metadatas=metadatas,
         )
 
-        print(f"Added {len(chunks)} chunks to vector store")
+        logger = logging.getLogger(__name__)
+        logger.info(f"Added {len(chunks)} chunks to vector store")
 
     def query(
         self,
@@ -246,7 +250,8 @@ class VectorStore:
             name=self.collection_name,
             metadata={"hnsw:space": "cosine"}
         )
-        print(f"Cleared collection: {self.collection_name}")
+        logger = logging.getLogger(__name__)
+        logger.info(f"Cleared collection: {self.collection_name}")
 
     def get_all_ids(self) -> List[str]:
         """Return all document IDs in the collection."""

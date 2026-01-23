@@ -10,6 +10,7 @@ Provides RESTful endpoints for:
 
 import os
 import sys
+import logging
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, validator, Field
 import uvicorn
 
 from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
@@ -33,15 +34,39 @@ from eco_policy_agent.monitoring import (
 )
 from eco_policy_agent.exceptions import EcoPolicyAgentError
 
+# Security and error handling
+from eco_policy_agent.api.security import (
+    SecurityConfig,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    FileValidator,
+    get_cors_config,
+    validate_query_input,
+)
+from eco_policy_agent.api.errors import (
+    setup_error_handlers,
+    QueryValidationError,
+    FileUploadError,
+    VectorStoreError,
+    error_monitor,
+)
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logger = logging.getLogger(__name__)
+
 
 # Request/Response models
 class QueryRequest(BaseModel):
-    query: str
-    top_k: int = 5
-    search_method: str = "hybrid"
-    alpha: Optional[float] = None
-    use_cache: bool = True
-    explain: bool = False
+    query: str = Field(..., min_length=1, max_length=2000, description="Query text")
+    top_k: int = Field(default=5, ge=1, le=100, description="Number of results")
+    search_method: str = Field(default="hybrid", regex="^(semantic|bm25|hybrid)$", description="Search method")
+    alpha: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Hybrid search weight")
+    use_cache: bool = Field(default=True, description="Use query cache")
+    explain: bool = Field(default=False, description="Explain results")
 
 
 class QueryResponse(BaseModel):
@@ -83,17 +108,25 @@ class HealthResponse(BaseModel):
 app = FastAPI(
     title="Eco-Policy-Agent API",
     description="REST API for querying and analyzing policy documents",
-    version="0.1.0",
+    version="0.2.0",
 )
 
-# Configure CORS
+# Security configuration
+security_config = SecurityConfig()
+
+# Configure CORS with security settings
+cors_config = get_cors_config(security_config)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    **cors_config,
 )
+
+# Add security middleware
+app.add_middleware(SecurityHeadersMiddleware, config=security_config)
+app.add_middleware(RateLimitMiddleware, config=security_config)
+
+# Setup error handlers
+setup_error_handlers(app)
 
 # Global pipeline instance
 pipeline: Optional[EnhancedRAGPipeline] = None
@@ -294,29 +327,60 @@ async def upload_document(file: UploadFile = File(...)):
     """Upload and index a single document."""
     import tempfile
 
+    # Validate file
+    validator = FileValidator(security_config)
+
+    # Read file content
+    content = await file.read()
+
+    # Validate upload
+    is_valid, error_msg = await validator.validate_upload(file.filename or "unknown", content)
+    if not is_valid:
+        logger.warning(f"Invalid file upload: {file.filename} - {error_msg}")
+        raise FileUploadError(error_msg)
+
+    # Sanitize filename
+    safe_filename = validator.sanitize_filename(file.filename or "uploaded_file")
+
     # Save uploaded file
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-        content = await file.read()
+    with tempfile.NamedTemporaryFile(delete=False, suffix=Path(safe_filename).suffix) as tmp:
         tmp.write(content)
         tmp_path = tmp.name
 
     try:
+        logger.info(f"Processing file upload: {safe_filename}")
+
         # Index the document
         pipe = get_pipeline()
-        docs_indexed = pipe.index_documents([tmp_path])
+        stats = pipe.index_documents([tmp_path])
+
+        docs_indexed = stats.get("parsed", 0)
+        chunks_created = stats.get("chunked", 0)
+
+        logger.info(f"Successfully indexed {safe_filename}: {docs_indexed} docs, {chunks_created} chunks")
 
         return {
             "message": "Document uploaded and indexed successfully",
-            "filename": file.filename,
+            "filename": safe_filename,
+            "original_filename": file.filename,
             "documents_indexed": docs_indexed,
+            "chunks_created": chunks_created,
         }
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"Failed to index uploaded file {safe_filename}: {e}")
+        error_monitor.record_error("FILE_INDEX_ERROR", {"filename": safe_filename, "error": str(e)})
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to index document: {str(e)}"
+        )
 
     finally:
         # Cleanup temp file
-        Path(tmp_path).unlink(missing_ok=True)
+        try:
+            Path(tmp_path).unlink(missing_ok=True)
+        except Exception as e:
+            logger.warning(f"Failed to cleanup temp file {tmp_path}: {e}")
 
 
 @app.delete("/api/v1/index")
