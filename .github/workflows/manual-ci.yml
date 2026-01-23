@@ -1,0 +1,88 @@
+name: Manual CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: 'Run tests'
+        required: false
+        type: boolean
+        default: true
+      run_lint:
+        description: 'Run linting'
+        required: false
+        type: boolean
+        default: true
+      run_security:
+        description: 'Run security scanning'
+        required: false
+        type: boolean
+        default: true
+      run_build:
+        description: 'Run Docker build'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  manual-checks:
+    name: Manual CI Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies
+        run: |
+          uv sync --dev
+
+      - name: Run Linting
+        if: inputs.run_lint == true
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Run Tests
+        if: inputs.run_tests == true
+        run: |
+          uv run pytest tests/ -v --cov=src/eco_policy_agent --cov-report=xml --cov-report=term
+
+      - name: Run Security Scan
+        if: inputs.run_security == true
+        run: |
+          uv run bandit -r src/ -f json -o bandit-report.json
+          uv run safety check --json --output safety-report.json
+        continue-on-error: true
+
+      - name: Upload Security Reports
+        if: inputs.run_security == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: |
+            bandit-report.json
+            safety-report.json
+        continue-on-error: true
+
+      - name: Build Docker Image
+        if: inputs.run_build == true
+        run: |
+          docker build -t eco-policy-agent:manual .
+        continue-on-error: true
+
+      - name: Summary
+        run: |
+          echo "## Manual CI Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All checks completed!" >> $GITHUB_STEP_SUMMARY

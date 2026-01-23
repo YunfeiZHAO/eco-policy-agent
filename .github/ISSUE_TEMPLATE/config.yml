@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question
+    url: https://github.com/YunfeiZHAO/eco-policy-agent/discussions/new?category=questions-q-a
+    about: Ask a question about using eco-policy-agent
+  - name: Bug report
+    url: https://github.com/YunfeiZHAO/eco-policy-agent/issues/new?template=bug_report.md
+    about: Report a bug or problem
+  - name: Feature request
+    url: https://github.com/YunfeiZHAO/eco-policy-agent/issues/new?template=feature_request.md
+    about: Suggest a new feature or enhancement
+  - name: Documentation
+    url: https://github.com/YunfeiZHAO/eco-policy-agent/issues/new?template=documentation.md
+    about: Report documentation issues or suggest improvements
