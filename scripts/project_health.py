@@ -75,7 +75,7 @@ class ProjectHealthChecker:
                 if changed_files:
                     lines = changed_files.split("\n")
                     print(f"⚠️  {len(lines)} uncommitted changes")
-                    self.warnings.append("Uncommitted changes exist")
+                    self.results["warnings"].append("Uncommitted changes exist")
                 else:
                     print("✅ Working directory clean")
 
