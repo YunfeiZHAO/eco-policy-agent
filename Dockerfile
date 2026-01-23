@@ -1,22 +1,46 @@
-# Dockerfile for eco-policy-agent
+# Multi-stage Dockerfile for eco-policy-agent
+# Reduces final image size by separating build and runtime dependencies
 
-FROM python:3.12-slim
+# Stage 1: Builder
+FROM python:3.12-slim as builder
 
 # Set working directory
-WORKDIR /app
+WORKDIR /build
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv package manager
-COPY pyproject.toml uv.lock ./
+# Install uv
 RUN pip install --no-cache-dir uv
 
-# Install dependencies
-RUN uv sync --no-dev
+# Copy dependency files
+COPY pyproject.toml uv.lock ./
+
+# Install dependencies to a temporary location
+RUN uv sync --no-dev --frozen
+
+# Stage 2: Runtime
+FROM python:3.12-slim as runtime
+
+# Set working directory
+WORKDIR /app
+
+# Install runtime dependencies only
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy uv and installed packages from builder
+COPY --from=builder /usr/local/bin/uv /usr/local/bin/uv
+COPY --from=builder /build/.venv /app/.venv
+
+# Ensure Python uses the venv
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONPATH="/app/src:$PATH"
+ENV PYTHONUNBUFFERED=1
 
 # Copy application code
 COPY src/ ./src/
@@ -25,12 +49,18 @@ COPY data/ ./data/
 # Create directories for data
 RUN mkdir -p data/raw data/processed data/chroma_db
 
-# Environment variables
-ENV PYTHONPATH=/app/src
-ENV PYTHONUNBUFFERED=1
+# Create non-root user for security
+RUN useradd -m -u 1000 appuser && \
+    chown -R appuser:appuser /app
 
-# Expose port for web UI (if added)
+USER appuser
+
+# Expose port for web UI
 EXPOSE 8501
 
-# Default command
-CMD ["uv", "run", "eco-policy-agent", "--help"]
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD python -c "import eco_policy_agent" || exit 1
+
+# Default command shows help
+CMD ["eco-policy-agent", "--help"]
