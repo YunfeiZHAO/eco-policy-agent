@@ -1,0 +1,6 @@
+# Ignore all PDF files (they're typically large)
+*.pdf
+
+# But keep the README and sample text file
+!README.md
+!sample_policy_document.txt
