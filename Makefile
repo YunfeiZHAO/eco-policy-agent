@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-web test lint format clean build run run-web run-api benchmark docker-build docker-run docs setup check-env quickstart backup backup-restore backup-list backup-cleanup perf-test
+.PHONY: help install install-dev install-web test lint format clean build run run-web run-api benchmark docker-build docker-run docs setup check-env quickstart backup backup-restore backup-list backup-cleanup perf-test analytics health
 
 # Default target
 help:
@@ -38,6 +38,8 @@ help:
 	@echo "  make backup-restore - Restore from backup"
 	@echo "  make backup-cleanup - Remove old backups"
 	@echo "  make perf-test     - Run performance tests"
+	@echo "  make analytics     - Show code analytics"
+	@echo "  make health        - Run project health check"
 
 # Installation
 install:
@@ -213,6 +215,13 @@ perf-test:
 		exit 1; \
 	fi
 	uv run python scripts/performance_test.py $(FILE)
+
+# Analytics and Health
+analytics:
+	uv run python scripts/code_analytics.py
+
+health:
+	uv run python scripts/project_health.py
 
 # Help
 .DEFAULT_GOAL := help
