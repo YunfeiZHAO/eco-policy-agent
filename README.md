@@ -1,5 +1,10 @@
 # eco-policy-agent
 
+[![Python Version](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/YunfeiZHAO/eco-policy-agent/workflows/CI/badge.svg)](https://github.com/YunfeiZHAO/eco-policy-agent/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/YunfeiZHAO/eco-policy-agent/branch/main/graph/badge.svg)](https://codecov.io/gh/YunfeiZHAO/eco-policy-agent)
+
 RAG (Retrieval-Augmented Generation) system for querying economy and policy documents using CamelAI.
 
 ## Overview
@@ -309,9 +314,12 @@ Storage requirements:
 
 - [User Guide](docs/USER_GUIDE.md) - Complete usage guide
 - [API Documentation](docs/API.md) - Detailed API reference
+- [Development Guide](docs/DEVELOPMENT.md) - Developer documentation
+- [Contributing](CONTRIBUTING.md) - Contribution guidelines
 - [Architecture](docs/ARCHITECTURE.md) - Design decisions and trade-offs
 - [Enhancements](docs/ENHANCEMENTS.md) - Enhanced features documentation
-- [Iteration Summaries](docs/ITERATION_4_SUMMARY.md) - Development history
+- [CHANGELOG](CHANGELOG.md) - Version history
+- [Security](SECURITY.md) - Security policy
 
 ## License
 
@@ -327,4 +335,11 @@ This system is built on:
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+## Support
+
+- 📖 [Documentation](docs/)
+- 🐛 [Issue Tracker](https://github.com/YunfeiZHAO/eco-policy-agent/issues)
+- 💬 [Discussions](https://github.com/YunfeiZHAO/eco-policy-agent/discussions)
+- 📧 [Security](mailto:security@example.com)
