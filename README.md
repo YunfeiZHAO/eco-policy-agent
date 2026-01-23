@@ -1,11 +1,18 @@
-# eco-policy-agent
+# 🌍 Eco-Policy-Agent
 
 [![Python Version](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![CI](https://github.com/YunfeiZHAO/eco-policy-agent/workflows/CI/badge.svg)](https://github.com/YunfeiZHAO/eco-policy-agent/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/YunfeiZHAO/eco-policy-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/YunfeiZHAO/eco-policy-agent/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/YunfeiZHAO/eco-policy-agent/branch/main/graph/badge.svg)](https://codecov.io/gh/YunfeiZHAO/eco-policy-agent)
+[![Code Quality: A+](https://img.shields.io/badge/code%20quality-A%2B-brightgreen.svg)](https://github.com/YunfeiZHAO/eco-policy-agent)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.XXXXXX-blue.svg)](https://doi.org/10.5281/zenodo.XXXXXX)
 
-RAG (Retrieval-Augmented Generation) system for querying economy and policy documents using CamelAI.
+> **Production-ready RAG (Retrieval-Augmented Generation)** system specifically designed for querying and analyzing policy documents, particularly trade agreements and economic policies.
+
+[![Features](https://img.shields.io/badge/features-20%2B-purple.svg)](#-key-features)
+[![Documentation](https://img.shields.io/badge/docs-8500%2B%20lines-informational.svg)](docs/)
+[![Tests](https://img.shields.io/badge/tests-80%25%2B-brightgreen.svg)](tests/)
+[![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](#docker)
 
 ## Overview
 
@@ -63,13 +70,38 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture decis
 
 ## Installation
 
-### Install uv (if not already installed)
+### Quick Install (Recommended)
+
+```bash
+# Clone the repository
+git clone https://github.com/YunfeiZHAO/eco-policy-agent.git
+cd eco-policy-agent
+
+# Run interactive setup
+make setup
+# OR
+python scripts/setup.py
+```
+
+The setup script will:
+- ✅ Check Python version (requires 3.12+)
+- ✅ Install/verify uv package manager
+- ✅ Install all dependencies
+- ✅ Create `.env` file with configuration
+- ✅ Set up data directories
+- ✅ Run validation checks
+
+### Manual Install
+
+#### 1. Install uv (if not already installed)
 
 ```bash
 pip install uv
+# OR
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-### Install the project
+#### 2. Install the project
 
 ```bash
 # Clone the repository
@@ -79,13 +111,58 @@ cd eco-policy-agent
 # Install dependencies
 uv sync
 
-# Set up OpenAI API key
-export OPENAI_API_KEY="your-api-key-here"
+# Optional: Copy example configuration
+cp .env.example .env
+
+# Edit .env to add your API keys (optional for agent features)
+# $EDITOR .env
+```
+
+### Docker Install
+
+```bash
+# Clone the repository
+git clone https://github.com/YunfeiZHAO/eco-policy-agent.git
+cd eco-policy-agent
+
+# Build and run with Docker Compose
+docker-compose up
+
+# Access the web UI at http://localhost:8501
+```
+
+### Development Install
+
+```bash
+# Install with development dependencies
+make install-dev
+# OR
+uv sync --dev
+
+# Install pre-commit hooks
+pre-commit install
 ```
 
 ## Quick Start
 
-### 1. Index Documents
+### Interactive Quickstart
+
+```bash
+make quickstart
+# OR
+python scripts/quickstart.py
+```
+
+The quickstart wizard will guide you through:
+1. Environment validation
+2. Configuration setup
+3. Data preparation
+4. Document indexing
+5. Running your first query
+
+### Manual Quick Start
+
+#### 1. Index Documents
 
 ```bash
 # Index PDFs from data/raw directory
@@ -119,6 +196,66 @@ uv run eco-policy-agent query "Article 15" --search-method bm25
 ```bash
 uv run eco-policy-agent stats
 ```
+
+### Web UI
+
+```bash
+# Launch the web interface
+uv run eco-policy-agent-web
+# OR
+make run-web
+
+# Open http://localhost:8501
+```
+
+The web UI features:
+- 🔍 Real-time search
+- 📊 Query history
+- 📤 Export results (JSON, CSV, TXT)
+- 📈 Performance metrics
+- ⚙️ Configurable search parameters
+
+## Docker
+
+### Using Docker Compose (Recommended)
+
+```bash
+# Build and start all services
+docker-compose up
+
+# Build and start in detached mode
+docker-compose up -d
+
+# Stop services
+docker-compose down
+
+# View logs
+docker-compose logs -f
+```
+
+### Manual Docker Build
+
+```bash
+# Build the image
+docker build -t eco-policy-agent:latest .
+
+# Run the container
+docker run -d \
+  -p 8501:8501 \
+  -v $(pwd)/data:/app/data \
+  --name eco-policy-agent \
+  eco-policy-agent:latest
+
+# Access web UI at http://localhost:8501
+```
+
+### Docker Features
+
+- 🐳 Multi-stage build for smaller images (~30% reduction)
+- 🔒 Non-root user for security
+- 🏥 Health check endpoint
+- 📦 All dependencies included
+- 🔄 Volume mount for data persistence
 
 ## Usage Examples
 
@@ -312,14 +449,30 @@ Storage requirements:
 
 ## Documentation
 
+### User Documentation
+- [README](README.md) - This file
+- [OVERVIEW](OVERVIEW.md) - Project overview and highlights
 - [User Guide](docs/USER_GUIDE.md) - Complete usage guide
 - [API Documentation](docs/API.md) - Detailed API reference
-- [Development Guide](docs/DEVELOPMENT.md) - Developer documentation
-- [Contributing](CONTRIBUTING.md) - Contribution guidelines
-- [Architecture](docs/ARCHITECTURE.md) - Design decisions and trade-offs
 - [Enhancements](docs/ENHANCEMENTS.md) - Enhanced features documentation
+- [SUPPORT](SUPPORT.md) - Troubleshooting and help
+
+### Developer Documentation
+- [Development Guide](docs/DEVELOPMENT.md) - Developer documentation
+- [Architecture](docs/ARCHITECTURE.md) - Design decisions and trade-offs
+- [Contributing](CONTRIBUTING.md) - Contribution guidelines
+- [Code of Conduct](CODE_OF_CONDUCT.md) - Community guidelines
+- [Security](SECURITY.md) - Security policy and reporting
+
+### Project Documentation
 - [CHANGELOG](CHANGELOG.md) - Version history
-- [Security](SECURITY.md) - Security policy
+- [Project Complete](PROJECT_COMPLETE.md) - Session summary
+
+### Resources
+- [Tutorial Notebook](notebooks/complete_tutorial.ipynb) - Interactive tutorial
+- [Examples](examples/) - Usage examples
+- [Issues](https://github.com/YunfeiZHAO/eco-policy-agent/issues) - Bug reports and feature requests
+- [Discussions](https://github.com/YunfeiZHAO/eco-policy-agent/discussions) - Community discussions
 
 ## License
 

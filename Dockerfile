@@ -31,6 +31,7 @@ WORKDIR /app
 # Install runtime dependencies only
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    psutil \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy uv and installed packages from builder
@@ -45,6 +46,7 @@ ENV PYTHONUNBUFFERED=1
 # Copy application code
 COPY src/ ./src/
 COPY data/ ./data/
+COPY scripts/healthcheck.py ./scripts/
 
 # Create directories for data
 RUN mkdir -p data/raw data/processed data/chroma_db
@@ -60,7 +62,7 @@ EXPOSE 8501
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import eco_policy_agent" || exit 1
+    CMD python scripts/healthcheck.py || exit 1
 
 # Default command shows help
 CMD ["eco-policy-agent", "--help"]

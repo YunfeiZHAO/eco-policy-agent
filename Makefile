@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-web test lint format clean build run run-web benchmark docker-build docker-run docs setup check-env quickstart
+.PHONY: help install install-dev install-web test lint format clean build run run-web benchmark docker-build docker-run docs setup check-env quickstart backup backup-restore backup-list backup-cleanup perf-test
 
 # Default target
 help:
@@ -30,6 +30,13 @@ help:
 	@echo ""
 	@echo "Documentation:"
 	@echo "  make docs          - Show documentation links"
+	@echo ""
+	@echo "Utilities:"
+	@echo "  make backup        - Create data backup"
+	@echo "  make backup-list   - List all backups"
+	@echo "  make backup-restore - Restore from backup"
+	@echo "  make backup-cleanup - Remove old backups"
+	@echo "  make perf-test     - Run performance tests"
 
 # Installation
 install:
@@ -179,6 +186,29 @@ quickstart-legacy: install
 	@echo "3. Run: make run"
 	@echo ""
 	@echo "Or launch web UI: make run-web"
+
+# Backup and Restore
+backup:
+	uv run python scripts/backup.py create
+
+backup-list:
+	uv run python scripts/backup.py list
+
+backup-restore:
+	@read -p "Enter backup name to restore: " name; \
+	uv run python scripts/backup.py restore $$name
+
+backup-cleanup:
+	uv run python scripts/backup.py cleanup --keep 5
+
+# Performance Testing
+perf-test:
+	@echo "Running performance tests..."
+	@if [ -z "$(FILE)" ]; then \
+		echo "Usage: make perf-test FILE=data/raw/sample.txt"; \
+		exit 1; \
+	fi
+	uv run python scripts/performance_test.py $(FILE)
 
 # Help
 .DEFAULT_GOAL := help
