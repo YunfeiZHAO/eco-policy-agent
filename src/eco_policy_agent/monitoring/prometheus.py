@@ -4,16 +4,24 @@ Prometheus metrics exporter for eco-policy-agent.
 This module provides Prometheus-compatible metrics export.
 """
 
-import time
-from typing import Dict, List, Any, Optional
+from typing import Any, Dict, Optional
+
 from prometheus_client import (
-    Counter as PrometheusCounter,
-    Gauge as PrometheusGauge,
-    Histogram as PrometheusHistogram,
-    Summary as PrometheusSummary,
+    CONTENT_TYPE_LATEST,
     CollectorRegistry,
     generate_latest,
-    CONTENT_TYPE_LATEST,
+)
+from prometheus_client import (
+    Counter as PrometheusCounter,
+)
+from prometheus_client import (
+    Gauge as PrometheusGauge,
+)
+from prometheus_client import (
+    Histogram as PrometheusHistogram,
+)
+from prometheus_client import (
+    Summary as PrometheusSummary,
 )
 
 

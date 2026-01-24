@@ -5,12 +5,13 @@ This module provides evaluation functionality for RAG systems including
 retrieval quality, system performance, cache effectiveness, and strategy comparison.
 """
 
-from typing import List, Dict, Any, Set, Tuple
 import time
+from typing import Any, Dict, List, Set
+
 import numpy as np
 
-from .models import QueryEvaluation
 from .metrics import RetrievalMetrics
+from .models import QueryEvaluation
 
 
 class RAGEvaluator:
@@ -34,7 +35,7 @@ class RAGEvaluator:
         queries: List[str],
         retrieved_results: List[List[str]],  # List of retrieved doc IDs per query
         relevant_docs: List[Set[str]],  # List of relevant doc IDs per query
-        k_values: List[int] = [1, 3, 5, 10],
+        k_values: List[int] = None,
     ) -> Dict[str, Any]:
         """
         Evaluate retrieval quality across multiple queries.
@@ -48,6 +49,8 @@ class RAGEvaluator:
         Returns:
             Dictionary of evaluation metrics
         """
+        if k_values is None:
+            k_values = [1, 3, 5, 10]
         if len(queries) != len(retrieved_results) or len(queries) != len(relevant_docs):
             raise ValueError("Length of queries, retrieved_results, and relevant_docs must match")
 
@@ -64,7 +67,7 @@ class RAGEvaluator:
         # Calculate per-query metrics
         query_evaluations = []
 
-        for query, retrieved, relevant in zip(queries, retrieved_results, relevant_docs):
+        for query, retrieved, relevant in zip(queries, retrieved_results, relevant_docs, strict=False):
             # Precision, Recall, F1 at various k
             p = r = f1 = 0.0
             for k in k_values:

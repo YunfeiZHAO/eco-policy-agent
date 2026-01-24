@@ -6,10 +6,11 @@ by document metadata fields.
 """
 
 import logging
-from typing import Dict, List, Any, Optional, Set
-from pydantic import BaseModel, Field
-from fastapi import APIRouter
 from enum import Enum
+from typing import Any, Dict, List, Optional, Set
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 

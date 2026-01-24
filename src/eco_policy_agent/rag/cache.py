@@ -7,11 +7,10 @@ retrieval operations for repeated queries.
 
 import hashlib
 import json
-import time
-from pathlib import Path
-from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
 import pickle
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 class ResultCache:
@@ -103,7 +102,7 @@ class ResultCache:
             self.stats["hits"] += 1
             return results
 
-        except Exception as e:
+        except Exception:
             # Cache corrupted, remove it
             self._remove_entry(cache_key)
             self.stats["misses"] += 1

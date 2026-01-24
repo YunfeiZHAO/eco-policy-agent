@@ -6,13 +6,14 @@ using ChromaDB as the vector database backend.
 """
 
 import logging
-from typing import List, Dict, Any, Optional
 from pathlib import Path
+from typing import Any, Dict, List, Optional
+
 import chromadb
 from chromadb.config import Settings
 
-from eco_policy_agent.rag.embeddings import EmbeddingModel
 from eco_policy_agent.rag.chunker import DocumentChunk
+from eco_policy_agent.rag.embeddings import EmbeddingModel
 
 logger = logging.getLogger(__name__)
 

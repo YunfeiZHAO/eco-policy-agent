@@ -5,11 +5,11 @@ This module implements a chunking strategy that respects document structure
 while maintaining semantic coherence for better retrieval performance.
 """
 
-from typing import List, Dict, Any
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any, Dict, List
 
-from eco_policy_agent.utils.pdf_parser import ParsedDocument, DocumentSection
+from eco_policy_agent.utils.pdf_parser import DocumentSection, ParsedDocument
 
 
 class ChunkingStrategy(Enum):

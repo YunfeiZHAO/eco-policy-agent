@@ -11,14 +11,12 @@ Provides:
 
 import logging
 import traceback
-import sys
-from typing import Dict, Any, Optional, List
-from pathlib import Path
-from fastapi import Request, HTTPException, status
-from fastapi.responses import JSONResponse
+from typing import Any, Dict, List, Optional
+
+from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pydantic import ValidationError
 
 # Configure logging
 logging.basicConfig(
@@ -387,7 +385,6 @@ async def general_exception_handler(
 
 def setup_error_handlers(app):
     """Register all error handlers with the FastAPI app."""
-    from fastapi import FastAPI
 
     # Custom API errors
     app.add_exception_handler(EcoPolicyAPIError, eco_policy_api_error_handler)

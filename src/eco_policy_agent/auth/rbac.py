@@ -4,10 +4,10 @@ Role-Based Access Control (RBAC) system.
 Defines roles, permissions, and enforcement mechanisms.
 """
 
-from typing import List, Set, Dict, Callable, Optional
+from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
-from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Set
 
 from fastapi import HTTPException, status
 

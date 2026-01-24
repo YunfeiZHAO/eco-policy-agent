@@ -5,8 +5,8 @@ This module provides ready-to-use configurations optimized for
 different use cases and deployment scenarios.
 """
 
-from typing import Dict, Any
 from dataclasses import dataclass
+from typing import Any, Dict
 
 
 @dataclass

@@ -8,11 +8,10 @@ Supports:
 - Response metadata
 """
 
-from typing import Generic, TypeVar, List, Optional, Any, Dict
-from dataclasses import dataclass, field
-from enum import Enum
 import base64
-import json
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Dict, Generic, List, Optional, TypeVar
 
 T = TypeVar("T")
 

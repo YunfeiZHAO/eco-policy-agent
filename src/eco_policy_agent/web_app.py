@@ -17,9 +17,8 @@ from typing import Any, Dict, List
 import streamlit as st
 from streamlit import session_state as state
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
 from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-
+from eco_policy_agent.rag.pipeline import RAGPipeline
 
 # Page config
 st.set_page_config(

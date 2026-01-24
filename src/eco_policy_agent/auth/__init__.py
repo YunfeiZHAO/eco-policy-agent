@@ -9,8 +9,8 @@ Provides:
 """
 
 from .jwt_manager import JWTManager, TokenPayload, TokenType
-from .rbac import Role, Permission, RBACManager, require_permission, require_role
-from .models import User, CreateUserRequest, LoginRequest, TokenResponse
+from .models import CreateUserRequest, LoginRequest, TokenResponse, User
+from .rbac import Permission, RBACManager, Role, require_permission, require_role
 
 __all__ = [
     "JWTManager",

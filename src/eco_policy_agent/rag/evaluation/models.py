@@ -2,8 +2,8 @@
 Data models for evaluation.
 """
 
-from typing import List, Dict, Any, Set
 from dataclasses import dataclass
+from typing import Any, Dict, List, Set
 
 
 @dataclass

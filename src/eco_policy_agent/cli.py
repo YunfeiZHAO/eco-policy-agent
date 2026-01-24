@@ -4,15 +4,16 @@ Command-line interface for the policy document RAG system.
 
 import argparse
 from pathlib import Path
-from typing import Optional
+
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
 
-from eco_policy_agent.rag.pipeline import RAGPipeline, ChunkingStrategy
+from camel.types import ModelPlatformType, ModelType
+
 from eco_policy_agent.agents.policy_agent import PolicyDocumentAgent
-from camel.types import ModelType, ModelPlatformType
+from eco_policy_agent.rag.pipeline import ChunkingStrategy, RAGPipeline
 
 
 def index_command(args) -> None:

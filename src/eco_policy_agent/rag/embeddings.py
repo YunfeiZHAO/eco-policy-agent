@@ -5,11 +5,12 @@ This module provides a wrapper around various embedding models,
 primarily focusing on local Hugging Face models for privacy and cost efficiency.
 """
 
-from typing import List, Union
-from sentence_transformers import SentenceTransformer
-import numpy as np
-from pathlib import Path
 import hashlib
+from pathlib import Path
+from typing import List, Union
+
+import numpy as np
+from sentence_transformers import SentenceTransformer
 
 
 class EmbeddingModel:
@@ -250,7 +251,7 @@ def evaluate_embedding_quality(
 
     results = {"recall_at_1": [], "recall_at_5": [], "recall_at_10": [], "mrr": []}
 
-    for query, relevant in zip(queries, relevant_docs):
+    for query, relevant in zip(queries, relevant_docs, strict=False):
         # Embed query
         query_emb = model.embed(query)
 

@@ -8,15 +8,14 @@ This module provides comprehensive monitoring capabilities:
 - Metrics export (JSON, Prometheus format)
 """
 
-import time
 import json
 import threading
-from collections import defaultdict
-from datetime import datetime, timedelta
-from typing import Dict, List, Any, Callable, Optional
-from dataclasses import dataclass, asdict
+import time
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from functools import wraps
 from pathlib import Path
+from typing import Any, Callable, Dict, List
 
 
 @dataclass

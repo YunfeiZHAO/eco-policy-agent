@@ -6,13 +6,13 @@ search to complement vector similarity search in a hybrid approach.
 """
 
 import string
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from eco_policy_agent.exceptions import SearchError
 from eco_policy_agent.config import get_logger
+from eco_policy_agent.exceptions import SearchError
 
 
 class BM25Search:

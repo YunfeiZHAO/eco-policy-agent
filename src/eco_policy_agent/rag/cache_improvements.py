@@ -5,8 +5,8 @@ This module extends the base cache with the ability to find semantically
 similar cached queries when an exact match is not found.
 """
 
-from typing import List, Dict, Any, Optional, Tuple
-from pathlib import Path
+from typing import Any, Dict, List, Optional
+
 import numpy as np
 
 

@@ -5,8 +5,7 @@ This module implements reranking strategies to improve the quality
 of retrieved documents by using more sophisticated relevance models.
 """
 
-from typing import List, Dict, Any, Optional
-import numpy as np
+from typing import Any, Dict, List, Optional
 
 
 class Reranker:

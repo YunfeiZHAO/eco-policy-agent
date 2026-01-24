@@ -8,20 +8,15 @@ Provides:
 - Automatic cache warming and eviction
 """
 
-import json
 import hashlib
+import json
 import logging
 import pickle
 import time
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
-from dataclasses import dataclass, field
 from collections import OrderedDict
-from datetime import datetime, timedelta
-
-import numpy as np
-
-from eco_policy_agent.rag.embeddings import EmbeddingModel
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 

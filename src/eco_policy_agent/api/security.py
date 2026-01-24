@@ -9,18 +9,18 @@ Provides:
 - Request size limits
 """
 
+import mimetypes
 import os
 import time
-import hashlib
-import mimetypes
-from typing import Dict, Optional, List, Set, Tuple
 from collections import defaultdict
 from functools import wraps
 from pathlib import Path
-from fastapi import Request, HTTPException, Response
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.middleware.base import RequestResponseEndpoint
+from typing import Dict, List, Optional, Set, Tuple
+
+from fastapi import HTTPException, Request, Response
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
+
 
 # Security configuration
 class SecurityConfig:
@@ -249,7 +249,7 @@ class FileValidator:
 
         # Check MIME type
         if not self.validate_mime_type(filename, content):
-            return False, f"File type not allowed"
+            return False, "File type not allowed"
 
         # Check for suspicious content patterns
         suspicious_patterns = [
@@ -263,7 +263,7 @@ class FileValidator:
         content_lower = content.lower()
         for pattern in suspicious_patterns:
             if pattern in content_lower:
-                return False, f"Suspicious content detected"
+                return False, "Suspicious content detected"
 
         return True, None
 
@@ -416,8 +416,9 @@ try:
     from eco_policy_agent.api.app import QueryRequest
 except ImportError:
     # Create a minimal version for type checking
-    from pydantic import BaseModel
     from typing import Optional
+
+    from pydantic import BaseModel
 
     class QueryRequest(BaseModel):
         query: str

@@ -9,17 +9,18 @@ Provides:
 """
 
 import logging
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field, validator
-from fastapi import APIRouter, HTTPException, status, Depends, Header
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from eco_policy_agent.auth import (
     JWTManager,
-    RBACManager,
-    TokenResponse,
-    Role,
     Permission,
+    RBACManager,
+    Role,
+    TokenResponse,
     UserContext,
     get_jwt_manager,
     get_rbac_manager,
@@ -51,7 +52,7 @@ class RegisterRequest(BaseModel):
     roles: List[str] = Field(default=["viewer"])
 
     @validator('roles')
-    def validate_roles(cls, v):
+    def validate_roles(self, v):
         """Validate roles are valid."""
         valid_roles = [r.value for r in Role]
         for role in v:

@@ -5,11 +5,12 @@ This module implements a hybrid retrieval system that combines semantic search
 (vector embeddings) with keyword search (BM25) for improved retrieval performance.
 """
 
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
 import numpy as np
 
-from eco_policy_agent.rag.vector_store import VectorStore
 from eco_policy_agent.rag.bm25 import BM25Search
+from eco_policy_agent.rag.vector_store import VectorStore
 
 
 class HybridSearcher:

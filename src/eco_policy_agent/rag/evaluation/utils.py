@@ -2,7 +2,7 @@
 Utility functions for evaluation.
 """
 
-from typing import List, Dict, Any, Set, Tuple
+from typing import Any, Dict, List, Tuple
 
 from .evaluator import RAGEvaluator
 

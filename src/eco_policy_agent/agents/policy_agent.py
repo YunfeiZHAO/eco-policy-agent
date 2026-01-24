@@ -5,13 +5,13 @@ This module implements an intelligent agent that can answer questions
 about policy documents using the RAG system for context retrieval.
 """
 
-from typing import List, Dict, Any, Optional
 import os
+from typing import Any, Dict, Optional
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
 from camel.models import ModelFactory
-from camel.types import ModelType, RoleType, ModelPlatformType
+from camel.types import ModelPlatformType, ModelType, RoleType
 
 from eco_policy_agent.rag.pipeline import RAGPipeline
 

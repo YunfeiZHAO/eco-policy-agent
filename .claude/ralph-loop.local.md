@@ -1,6 +1,6 @@
 ---
 active: true
-iteration: 2
+iteration: 3
 max_iterations: 100
 completion_promise: null
 started_at: "2026-01-24T23:09:18Z"
@@ -15,44 +15,71 @@ started_at: "2026-01-24T23:09:18Z"
 **Starting Point:** 153 passing / 25 failing (86% pass rate)
 **Ending Point:** 178 passing / 0 failing (100% pass rate)
 
-### Files Modified
+### Files Modified (Iteration 2)
 
-1. **src/eco_policy_agent/api/app.py**
-   - Fixed API query endpoint to map "semantic" → "vector" method
-   - Fixed status endpoint to handle TestClient (missing start_time attribute)
+1. **src/eco_policy_agent/api/app.py** - Fixed API query endpoint to map "semantic" → "vector" method
+2. **src/eco_policy_agent/utils/validation.py** - Updated valid search methods: "keyword" → "bm25"
+3. **tests/test_end_to_end_workflow.py** - Fixed API parameter mismatches
+4. **tests/test_integration_sample_data.py** - Fixed document title, chapter keywords, chunk metadata
+5. **tests/test_rag_system.py** - Added custom exception import and fixed numpy array checks
+6. **tests/test_validation.py** - Updated search method validation test
+7. **tests/e2e/test_production_workflow.py** - Fixed parameterization and document content
 
-2. **src/eco_policy_agent/utils/validation.py**
-   - Updated valid search methods from ["hybrid", "vector", "keyword"] to ["hybrid", "vector", "bm25"]
-   - Aligned validation with actual pipeline API
+---
 
-3. **tests/test_end_to_end_workflow.py**
-   - Fixed enhanced pipeline tests: removed use_cache/use_query_expansion query params (configured at init)
-   - Fixed hybrid search tests: changed search_method → method, removed alpha query param
-   - Fixed error handling tests: now expect exceptions to be raised (IndexNotFoundError, InvalidQueryError)
+## Iteration 3 Summary (2026-01-24)
 
-4. **tests/test_integration_sample_data.py**
-   - Fixed document title assertion to match actual parsed title
-   - Fixed chapter keyword search to use full_text instead of section titles
-   - Fixed chunk metadata checks: "section" → "section_title"
-   - Fixed embedding test: embed_text → embed, added numpy type checks
-   - Fixed chunk ordering test for text files (all chunks have page 0)
+**Task:** Continue improving the project
 
-5. **tests/test_rag_system.py**
-   - Added import for custom FileNotFoundError
-   - Fixed embedding test assertion to use numpy array checks
+### Code Quality Improvements
 
-6. **tests/test_validation.py**
-   - Updated search method validation test: "keyword" → "bm25"
+**Linting Fixes:**
+- Fixed 78 Pyflakes errors (100%)
+- Fixed 55 import/style issues with auto-fix
+- Removed unused imports and variables
+- Added missing imports (Path, HTTPException)
+- Sorted imports automatically
 
-7. **tests/e2e/test_production_workflow.py**
-   - Fixed search method parameterization: "semantic" → "vector"
-   - Increased API upload document content to ensure proper chunking
-   - Fixed data integrity test assertion for session-scoped fixtures
+**Remaining:** 41 style warnings (B904 raise-without-from, B008 Depends-in-defaults)
 
-### Key Issues Resolved
+### Files Modified (Iteration 3)
 
-1. **API Parameter Mismatches**: Tests were using incorrect parameter names that didn't match the actual implementation
-2. **Validation Misalignment**: Validation accepted "keyword" but code used "bm25"
-3. **Exception Handling**: Tests expected behavior that didn't match the production code's error raising
-4. **Test Data Issues**: Sample document structure differed from test expectations
-5. **Test Isolation**: Session-scoped fixtures caused state pollution between tests
+1. **src/eco_policy_agent/analytics/__init__.py**
+   - Removed unused `timedelta` import
+   - Added missing `Path` import
+
+2. **src/eco_policy_agent/api/faceted_search.py**
+   - Added missing `HTTPException` import
+   - Sorted imports
+
+3. **src/eco_policy_agent/cli_enhanced.py**
+   - Removed unused `Syntax` import
+   - Removed unused variables `health_checker` and `metrics`
+   - Sorted imports
+
+4. **src/eco_policy_agent/export/__init__.py**
+   - Removed unused `asdict` import
+   - Sorted imports
+
+5. **src/eco_policy_agent/monitoring/middleware.py**
+   - Removed unused `method` variable
+   - Sorted imports
+
+6. **src/eco_policy_agent/rag/query_expansion.py**
+   - Removed unused `all_results` variable
+   - Sorted imports
+
+### Codebase Statistics
+
+- **57 Python files** in src/
+- **18,576 lines** of source code
+- **178 tests** (100% passing)
+- **0 Pyflakes errors** (down from 78)
+- **41 remaining style warnings** (non-critical)
+
+### Test Status
+
+All 178 tests passing consistently in ~110s.
+- 0 failures
+- 3 skipped
+- 4 warnings (pre-existing)

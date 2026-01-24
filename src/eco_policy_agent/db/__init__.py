@@ -9,8 +9,8 @@ from .pool import (
     ChromaDBConnectionPool,
     ConnectionStats,
     PoolStats,
-    get_connection_pool,
     close_global_pool,
+    get_connection_pool,
 )
 
 __all__ = [

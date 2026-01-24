@@ -10,11 +10,11 @@ This module provides centralized configuration management with support for:
 """
 
 import os
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional, Type, TypeVar, get_type_hints
-from dataclasses import dataclass, field, asdict
-import yaml
+from typing import Any, Dict, Optional, Type, TypeVar
 
+import yaml
 
 T = TypeVar('T', bound='BaseConfig')
 
@@ -463,47 +463,47 @@ class BaseConfig:
 
         if self.chunking.chunk_overlap >= self.chunking.chunk_size:
             raise ConfigurationError(
-                f"chunk_overlap must be less than chunk_size"
+                "chunk_overlap must be less than chunk_size"
             )
 
         # Validate search
         if not (1 <= self.search.default_top_k <= self.search.max_top_k):
             raise ConfigurationError(
-                f"default_top_k must be between 1 and max_top_k"
+                "default_top_k must be between 1 and max_top_k"
             )
 
         if not (0.0 <= self.search.hybrid_alpha <= 1.0):
             raise ConfigurationError(
-                f"hybrid_alpha must be between 0 and 1"
+                "hybrid_alpha must be between 0 and 1"
             )
 
         # Validate cache
         if self.cache.ttl_hours <= 0:
             raise ConfigurationError(
-                f"cache_ttl_hours must be positive"
+                "cache_ttl_hours must be positive"
             )
 
         if self.cache.max_size <= 0:
             raise ConfigurationError(
-                f"cache_max_size must be positive"
+                "cache_max_size must be positive"
             )
 
         # Validate API
         if not (1024 <= self.api.port <= 65535):
             raise ConfigurationError(
-                f"api_port must be between 1024 and 65535"
+                "api_port must be between 1024 and 65535"
             )
 
         # Validate WebUI
         if not (1024 <= self.webui.port <= 65535):
             raise ConfigurationError(
-                f"webui_port must be between 1024 and 65535"
+                "webui_port must be between 1024 and 65535"
             )
 
         # Validate monitoring
         if not (1024 <= self.monitoring.metrics_port <= 65535):
             raise ConfigurationError(
-                f"metrics_port must be between 1024 and 65535"
+                "metrics_port must be between 1024 and 65535"
             )
 
 

@@ -5,17 +5,17 @@ This module provides a complete pipeline for processing documents,
 building indexes, and retrieving relevant context for queries.
 """
 
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Set, Tuple, Union
 import json
 import logging
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Union
 
-from eco_policy_agent.utils.pdf_parser import PDFParser, ParsedDocument
-from eco_policy_agent.rag.chunker import DocumentChunker, ChunkingStrategy, DocumentChunk
-from eco_policy_agent.rag.embeddings import EmbeddingModel
-from eco_policy_agent.rag.vector_store import VectorStore
 from eco_policy_agent.rag.bm25 import BM25Search
+from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunk, DocumentChunker
+from eco_policy_agent.rag.embeddings import EmbeddingModel
 from eco_policy_agent.rag.hybrid_search import HybridSearcher
+from eco_policy_agent.rag.vector_store import VectorStore
+from eco_policy_agent.utils.pdf_parser import PDFParser
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +168,7 @@ class RAGPipeline:
             alpha=self.hybrid_alpha,
         )
 
-        logger.info(f"Indexing complete!")
+        logger.info("Indexing complete!")
         logger.info(f"  Total chunks: {stats['chunked']}")
         logger.info(f"  Vector store size: {self.vector_store.count()}")
 
@@ -195,8 +195,12 @@ class RAGPipeline:
             InvalidQueryError: If query parameters are invalid
             IndexNotFoundError: If no documents are indexed
         """
-        from eco_policy_agent.utils.validation import validate_query, validate_top_k, validate_search_method
         from eco_policy_agent.exceptions import IndexNotFoundError
+        from eco_policy_agent.utils.validation import (
+            validate_query,
+            validate_search_method,
+            validate_top_k,
+        )
 
         # Validate inputs
         query_text = validate_query(query_text)

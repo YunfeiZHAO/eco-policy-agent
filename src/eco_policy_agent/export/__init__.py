@@ -8,14 +8,13 @@ Provides:
 - Import functionality for documents
 """
 
-import logging
-import json
 import csv
-from typing import List, Dict, Any, Optional
-from pathlib import Path
+import json
+import logging
 from datetime import datetime
 from io import StringIO
-from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -154,16 +153,16 @@ class QueryResultsExporter:
                 lines.append(f"**Score:** {score}")
 
             content = result.get("content", result.get("text", ""))
-            lines.append(f"**Content:**")
-            lines.append(f"```")
+            lines.append("**Content:**")
+            lines.append("```")
             lines.append(content[:500] + "..." if len(content) > 500 else content)
-            lines.append(f"```")
+            lines.append("```")
             lines.append("")
 
             if include_metadata:
                 metadata = result.get("metadata", {})
                 if metadata:
-                    lines.append(f"**Metadata:**")
+                    lines.append("**Metadata:**")
                     for key, value in metadata.items():
                         lines.append(f"- {key}: {value}")
                     lines.append("")

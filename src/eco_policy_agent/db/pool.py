@@ -10,10 +10,9 @@ Provides:
 
 import logging
 import time
-from typing import Optional, Dict, Any, List
-from threading import Lock, local
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from threading import Lock, local
+from typing import Any, Dict, List, Optional
 
 import chromadb
 from chromadb.config import Settings

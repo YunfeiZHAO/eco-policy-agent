@@ -10,21 +10,19 @@ Features:
 - Shell completion
 """
 
-import click
-from pathlib import Path
-from typing import Optional
-import sys
 import time
+from pathlib import Path
+
+import click
 
 # Try to import rich for enhanced output
 try:
-    from rich.console import Console
-    from rich.table import Table
-    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
-    from rich.panel import Panel
     from rich import print as rprint
-    from rich.syntax import Syntax
+    from rich.console import Console
     from rich.json import JSON
+    from rich.panel import Panel
+    from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
+    from rich.table import Table
     RICH_AVAILABLE = True
 except ImportError:
     RICH_AVAILABLE = False
@@ -33,13 +31,12 @@ except ImportError:
     rprint = print
 
 from eco_policy_agent.config import get_config
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 from eco_policy_agent.monitoring import (
     create_health_checker,
     get_prometheus_metrics,
 )
 from eco_policy_agent.monitoring.health import HealthStatus
+from eco_policy_agent.rag.pipeline import RAGPipeline
 
 
 def get_console():
@@ -209,8 +206,8 @@ def status():
     console = get_console()
 
     config = get_config()
-    health_checker = create_health_checker()
-    metrics = get_prometheus_metrics()
+    create_health_checker()
+    get_prometheus_metrics()
 
     console.print(Panel.fit("[bold cyan]System Status[/bold cyan]"))
 
@@ -310,7 +307,6 @@ def metrics(format):
 
         if console:
             import io
-            import sys
 
             output = io.BytesIO(metrics_data)
             console.print(output.read().decode('utf-8'))
@@ -643,7 +639,7 @@ def test_query():
         collection_name=config.vector_store.collection_name,
     )
 
-    console.print(f"\n[bold]Executing query...[/bold]")
+    console.print("\n[bold]Executing query...[/bold]")
 
     start = time.time()
     results = pipeline.query(query, top_k=top_k)
@@ -673,7 +669,7 @@ def test_embedding():
 
     model = EmbeddingModel(model_name=config.vector_store.embedding_model)
 
-    console.print(f"\n[bold]Generating embedding...[/bold]")
+    console.print("\n[bold]Generating embedding...[/bold]")
 
     start = time.time()
     embedding = model.embed_query(text)
@@ -708,7 +704,7 @@ def test_cache():
 
     # Show stats
     stats = cache.get_stats()
-    console.print(f"\n[bold]Cache Stats:[/bold]")
+    console.print("\n[bold]Cache Stats:[/bold]")
     console.print(f"  Hits: {stats['hits']}")
     console.print(f"  Misses: {stats['misses']}")
     console.print(f"  Hit Rate: {stats['hit_rate']:.1%}")

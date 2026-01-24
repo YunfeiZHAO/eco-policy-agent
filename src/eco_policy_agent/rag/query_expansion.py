@@ -5,8 +5,8 @@ This module implements query expansion techniques to improve retrieval
 by augmenting queries with related terms and synonyms.
 """
 
-from typing import List, Set, Dict
 import re
+from typing import Dict, List
 
 
 class QueryExpander:
@@ -306,7 +306,6 @@ class MultiQueryRetriever:
         )
 
         # Retrieve results for each query
-        all_results = []
         query_results = {}  # Track which queries returned which results
 
         for expanded_query in expanded_queries:
@@ -329,7 +328,7 @@ class MultiQueryRetriever:
                         result.get("score", result.get("combined_score", 0))
                     )
 
-            except Exception as e:
+            except Exception:
                 # Skip failed queries
                 continue
 

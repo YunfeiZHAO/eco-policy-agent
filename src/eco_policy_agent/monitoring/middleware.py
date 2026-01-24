@@ -5,8 +5,8 @@ This module provides request/response monitoring and metrics collection.
 """
 
 import time
-import json
 from typing import Callable
+
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
@@ -88,7 +88,6 @@ class MonitoringMiddleware(BaseHTTPMiddleware):
         """
         # Get endpoint path
         path = request.url.path
-        method = request.method
 
         # Record metrics (you could add more specific metrics here)
         # For now, we'll use the general query metrics

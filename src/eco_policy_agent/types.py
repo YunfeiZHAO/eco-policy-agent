@@ -4,19 +4,17 @@ Type definitions and aliases for eco-policy-agent.
 This module provides type hints for better IDE support and type checking.
 """
 
+from pathlib import Path
 from typing import (
-    List,
-    Dict,
     Any,
-    Optional,
-    Union,
-    Tuple,
     Callable,
+    Dict,
+    List,
+    Optional,
     Protocol,
     TypeVar,
-    Generic,
+    Union,
 )
-from pathlib import Path
 
 # ============================================================================
 # Basic Types
