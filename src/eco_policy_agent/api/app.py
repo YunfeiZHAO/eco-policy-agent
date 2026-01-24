@@ -11,8 +11,10 @@ Provides RESTful endpoints for:
 import os
 import sys
 import logging
+import time
 from pathlib import Path
 from typing import Dict, List, Any, Optional
+from contextlib import asynccontextmanager
 
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -104,11 +106,31 @@ class HealthResponse(BaseModel):
     checks: Dict[str, str]
 
 
+# Global pipeline instance
+pipeline: Optional[EnhancedRAGPipeline] = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage application lifespan."""
+    # Startup
+    import time
+    app.state.start_time = time.time()
+    initialize_default_metrics()
+    yield
+    # Shutdown
+    global pipeline
+    if pipeline:
+        # Cleanup resources
+        pass
+
+
 # Initialize FastAPI app
 app = FastAPI(
     title="Eco-Policy-Agent API",
     description="REST API for querying and analyzing policy documents",
     version="0.2.0",
+    lifespan=lifespan,
 )
 
 # Security configuration
@@ -140,24 +162,6 @@ def get_pipeline() -> EnhancedRAGPipeline:
         # Initialize default metrics
         initialize_default_metrics()
     return pipeline
-
-
-@app.on_event("startup")
-async def startup_event():
-    """Initialize on startup."""
-    import time
-
-    app.state.start_time = time.time()
-    initialize_default_metrics()
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on shutdown."""
-    global pipeline
-    if pipeline:
-        # Cleanup resources
-        pass
 
 
 @app.get("/", response_model=Dict[str, Any])

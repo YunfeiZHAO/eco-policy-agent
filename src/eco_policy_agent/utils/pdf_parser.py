@@ -7,7 +7,7 @@ for hierarchical chunking strategies.
 
 import re
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Union
 
 import pypdf
 from dataclasses import dataclass
@@ -54,7 +54,105 @@ class PDFParser:
         self.detect_structure = detect_structure
         self.logger = get_logger(__name__)
 
-    def parse(self, pdf_path: str | Path) -> ParsedDocument:
+    def parse(self, pdf_path: Union[str, Path]) -> ParsedDocument:
+        """
+        Parse a PDF or text document and extract its structure.
+
+        Args:
+            pdf_path: Path to the PDF or text file
+
+        Returns:
+            ParsedDocument containing the document structure and content
+
+        Raises:
+            EcoFileNotFoundError: If file doesn't exist
+            DocumentParsingError: If parsing fails
+        """
+        pdf_path = Path(pdf_path)
+        if not pdf_path.exists():
+            raise EcoFileNotFoundError(str(pdf_path), "Document parsing")
+
+        # Check if it's a text file
+        if pdf_path.suffix.lower() in ['.txt', '.text', '.md']:
+            return self._parse_text_file(pdf_path)
+
+        # Otherwise parse as PDF
+        return self._parse_pdf_file(pdf_path)
+
+    def _parse_text_file(self, text_path: Path) -> ParsedDocument:
+        """
+        Parse a text file and extract its structure.
+
+        Args:
+            text_path: Path to the text file
+
+        Returns:
+            ParsedDocument containing the document structure and content
+        """
+        self.logger.info(f"Parsing text file: {text_path}")
+
+        try:
+            with open(text_path, 'r', encoding='utf-8') as f:
+                full_text = f.read()
+        except UnicodeDecodeError:
+            # Try with different encoding
+            try:
+                with open(text_path, 'r', encoding='latin-1') as f:
+                    full_text = f.read()
+            except Exception as e:
+                raise DocumentParsingError(
+                    f"Failed to read text file: {text_path}",
+                    {"error": str(e), "text_path": str(text_path)}
+                )
+        except Exception as e:
+            raise DocumentParsingError(
+                f"Failed to read text file: {text_path}",
+                {"error": str(e), "text_path": str(text_path)}
+            )
+
+        # Extract sections from text
+        sections = []
+        if self.detect_structure:
+            sections = self._extract_sections_from_page(full_text, 1)
+
+        # Get title from filename or first line
+        title = text_path.stem.replace("_", " ").replace("-", " ").title()
+        lines = full_text.strip().split("\n")
+        if lines and len(lines[0].strip()) < 100:
+            # First line might be a title if it's reasonably short
+            title = lines[0].strip()
+
+        # If no structure detected, create a single root section
+        if not sections:
+            self.logger.debug(f"No structure detected in {text_path}, creating single root section")
+            sections = [
+                DocumentSection(
+                    level=0,
+                    title=title,
+                    content=full_text.strip(),
+                    page_num=1,
+                    metadata={"source": str(text_path)}
+                )
+            ]
+        else:
+            self.logger.debug(f"Detected {len(sections)} sections in {text_path}")
+
+        parsed_doc = ParsedDocument(
+            source_path=str(text_path),
+            title=title,
+            sections=sections,
+            full_text=full_text.strip(),
+            metadata={
+                "num_pages": 1,
+                "source": str(text_path),
+                "file_type": "text"
+            }
+        )
+
+        self.logger.info(f"Successfully parsed {text_path}: 1 page, {len(sections)} sections")
+        return parsed_doc
+
+    def _parse_pdf_file(self, pdf_path: Path) -> ParsedDocument:
         """
         Parse a PDF document and extract its structure.
 
@@ -65,13 +163,8 @@ class PDFParser:
             ParsedDocument containing the document structure and content
 
         Raises:
-            EcoFileNotFoundError: If PDF file doesn't exist
             DocumentParsingError: If PDF parsing fails
         """
-        pdf_path = Path(pdf_path)
-        if not pdf_path.exists():
-            raise EcoFileNotFoundError(str(pdf_path), "PDF parsing")
-
         self.logger.info(f"Parsing PDF: {pdf_path}")
 
         try:
@@ -247,7 +340,7 @@ class PDFParser:
         # Fallback to filename
         return pdf_path.stem.replace("_", " ").title()
 
-    def parse_multiple(self, pdf_paths: List[str | Path]) -> List[ParsedDocument]:
+    def parse_multiple(self, pdf_paths: List[Union[str, Path]]) -> List[ParsedDocument]:
         """
         Parse multiple PDF documents.
 

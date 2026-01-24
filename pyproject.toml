@@ -164,6 +164,12 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-v --strict-markers"
+markers = [
+    "e2e: End-to-end tests",
+    "integration: Integration tests",
+    "unit: Unit tests",
+    "slow: Slow-running tests",
+]
 
 [tool.coverage.run]
 source = ["src"]

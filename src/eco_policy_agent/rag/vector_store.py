@@ -5,6 +5,7 @@ This module handles document storage, retrieval, and similarity search
 using ChromaDB as the vector database backend.
 """
 
+import logging
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 import chromadb
@@ -12,6 +13,8 @@ from chromadb.config import Settings
 
 from eco_policy_agent.rag.embeddings import EmbeddingModel
 from eco_policy_agent.rag.chunker import DocumentChunk
+
+logger = logging.getLogger(__name__)
 
 
 class VectorStore:
@@ -65,8 +68,6 @@ class VectorStore:
         )
 
         # Log initialization
-        import logging
-        logger = logging.getLogger(__name__)
         logger.info(f"Vector store initialized: {collection_name}")
         logger.info(f"Existing documents: {self.collection.count()}")
 
@@ -112,7 +113,6 @@ class VectorStore:
             metadatas=metadatas,
         )
 
-        logger = logging.getLogger(__name__)
         logger.info(f"Added {len(chunks)} chunks to vector store")
 
     def query(
@@ -250,7 +250,6 @@ class VectorStore:
             name=self.collection_name,
             metadata={"hnsw:space": "cosine"}
         )
-        logger = logging.getLogger(__name__)
         logger.info(f"Cleared collection: {self.collection_name}")
 
     def get_all_ids(self) -> List[str]:

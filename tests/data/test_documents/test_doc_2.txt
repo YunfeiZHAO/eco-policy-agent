@@ -1,0 +1,51 @@
+Test Document 2: International Trade Regulations
+
+This document examines regulatory frameworks governing international trade and investment.
+
+Section 1: Trade Remedies
+
+Trade remedies are measures governments can take to protect domestic industries from unfair trade practices. These include anti-dumping duties, countervailing duties, and safeguards. Each type of remedy addresses specific market distortions.
+
+Anti-Dumping Measures
+
+Anti-dumping duties are imposed when foreign companies sell products below fair market value. Dumping can harm domestic producers by undercutting prices. Anti-dumping measures level the playing field and prevent predatory pricing practices.
+
+Countervailing Duties
+
+Countervailing duties address government subsidies provided to foreign producers. Subsidies can create unfair advantages by artificially lowering production costs. Countervailing duties offset the effect of these subsidies to restore fair competition.
+
+Safeguard Measures
+
+Safeguards provide temporary protection to domestic industries facing serious injury from increased imports. Unlike anti-dumping and countervailing duties, safeguards do not require proof of unfair practices. They are designed to give industries time to adjust to import competition.
+
+Section 2: Customs Procedures
+
+Efficient customs procedures are essential for facilitating trade while maintaining regulatory compliance. Modern customs systems use risk management and automation to expedite legitimate trade while targeting high-risk shipments.
+
+Customs Valuation
+
+Customs valuation determines the value of imported goods for duty assessment. The World Trade Organization Agreement on Customs Valuation provides internationally accepted standards. Proper valuation ensures consistent and predictable duty application.
+
+Rules of Origin
+
+Rules of origin determine whether goods qualify for preferential treatment under trade agreements. These rules specify the minimum domestic content required for goods to be considered originating. Certificates of origin verify compliance with these requirements.
+
+Trade Facilitation
+
+The WTO Trade Facilitation Agreement aims to streamline customs procedures. It includes measures to reduce paperwork, improve transparency, and enhance cooperation between customs authorities. Implementation of these measures reduces trade costs and delays.
+
+Section 3: Investment Protection
+
+Investment provisions in trade agreements protect foreign investors and promote cross-border investment flows. These provisions include guarantees of fair treatment, protection from expropriation, and access to international arbitration.
+
+Fair and Equitable Treatment
+
+The standard of fair and equitable treatment requires governments to treat foreign investors reasonably and transparently. It protects against arbitrary or discriminatory treatment. Violations of this standard can give rise to investor-state disputes.
+
+Expropriation Compensation
+
+Expropriation occurs when governments take ownership of foreign investments. Direct expropriation involves formal transfer of title, while indirect expropriation involves measures that effectively deprive investors of their investment rights. Compensation must be prompt, adequate, and effective.
+
+Investor-State Dispute Settlement
+
+Investor-state dispute settlement allows investors to arbitrate claims against host governments. This mechanism provides an alternative to domestic courts. Critics argue it undermines regulatory sovereignty, while proponents say it ensures rule of law for investors.
