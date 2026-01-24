@@ -7,10 +7,9 @@ data integrity and prevent security issues.
 
 import re
 from pathlib import Path
-from typing import Any, List, Optional, Union
-from typing_extensions import get_args, get_origin
+from typing import List, Optional, Union
 
-from eco_policy_agent.exceptions import InvalidQueryError, ConfigurationError
+from eco_policy_agent.exceptions import InvalidQueryError
 
 
 class ValidationError(Exception):

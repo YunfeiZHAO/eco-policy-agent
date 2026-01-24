@@ -221,7 +221,7 @@ class ContextualFilter(logging.Filter):
         if context:
             # Store context in record for formatters to use
             if not hasattr(record, "extra"):
-                setattr(record, "extra", {})
+                record.extra = {}
             getattr(record, "extra", {}).update(context)
         return True
 

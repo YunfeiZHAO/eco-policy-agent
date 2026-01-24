@@ -6,14 +6,15 @@ for hierarchical chunking strategies.
 """
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Dict, Any, Union
+from typing import Any, Dict, List, Union
 
 import pypdf
-from dataclasses import dataclass
 
-from eco_policy_agent.exceptions import DocumentParsingError, FileNotFoundError as EcoFileNotFoundError
 from eco_policy_agent.config import get_logger
+from eco_policy_agent.exceptions import DocumentParsingError
+from eco_policy_agent.exceptions import FileNotFoundError as EcoFileNotFoundError
 
 
 @dataclass

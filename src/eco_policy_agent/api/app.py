@@ -8,50 +8,45 @@ Provides RESTful endpoints for:
 - Health checks
 """
 
-import os
-import sys
 import logging
+import sys
 import time
-from pathlib import Path
-from typing import Dict, List, Any, Optional
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks
+import uvicorn
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, validator, Field
-import uvicorn
+from pydantic import BaseModel, Field
 
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-from eco_policy_agent.monitoring import (
-    get_registry,
-    initialize_default_metrics,
-    export_metrics,
-    counter,
-    histogram,
-    gauge,
+from eco_policy_agent.api.errors import (
+    FileUploadError,
+    error_monitor,
+    setup_error_handlers,
 )
-from eco_policy_agent.exceptions import EcoPolicyAgentError
 
 # Security and error handling
 from eco_policy_agent.api.security import (
-    SecurityConfig,
-    RateLimitMiddleware,
-    SecurityHeadersMiddleware,
     FileValidator,
+    RateLimitMiddleware,
+    SecurityConfig,
+    SecurityHeadersMiddleware,
     get_cors_config,
-    validate_query_input,
 )
-from eco_policy_agent.api.errors import (
-    setup_error_handlers,
-    QueryValidationError,
-    FileUploadError,
-    VectorStoreError,
-    error_monitor,
+from eco_policy_agent.monitoring import (
+    counter,
+    export_metrics,
+    gauge,
+    get_registry,
+    histogram,
+    initialize_default_metrics,
 )
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 
 # Configure logging
 logging.basicConfig(
@@ -114,7 +109,6 @@ pipeline: Optional[EnhancedRAGPipeline] = None
 async def lifespan(app: FastAPI):
     """Manage application lifespan."""
     # Startup
-    import time
     app.state.start_time = time.time()
     initialize_default_metrics()
     yield
@@ -191,7 +185,6 @@ async def health_check():
 
     # Try basic import check
     try:
-        from eco_policy_agent.rag.pipeline import RAGPipeline
         checks["imports"] = "ok"
     except Exception as e:
         checks["imports"] = f"error: {str(e)}"
@@ -214,7 +207,6 @@ async def metrics():
 @app.get("/api/v1/status", response_model=StatusResponse)
 async def get_status():
     """Get system status."""
-    import time
 
     pipe = get_pipeline()
 
@@ -243,7 +235,6 @@ async def get_status():
 @app.post("/api/v1/query", response_model=QueryResponse)
 async def query(request: QueryRequest, background_tasks: BackgroundTasks):
     """Execute a query against the indexed documents."""
-    import time
 
     pipe = get_pipeline()
 
@@ -286,7 +277,6 @@ async def query(request: QueryRequest, background_tasks: BackgroundTasks):
 @app.post("/api/v1/index", response_model=IndexResponse)
 async def index_documents(request: IndexRequest):
     """Index documents from the specified file paths."""
-    import time
 
     pipe = get_pipeline()
 

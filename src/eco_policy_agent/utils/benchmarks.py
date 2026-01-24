@@ -5,12 +5,12 @@ This module provides tools to measure and analyze performance
 of various RAG pipeline components.
 """
 
-import time
-import statistics
-from typing import List, Dict, Any, Callable, Optional
-from dataclasses import dataclass
-from contextlib import contextmanager
 import json
+import statistics
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional
 
 
 @dataclass
@@ -410,8 +410,8 @@ class PerformanceProfiler:
             with profiler.profile_operation("embedding_generation"):
                 embeddings = model.embed_batch(texts)
         """
-        import tracemalloc
         import time
+        import tracemalloc
 
         tracemalloc.start()
         start_time = time.perf_counter()
