@@ -333,7 +333,7 @@ def validate_search_method(method: str) -> str:
     Raises:
         InvalidQueryError: If method is invalid
     """
-    valid_methods = ["hybrid", "vector", "keyword"]
+    valid_methods = ["hybrid", "vector", "bm25"]
 
     if not isinstance(method, str):
         raise InvalidQueryError(

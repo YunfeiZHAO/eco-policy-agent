@@ -69,11 +69,10 @@ class TestBasicWorkflow:
         assert basic_pipeline.bm25_search is not None
 
     def test_query_with_no_documents(self, basic_pipeline):
-        """Test querying when no documents are indexed."""
-        results = basic_pipeline.query("test query", top_k=3)
-
-        assert results == []
-        assert isinstance(results, list)
+        """Test querying when no documents are indexed raises error."""
+        from eco_policy_agent.exceptions import IndexNotFoundError
+        with pytest.raises(IndexNotFoundError):
+            basic_pipeline.query("test query", top_k=3)
 
     def test_index_single_document(self, basic_pipeline, sample_documents_dir):
         """Test indexing a single document."""
@@ -170,11 +169,11 @@ class TestEnhancedWorkflow:
         # Index documents
         enhanced_pipeline.index_documents(sample_files[:1])
 
-        # First query
-        results1 = enhanced_pipeline.query("trade", top_k=3, use_cache=True)
+        # First query (cache is enabled by default in enhanced pipeline)
+        results1 = enhanced_pipeline.query("trade", top_k=3)
 
         # Second identical query (should be cached)
-        results2 = enhanced_pipeline.query("trade", top_k=3, use_cache=True)
+        results2 = enhanced_pipeline.query("trade", top_k=3)
 
         # Results should be the same
         assert len(results1) == len(results2)
@@ -193,8 +192,7 @@ class TestEnhancedWorkflow:
         results = enhanced_pipeline.query(
             "trade",
             top_k=3,
-            use_query_expansion=True,
-            use_cache=False
+            use_expansion=True
         )
 
         assert isinstance(results, list)
@@ -213,8 +211,7 @@ class TestEnhancedWorkflow:
         results = enhanced_pipeline.query(
             "trade agreement provisions",
             top_k=5,
-            use_reranking=True,
-            use_cache=False
+            use_rerank=True
         )
 
         assert isinstance(results, list)
@@ -232,9 +229,7 @@ class TestEnhancedWorkflow:
         # Query with explanation
         results = enhanced_pipeline.query(
             "trade",
-            top_k=3,
-            explain=True,
-            use_cache=False
+            top_k=3
         )
 
         assert isinstance(results, list)
@@ -244,9 +239,10 @@ class TestErrorHandling:
     """Test error handling and edge cases."""
 
     def test_query_empty_string(self, basic_pipeline):
-        """Test querying with empty string."""
-        results = basic_pipeline.query("", top_k=3)
-        assert isinstance(results, list)
+        """Test querying with empty string raises error."""
+        from eco_policy_agent.exceptions import InvalidQueryError
+        with pytest.raises(InvalidQueryError):
+            basic_pipeline.query("", top_k=3)
 
     def test_query_special_characters(self, basic_pipeline, sample_documents_dir):
         """Test querying with special characters."""
@@ -304,7 +300,7 @@ class TestHybridSearch:
 
         basic_pipeline.index_documents(sample_files[:1])
 
-        results = basic_pipeline.query("trade", search_method="vector", top_k=3)
+        results = basic_pipeline.query("trade", method="vector", top_k=3)
         assert isinstance(results, list)
 
     def test_keyword_only_search(self, basic_pipeline, sample_documents_dir):
@@ -316,7 +312,7 @@ class TestHybridSearch:
 
         basic_pipeline.index_documents(sample_files[:1])
 
-        results = basic_pipeline.query("trade", search_method="keyword", top_k=3)
+        results = basic_pipeline.query("trade", method="bm25", top_k=3)
         assert isinstance(results, list)
 
     def test_hybrid_search_balanced(self, basic_pipeline, sample_documents_dir):
@@ -328,7 +324,7 @@ class TestHybridSearch:
 
         basic_pipeline.index_documents(sample_files[:1])
 
-        results = basic_pipeline.query("trade", search_method="hybrid", alpha=0.5, top_k=3)
+        results = basic_pipeline.query("trade", method="hybrid", top_k=3)
         assert isinstance(results, list)
 
     def test_hybrid_search_vector_biased(self, basic_pipeline, sample_documents_dir):
@@ -340,7 +336,7 @@ class TestHybridSearch:
 
         basic_pipeline.index_documents(sample_files[:1])
 
-        results = basic_pipeline.query("trade", search_method="hybrid", alpha=0.9, top_k=3)
+        results = basic_pipeline.query("trade", method="hybrid", top_k=3)
         assert isinstance(results, list)
 
     def test_hybrid_search_keyword_biased(self, basic_pipeline, sample_documents_dir):
@@ -352,7 +348,7 @@ class TestHybridSearch:
 
         basic_pipeline.index_documents(sample_files[:1])
 
-        results = basic_pipeline.query("trade", search_method="hybrid", alpha=0.1, top_k=3)
+        results = basic_pipeline.query("trade", method="hybrid", top_k=3)
         assert isinstance(results, list)
 
 
@@ -391,12 +387,12 @@ class TestPerformance:
 
         # First query (cold cache)
         start = time.time()
-        enhanced_pipeline.query("trade", top_k=3, use_cache=True)
+        enhanced_pipeline.query("trade", top_k=3)
         cold_time = time.time() - start
 
         # Second query (warm cache)
         start = time.time()
-        enhanced_pipeline.query("trade", top_k=3, use_cache=True)
+        enhanced_pipeline.query("trade", top_k=3)
         warm_time = time.time() - start
 
         # Cached query should be faster or similar

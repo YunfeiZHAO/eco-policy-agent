@@ -220,8 +220,8 @@ async def get_status():
         except Exception:
             pass
 
-    # Calculate uptime
-    uptime = time.time() - app.state.start_time
+    # Calculate uptime (handle TestClient which doesn't run lifespan)
+    uptime = time.time() - getattr(app.state, "start_time", time.time())
 
     return StatusResponse(
         status="running",
@@ -245,12 +245,20 @@ async def query(request: QueryRequest, background_tasks: BackgroundTasks):
     start_time = time.time()
 
     try:
+        # Map API search_method to pipeline method
+        # "semantic" in API -> "vector" in pipeline
+        method_map = {
+            "semantic": "vector",
+            "bm25": "bm25",
+            "hybrid": "hybrid",
+        }
+        method = method_map.get(request.search_method, "hybrid")
+
         # Execute query
         results = pipe.query(
             request.query,
             top_k=request.top_k,
-            search_method=request.search_method,
-            alpha=request.alpha,
+            method=method,
         )
 
         duration = time.time() - start_time

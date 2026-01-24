@@ -241,7 +241,7 @@ class TestSearchMethodValidation:
         """Test valid search methods."""
         assert validate_search_method("hybrid") == "hybrid"
         assert validate_search_method("vector") == "vector"
-        assert validate_search_method("keyword") == "keyword"
+        assert validate_search_method("bm25") == "bm25"
 
     def test_case_insensitive(self):
         """Test method is case-insensitive."""

@@ -20,6 +20,8 @@ from eco_policy_agent.rag.vector_store import VectorStore
 from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.hybrid_search import HybridSearcher
 from eco_policy_agent.rag.pipeline import RAGPipeline
+from eco_policy_agent.exceptions import FileNotFoundError as EcoFileNotFoundError
+import numpy as np
 
 
 @pytest.fixture
@@ -51,7 +53,7 @@ class TestPDFParser:
     def test_parse_nonexistent_file(self):
         """Test parsing non-existent file raises error."""
         parser = PDFParser()
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(EcoFileNotFoundError):
             parser.parse("nonexistent.pdf")
 
 
@@ -98,7 +100,8 @@ class TestEmbeddingModel:
         text = "This is a test document about trade agreements."
         embedding = model.embed(text)
 
-        assert isinstance(embedding, (list, type(embedding).__class__).__bases__[0].__bases__[0])
+        assert isinstance(embedding, np.ndarray)
+        assert embedding.shape == (model.embedding_dim,)
         assert len(embedding) == model.embedding_dim
 
     def test_embed_multiple_texts(self):
