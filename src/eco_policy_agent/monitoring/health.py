@@ -312,7 +312,7 @@ class HealthChecker:
                 return HealthCheckResult(
                     name="disk_space",
                     status=HealthStatus.HEALTHY,
-                    message f"Disk space OK: {free_gb:.2f}GB free",
+                    message=f"Disk space OK: {free_gb:.2f}GB free",
                     duration_ms=duration,
                     details={
                         "total_gb": total_gb,

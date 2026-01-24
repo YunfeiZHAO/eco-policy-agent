@@ -54,7 +54,7 @@ class FacetedQueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     facets: List[FacetFilter] = Field(default_factory=list)
     top_k: int = Field(default=10, ge=1, le=100)
-    search_method: str = Field(default="hybrid", regex="^(semantic|bm25|hybrid)$")
+    search_method: str = Field(default="hybrid", pattern="^(semantic|bm25|hybrid)$")
     alpha: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
     class Config:

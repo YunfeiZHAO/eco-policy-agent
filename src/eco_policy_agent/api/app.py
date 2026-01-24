@@ -63,7 +63,7 @@ logger = logging.getLogger(__name__)
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000, description="Query text")
     top_k: int = Field(default=5, ge=1, le=100, description="Number of results")
-    search_method: str = Field(default="hybrid", regex="^(semantic|bm25|hybrid)$", description="Search method")
+    search_method: str = Field(default="hybrid", pattern="^(semantic|bm25|hybrid)$", description="Search method")
     alpha: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Hybrid search weight")
     use_cache: bool = Field(default=True, description="Use query cache")
     explain: bool = Field(default=False, description="Explain results")

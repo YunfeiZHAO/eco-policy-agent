@@ -18,7 +18,7 @@ from collections import defaultdict
 from functools import wraps
 from pathlib import Path
 from fastapi import Request, HTTPException, Response
-from fastapi.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import JSONResponse
 
