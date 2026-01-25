@@ -335,7 +335,7 @@ class MultiQueryRetriever:
         # Aggregate and re-rank
         aggregated = []
 
-        for doc_id, data in query_results.items():
+        for _doc_id, data in query_results.items():
             result = data["result"]
 
             # Calculate aggregate score

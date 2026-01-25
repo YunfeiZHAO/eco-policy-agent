@@ -159,7 +159,7 @@ class RAGEvaluator:
                 })
 
         # Calculate statistics
-        latency_values = [l["latency_ms"] for l in latencies]
+        latency_values = [latency_entry["latency_ms"] for latency_entry in latencies]
 
         return {
             "mean_latency_ms": np.mean(latency_values),

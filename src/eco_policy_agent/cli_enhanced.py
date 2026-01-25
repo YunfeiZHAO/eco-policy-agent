@@ -346,7 +346,7 @@ def analyze(directory, recursive):
     for file in py_files:
         try:
             total_lines += len(file.read_text(encoding='utf-8', errors='ignore').splitlines())
-        except:
+        except (OSError, UnicodeDecodeError):
             pass
 
     # Display results
