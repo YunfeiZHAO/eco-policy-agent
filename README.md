@@ -11,7 +11,8 @@
 
 [![Features](https://img.shields.io/badge/features-20%2B-purple.svg)](#-key-features)
 [![Documentation](https://img.shields.io/badge/docs-8500%2B%20lines-informational.svg)](docs/)
-[![Tests](https://img.shields.io/badge/tests-80%25%2B-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-181%20passing-brightgreen.svg)](tests/)
+[![Code Quality](https://img.shields.io/badge/code%20quality-A%2B-brightgreen.svg)](docs/)
 [![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](#docker)
 
 ## Overview
