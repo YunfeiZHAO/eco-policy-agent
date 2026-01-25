@@ -39,8 +39,8 @@ class EcoPolicyAPIError(Exception):
         message: str,
         status_code: int = 500,
         error_code: str = "INTERNAL_ERROR",
-        details: Optional[Dict[str, Any]] = None,
-        suggestion: Optional[str] = None,
+        details: dict[str, Any] | None = None,
+        suggestion: str | None = None,
     ):
         self.message = message
         self.status_code = status_code
@@ -53,7 +53,7 @@ class EcoPolicyAPIError(Exception):
 class DocumentNotFoundError(EcoPolicyAPIError):
     """Document not found in the system."""
 
-    def __init__(self, document_id: str, details: Optional[Dict[str, Any]] = None):
+    def __init__(self, document_id: str, details: dict[str, Any] | None = None):
         super().__init__(
             message=f"Document '{document_id}' not found",
             status_code=404,
@@ -69,8 +69,8 @@ class VectorStoreError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
-        suggestion: Optional[str] = None,
+        details: dict[str, Any] | None = None,
+        suggestion: str | None = None,
     ):
         super().__init__(
             message=message,
@@ -87,7 +87,7 @@ class EmbeddingModelError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=message,
@@ -104,7 +104,7 @@ class QueryValidationError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=message,
@@ -121,7 +121,7 @@ class FileUploadError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=message,
@@ -139,7 +139,7 @@ class RateLimitExceededError(EcoPolicyAPIError):
         self,
         limit: int,
         window: int,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=f"Rate limit exceeded: {limit} requests per {window} seconds",
@@ -156,7 +156,7 @@ class CacheError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=message,
@@ -173,7 +173,7 @@ class ConfigurationError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=message,
@@ -190,8 +190,8 @@ class ParsingError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        file_path: Optional[str] = None,
-        details: Optional[Dict[str, Any]] = None,
+        file_path: str | None = None,
+        details: dict[str, Any] | None = None,
     ):
         details = details or {}
         if file_path:
@@ -212,7 +212,7 @@ class ChunkingError(EcoPolicyAPIError):
     def __init__(
         self,
         message: str,
-        details: Optional[Dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         super().__init__(
             message=message,
@@ -235,10 +235,10 @@ class ErrorResponse:
         message: str,
         error_code: str = "INTERNAL_ERROR",
         status_code: int = 500,
-        details: Optional[Dict[str, Any]] = None,
-        suggestion: Optional[str] = None,
-        path: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        details: dict[str, Any] | None = None,
+        suggestion: str | None = None,
+        path: str | None = None,
+    ) -> dict[str, Any]:
         """Create standardized error response."""
         response = {
             "error": True,
@@ -408,7 +408,7 @@ def setup_error_handlers(app):
 class RecoverySuggestionProvider:
     """Provide recovery suggestions for common errors."""
 
-    _suggestions: Dict[str, List[str]] = {
+    _suggestions: dict[str, list[str]] = {
         "VECTOR_STORE_ERROR": [
             "Check if ChromaDB is running",
             "Verify vector store connection settings",
@@ -459,7 +459,7 @@ class RecoverySuggestionProvider:
     }
 
     @classmethod
-    def get_suggestions(cls, error_code: str) -> List[str]:
+    def get_suggestions(cls, error_code: str) -> list[str]:
         """Get recovery suggestions for an error code."""
         return cls._suggestions.get(error_code, ["Contact support for assistance"])
 
@@ -472,10 +472,10 @@ class ErrorMonitor:
     """Monitor and track errors for analysis."""
 
     def __init__(self):
-        self._error_counts: Dict[str, int] = {}
+        self._error_counts: dict[str, int] = {}
         self._last_reset = None
 
-    def record_error(self, error_code: str, details: Optional[Dict[str, Any]] = None):
+    def record_error(self, error_code: str, details: dict[str, Any] | None = None):
         """Record an error occurrence."""
         self._error_counts[error_code] = self._error_counts.get(error_code, 0) + 1
 
@@ -488,11 +488,11 @@ class ErrorMonitor:
             },
         )
 
-    def get_error_stats(self) -> Dict[str, int]:
+    def get_error_stats(self) -> dict[str, int]:
         """Get error statistics."""
         return self._error_counts.copy()
 
-    def get_most_common_errors(self, top_n: int = 10) -> List[tuple]:
+    def get_most_common_errors(self, top_n: int = 10) -> list[tuple]:
         """Get most common errors."""
         return sorted(
             self._error_counts.items(),

@@ -30,7 +30,7 @@ class CacheEntry:
     last_accessed: float
     access_count: int = 0
     size_bytes: int = 0
-    ttl: Optional[float] = None
+    ttl: float | None = None
 
     @property
     def age(self) -> float:
@@ -94,7 +94,7 @@ class L1MemoryCache:
             f"max_memory={max_memory_mb}MB"
         )
 
-    def get(self, key: str) -> Optional[Any]:
+    def get(self, key: str) -> Any | None:
         """
         Get value from cache.
 
@@ -124,7 +124,7 @@ class L1MemoryCache:
         logger.debug(f"L1 cache hit: {key}")
         return entry.value
 
-    def set(self, key: str, value: Any, ttl: Optional[float] = None) -> bool:
+    def set(self, key: str, value: Any, ttl: float | None = None) -> bool:
         """
         Set value in cache.
 
@@ -196,7 +196,7 @@ class L1MemoryCache:
         self._current_memory = 0
         logger.info("L1 cache cleared")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get cache statistics."""
         total_requests = self._hits + self._misses
         hit_rate = self._hits / total_requests if total_requests > 0 else 0
@@ -246,7 +246,7 @@ class L2DiskCache:
 
         # Metadata file
         self.metadata_file = self.cache_dir / "metadata.json"
-        self._metadata: Dict[str, Dict[str, Any]] = {}
+        self._metadata: dict[str, dict[str, Any]] = {}
         self._load_metadata()
 
         self._hits = 0
@@ -267,7 +267,7 @@ class L2DiskCache:
         """Load metadata from disk."""
         if self.metadata_file.exists():
             try:
-                with open(self.metadata_file, 'r') as f:
+                with open(self.metadata_file) as f:
                     self._metadata = json.load(f)
                 logger.debug(f"Loaded L2 cache metadata: {len(self._metadata)} entries")
             except Exception as e:
@@ -282,7 +282,7 @@ class L2DiskCache:
         except Exception as e:
             logger.error(f"Failed to save metadata: {e}")
 
-    def get(self, key: str) -> Optional[Any]:
+    def get(self, key: str) -> Any | None:
         """
         Get value from disk cache.
 
@@ -328,7 +328,7 @@ class L2DiskCache:
             self._misses += 1
             return None
 
-    def set(self, key: str, value: Any, ttl: Optional[float] = None) -> bool:
+    def set(self, key: str, value: Any, ttl: float | None = None) -> bool:
         """
         Set value in disk cache.
 
@@ -416,7 +416,7 @@ class L2DiskCache:
             self.delete(key)
         logger.info("L2 cache cleared")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get cache statistics."""
         total_requests = self._hits + self._misses
         hit_rate = self._hits / total_requests if total_requests > 0 else 0
@@ -473,7 +473,7 @@ class MultiLevelCache:
 
         logger.info("Multi-level cache initialized")
 
-    def get(self, key: str) -> Optional[Any]:
+    def get(self, key: str) -> Any | None:
         """
         Get value from cache (checks L1, then L2).
 
@@ -497,7 +497,7 @@ class MultiLevelCache:
 
         return None
 
-    def set(self, key: str, value: Any, ttl: Optional[float] = None) -> None:
+    def set(self, key: str, value: Any, ttl: float | None = None) -> None:
         """
         Set value in both cache levels.
 
@@ -516,7 +516,7 @@ class MultiLevelCache:
         self.l2.clear()
         logger.info("Multi-level cache cleared")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get combined cache statistics."""
         l1_stats = self.l1.get_stats()
         l2_stats = self.l2.get_stats()

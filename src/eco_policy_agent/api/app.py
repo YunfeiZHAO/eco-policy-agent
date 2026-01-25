@@ -61,21 +61,21 @@ class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000, description="Query text")
     top_k: int = Field(default=5, ge=1, le=100, description="Number of results")
     search_method: str = Field(default="hybrid", pattern="^(semantic|bm25|hybrid)$", description="Search method")
-    alpha: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Hybrid search weight")
+    alpha: float | None = Field(default=None, ge=0.0, le=1.0, description="Hybrid search weight")
     use_cache: bool = Field(default=True, description="Use query cache")
     explain: bool = Field(default=False, description="Explain results")
 
 
 class QueryResponse(BaseModel):
     query: str
-    results: List[Dict[str, Any]]
+    results: list[dict[str, Any]]
     count: int
     duration_seconds: float
     cached: bool = False
 
 
 class IndexRequest(BaseModel):
-    file_paths: List[str]
+    file_paths: list[str]
     chunking_strategy: str = "recursive"
     chunk_size: int = 1000
     chunk_overlap: int = 200
@@ -98,11 +98,11 @@ class StatusResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
-    checks: Dict[str, str]
+    checks: dict[str, str]
 
 
 # Global pipeline instance
-pipeline: Optional[EnhancedRAGPipeline] = None
+pipeline: EnhancedRAGPipeline | None = None
 
 
 @asynccontextmanager
@@ -145,7 +145,7 @@ app.add_middleware(RateLimitMiddleware, config=security_config)
 setup_error_handlers(app)
 
 # Global pipeline instance
-pipeline: Optional[EnhancedRAGPipeline] = None
+pipeline: EnhancedRAGPipeline | None = None
 
 
 def get_pipeline() -> EnhancedRAGPipeline:
@@ -158,7 +158,7 @@ def get_pipeline() -> EnhancedRAGPipeline:
     return pipeline
 
 
-@app.get("/", response_model=Dict[str, Any])
+@app.get("/", response_model=dict[str, Any])
 async def root():
     """Root endpoint with API information."""
     return {

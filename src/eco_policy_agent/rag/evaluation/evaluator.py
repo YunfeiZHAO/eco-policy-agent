@@ -32,11 +32,11 @@ class RAGEvaluator:
 
     def evaluate_retrieval(
         self,
-        queries: List[str],
-        retrieved_results: List[List[str]],  # List of retrieved doc IDs per query
-        relevant_docs: List[Set[str]],  # List of relevant doc IDs per query
-        k_values: Optional[List[int]] = None,
-    ) -> Dict[str, Any]:
+        queries: list[str],
+        retrieved_results: list[list[str]],  # List of retrieved doc IDs per query
+        relevant_docs: list[set[str]],  # List of relevant doc IDs per query
+        k_values: list[int] | None = None,
+    ) -> dict[str, Any]:
         """
         Evaluate retrieval quality across multiple queries.
 
@@ -129,10 +129,10 @@ class RAGEvaluator:
 
     def evaluate_latency(
         self,
-        queries: List[str],
+        queries: list[str],
         retrieval_func: callable,
         num_runs: int = 3,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Evaluate system latency and throughput.
 
@@ -175,11 +175,11 @@ class RAGEvaluator:
 
     def evaluate_cache_effectiveness(
         self,
-        queries: List[str],
+        queries: list[str],
         retrieval_func_with_cache: callable,
         cache_stats_func: callable,
         num_repetitions: int = 5,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Evaluate cache effectiveness.
 
@@ -210,10 +210,10 @@ class RAGEvaluator:
 
     def compare_strategies(
         self,
-        queries: List[str],
-        strategies: Dict[str, callable],
-        relevant_docs: List[Set[str]],
-    ) -> Dict[str, Any]:
+        queries: list[str],
+        strategies: dict[str, callable],
+        relevant_docs: list[set[str]],
+    ) -> dict[str, Any]:
         """
         Compare different retrieval strategies.
 
@@ -249,7 +249,7 @@ class RAGEvaluator:
 
     def generate_report(
         self,
-        metrics: Dict[str, Any],
+        metrics: dict[str, Any],
         strategy_name: str = "RAG System",
     ) -> str:
         """
@@ -319,7 +319,7 @@ class RAGEvaluator:
 
     def save_metrics(
         self,
-        metrics: Dict[str, Any],
+        metrics: dict[str, Any],
         filepath: str,
     ) -> None:
         """

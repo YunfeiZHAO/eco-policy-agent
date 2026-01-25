@@ -39,7 +39,7 @@ class RAGPipeline:
 
     def __init__(
         self,
-        embedding_model: Optional[str] = "all-MiniLM-L6-v2",
+        embedding_model: str | None = "all-MiniLM-L6-v2",
         vector_db_path: str = "data/chroma_db",
         collection_name: str = "policy_documents",
         chunking_strategy: ChunkingStrategy = ChunkingStrategy.HIERARCHICAL,
@@ -73,20 +73,20 @@ class RAGPipeline:
             embedding_model=self.embedding_model,
         )
         self.bm25_search: BM25Search = BM25Search()
-        self.hybrid_searcher: Optional[HybridSearcher] = None  # Initialized after indexing
+        self.hybrid_searcher: HybridSearcher | None = None  # Initialized after indexing
 
         self.hybrid_alpha: float = hybrid_alpha
         self.chunk_size: int = chunk_size
         self.chunk_overlap: int = chunk_overlap
 
         # Track indexed documents
-        self.indexed_docs: Set[str] = set()
+        self.indexed_docs: set[str] = set()
 
     def index_documents(
         self,
-        pdf_paths: List[Union[str, Path]],
+        pdf_paths: list[str | Path],
         force_reindex: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Index PDF documents into the RAG system.
 
@@ -97,7 +97,7 @@ class RAGPipeline:
         Returns:
             Statistics about indexing process
         """
-        stats: Dict[str, Any] = {
+        stats: dict[str, Any] = {
             "total_docs": len(pdf_paths),
             "parsed": 0,
             "chunked": 0,
@@ -105,7 +105,7 @@ class RAGPipeline:
             "errors": [],
         }
 
-        all_chunks: List[DocumentChunk] = []
+        all_chunks: list[DocumentChunk] = []
 
         for pdf_path in pdf_paths:
             pdf_path = Path(pdf_path)
@@ -179,7 +179,7 @@ class RAGPipeline:
         query_text: str,
         top_k: int = 5,
         method: str = "hybrid",
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Query the RAG system for relevant documents.
 
@@ -266,7 +266,7 @@ class RAGPipeline:
 
         return "\n".join(context_parts)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """
         Return statistics about the RAG system.
 

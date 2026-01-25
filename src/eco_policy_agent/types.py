@@ -7,7 +7,6 @@ This module provides type hints for better IDE support and type checking.
 from pathlib import Path
 from typing import (
     Any,
-    Callable,
     Dict,
     List,
     Optional,
@@ -15,6 +14,7 @@ from typing import (
     TypeVar,
     Union,
 )
+from collections.abc import Callable
 
 # ============================================================================
 # Basic Types
@@ -22,12 +22,12 @@ from typing import (
 
 # File system paths
 FilePath = Union[str, Path]
-FilePaths = List[FilePath]
+FilePaths = list[FilePath]
 
 # Document types
 DocumentID = str
 Content = str
-Metadata = Dict[str, Any]
+Metadata = dict[str, Any]
 
 # Search types
 Query = str
@@ -53,14 +53,14 @@ class SearchResult(Protocol):
     id: str
     content: str
     metadata: Metadata
-    score: Optional[float]
+    score: float | None
 
     def get(self, key: str, default: Any = None) -> Any:
         """Get value from result."""
         ...
 
 
-SearchResults = List[SearchResult]
+SearchResults = list[SearchResult]
 
 # ============================================================================
 # Statistics Types
@@ -73,7 +73,7 @@ class IndexingStats(Protocol):
     parsed: int
     chunked: int
     embedded: int
-    errors: List[str]
+    errors: list[str]
 
 
 class PipelineStats(Protocol):
@@ -126,7 +126,7 @@ class CacheConfig(Protocol):
 # Filter Types
 # ============================================================================
 
-FilterDict = Dict[str, Any]
+FilterDict = dict[str, Any]
 FilterCallable = Callable[[Metadata], bool]
 
 # ============================================================================
@@ -136,12 +136,12 @@ FilterCallable = Callable[[Metadata], bool]
 class EvaluationMetrics(Protocol):
     """Protocol for evaluation metrics."""
 
-    precision_at_k: Dict[int, float]
-    recall_at_k: Dict[int, float]
-    f1_at_k: Dict[int, float]
+    precision_at_k: dict[int, float]
+    recall_at_k: dict[int, float]
+    f1_at_k: dict[int, float]
     mrr: float
     map: float
-    ndcg: Optional[Dict[int, float]]
+    ndcg: dict[int, float] | None
 
 
 class BenchmarkResult(Protocol):
@@ -218,7 +218,7 @@ class EnhancedRAGPipelineProtocol(RAGPipelineProtocol, Protocol):
 # ============================================================================
 
 QueryFunction = Callable[[Query, TopK], SearchResults]
-EmbeddingFunction = Callable[[List[Content]], List[List[float]]]
+EmbeddingFunction = Callable[[list[Content]], list[list[float]]]
 FilterFunction = Callable[[SearchResults], SearchResults]
 ValidationFunction = Callable[[Any], bool]
 
@@ -241,19 +241,19 @@ class DocumentChunk(Protocol):
     content: Content
     metadata: Metadata
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         ...
 
 
-DocumentChunks = List[DocumentChunk]
+DocumentChunks = list[DocumentChunk]
 
 class ParsedDocument(Protocol):
     """Protocol for parsed documents."""
 
     source_path: str
     title: str
-    sections: List[Any]
+    sections: list[Any]
     full_text: str
     metadata: Metadata
 
@@ -279,7 +279,7 @@ class ErrorDetails(Protocol):
 
     message: str
     error_type: str
-    context: Optional[Dict[str, Any]]
+    context: dict[str, Any] | None
 
 
 # ============================================================================
@@ -290,8 +290,8 @@ class APIResponse(Protocol):
     """Protocol for API responses."""
 
     status: str
-    data: Optional[Dict[str, Any]]
-    error: Optional[str]
+    data: dict[str, Any] | None
+    error: str | None
 
 
 class QueryRequest(Protocol):
@@ -300,7 +300,7 @@ class QueryRequest(Protocol):
     query: Query
     top_k: TopK
     search_method: SearchMethod
-    alpha: Optional[Alpha]
+    alpha: Alpha | None
 
 
 class IndexRequest(Protocol):
@@ -321,7 +321,7 @@ class MetricValue(Protocol):
 
     name: str
     value: float
-    labels: Dict[str, str]
+    labels: dict[str, str]
     timestamp: float
 
 
@@ -329,7 +329,7 @@ class HealthCheck(Protocol):
     """Protocol for health checks."""
 
     status: str  # "healthy", "degraded", "unhealthy"
-    checks: Dict[str, str]
+    checks: dict[str, str]
     uptime_seconds: float
 
 

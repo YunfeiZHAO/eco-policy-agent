@@ -2,11 +2,11 @@
   "d187495220cb90712004a0c0f69ae10d": {
     "query": "policy information",
     "method": "hybrid",
-    "created": "2026-01-24T07:30:24.189616",
-    "last_accessed": "2026-01-25T02:53:54.765807",
-    "access_count": 21,
+    "created": "2026-01-25T13:27:20.654400",
+    "last_accessed": "2026-01-25T13:46:40.967894",
+    "access_count": 3,
     "result_count": 3,
-    "expires": "2026-01-25T07:30:24.189616",
+    "expires": "2026-01-26T13:27:20.654400",
     "embedding": [
       0.029766041785478592,
       0.07564935088157654,
@@ -398,8 +398,8 @@
     "query": "trade",
     "method": "hybrid",
     "created": "2026-01-24T23:16:51.604464",
-    "last_accessed": "2026-01-25T02:57:44.423823",
-    "access_count": 47,
+    "last_accessed": "2026-01-25T13:51:33.788186",
+    "access_count": 65,
     "result_count": 3,
     "expires": "2026-01-25T23:16:51.604464",
     "embedding": [
@@ -793,8 +793,8 @@
     "query": "trade agreement provisions",
     "method": "hybrid",
     "created": "2026-01-24T23:17:01.156447",
-    "last_accessed": "2026-01-25T02:55:52.408087",
-    "access_count": 7,
+    "last_accessed": "2026-01-25T13:49:13.564684",
+    "access_count": 10,
     "result_count": 5,
     "expires": "2026-01-25T23:17:01.156447",
     "embedding": [
@@ -1188,8 +1188,8 @@
     "query": "test content",
     "method": "hybrid",
     "created": "2026-01-24T23:22:41.005312",
-    "last_accessed": "2026-01-25T02:54:08.980152",
-    "access_count": 7,
+    "last_accessed": "2026-01-25T13:46:59.602860",
+    "access_count": 10,
     "result_count": 1,
     "expires": "2026-01-25T23:22:41.005312",
     "embedding": [

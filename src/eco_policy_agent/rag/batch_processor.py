@@ -15,7 +15,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
+from collections.abc import Callable
 
 from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunk, DocumentChunker
@@ -33,7 +34,7 @@ class BatchProgress:
     completed_items: int = 0
     failed_items: int = 0
     start_time: float = field(default_factory=time.time)
-    errors: List[Dict[str, Any]] = field(default_factory=list)
+    errors: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def progress_percent(self) -> float:
@@ -56,7 +57,7 @@ class BatchProgress:
         remaining = self.total_items - self.completed_items
         return remaining / rate if rate > 0 else 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "total_items": self.total_items,
@@ -78,10 +79,10 @@ class BatchResult:
     failed: int
     chunks_created: int
     duration_seconds: float
-    errors: List[Dict[str, Any]] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "success": self.success,
@@ -141,11 +142,11 @@ class AsyncBatchProcessor:
         self.batch_size = batch_size
 
         # Initialize components (lazy loading)
-        self._pdf_parser: Optional[PDFParser] = None
-        self._chunker: Optional[DocumentChunker] = None
-        self._embedding_model: Optional[EmbeddingModel] = None
-        self._vector_store: Optional[VectorStore] = None
-        self._bm25_search: Optional[BM25Search] = None
+        self._pdf_parser: PDFParser | None = None
+        self._chunker: DocumentChunker | None = None
+        self._embedding_model: EmbeddingModel | None = None
+        self._vector_store: VectorStore | None = None
+        self._bm25_search: BM25Search | None = None
 
         logger.info(f"Batch processor initialized with {max_workers} workers, batch size {batch_size}")
 
@@ -195,8 +196,8 @@ class AsyncBatchProcessor:
 
     def process_single_document(
         self,
-        pdf_path: Union[str, Path],
-    ) -> Tuple[bool, Optional[List[DocumentChunk]], Optional[str]]:
+        pdf_path: str | Path,
+    ) -> tuple[bool, list[DocumentChunk] | None, str | None]:
         """
         Process a single document.
 
@@ -226,8 +227,8 @@ class AsyncBatchProcessor:
 
     def process_batch(
         self,
-        pdf_paths: List[Union[str, Path]],
-        progress_callback: Optional[Callable[[BatchProgress], None]] = None,
+        pdf_paths: list[str | Path],
+        progress_callback: Callable[[BatchProgress], None] | None = None,
     ) -> BatchResult:
         """
         Process a batch of documents.
@@ -242,7 +243,7 @@ class AsyncBatchProcessor:
         start_time = time.time()
         progress = BatchProgress(total_items=len(pdf_paths))
 
-        all_chunks: List[DocumentChunk] = []
+        all_chunks: list[DocumentChunk] = []
         successful = 0
         failed = 0
 
@@ -322,7 +323,7 @@ class AsyncBatchProcessor:
 
         return result
 
-    def _index_chunks(self, chunks: List[DocumentChunk]) -> None:
+    def _index_chunks(self, chunks: list[DocumentChunk]) -> None:
         """
         Index chunks into vector store and BM25.
 
@@ -355,8 +356,8 @@ class AsyncBatchProcessor:
 
     async def process_batch_async(
         self,
-        pdf_paths: List[Union[str, Path]],
-        progress_callback: Optional[Callable[[BatchProgress], None]] = None,
+        pdf_paths: list[str | Path],
+        progress_callback: Callable[[BatchProgress], None] | None = None,
     ) -> BatchResult:
         """
         Process a batch of documents asynchronously.
@@ -378,8 +379,8 @@ class AsyncBatchProcessor:
 
     def process_streaming(
         self,
-        pdf_paths: List[Union[str, Path]],
-        batch_callback: Callable[[List[DocumentChunk]], None],
+        pdf_paths: list[str | Path],
+        batch_callback: Callable[[list[DocumentChunk]], None],
     ) -> BatchResult:
         """
         Process documents in streaming batches.
@@ -452,13 +453,13 @@ class AsyncBatchProcessor:
 
         return result
 
-    def _get_recent_chunks(self, count: int) -> List[DocumentChunk]:
+    def _get_recent_chunks(self, count: int) -> list[DocumentChunk]:
         """Get recently added chunks from vector store."""
         # This is a simplified version - in production, you'd track this properly
         # For now, return empty list as the chunks are already in the vector store
         return []
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get batch processor statistics."""
         return {
             "max_workers": self.max_workers,

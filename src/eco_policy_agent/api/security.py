@@ -33,10 +33,10 @@ class SecurityConfig:
 
     # File upload limits
     MAX_UPLOAD_SIZE: int = int(os.getenv("MAX_UPLOAD_SIZE", str(50 * 1024 * 1024)))  # 50MB
-    ALLOWED_FILE_EXTENSIONS: Set[str] = set(
+    ALLOWED_FILE_EXTENSIONS: set[str] = set(
         os.getenv("ALLOWED_FILE_EXTENSIONS", ".pdf,.txt,.doc,.docx").split(",")
     )
-    ALLOWED_MIME_TYPES: Set[str] = set(
+    ALLOWED_MIME_TYPES: set[str] = set(
         os.getenv(
             "ALLOWED_MIME_TYPES",
             "application/pdf,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -44,7 +44,7 @@ class SecurityConfig:
     )
 
     # CORS
-    CORS_ALLOWED_ORIGINS: List[str] = os.getenv(
+    CORS_ALLOWED_ORIGINS: list[str] = os.getenv(
         "CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:8501"
     ).split(",")
     CORS_ALLOW_CREDENTIALS: bool = (
@@ -63,11 +63,11 @@ class SecurityConfig:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Rate limiting middleware using sliding window algorithm."""
 
-    def __init__(self, app, config: Optional[SecurityConfig] = None):
+    def __init__(self, app, config: SecurityConfig | None = None):
         super().__init__(app)
         self.config = config or SecurityConfig()
         # Store request counts: {ip: [(timestamp, count)]}
-        self._requests: Dict[str, List[Tuple[float, int]]] = defaultdict(list)
+        self._requests: dict[str, list[tuple[float, int]]] = defaultdict(list)
         # Clean old entries periodically
         self._last_cleanup = time.time()
 
@@ -170,7 +170,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Add security headers to all responses."""
 
-    def __init__(self, app, config: Optional[SecurityConfig] = None):
+    def __init__(self, app, config: SecurityConfig | None = None):
         super().__init__(app)
         self.config = config or SecurityConfig()
 
@@ -224,7 +224,7 @@ class FileValidator:
         """Check if file size is within limits."""
         return 0 < size <= self.config.MAX_UPLOAD_SIZE
 
-    async def validate_upload(self, filename: str, content: bytes) -> Tuple[bool, Optional[str]]:
+    async def validate_upload(self, filename: str, content: bytes) -> tuple[bool, str | None]:
         """
         Validate file upload completely.
 
@@ -342,7 +342,7 @@ def validate_query_input(func):
 
 
 # CORS configuration helper
-def get_cors_config(config: SecurityConfig = None) -> Dict:
+def get_cors_config(config: SecurityConfig = None) -> dict:
     """Get CORS configuration from security config."""
     config = config or SecurityConfig()
 
@@ -358,14 +358,14 @@ def get_cors_config(config: SecurityConfig = None) -> Dict:
 class SecurityAuditLogger:
     """Log security-related events."""
 
-    def __init__(self, log_file: Optional[str] = None):
+    def __init__(self, log_file: str | None = None):
         self.log_file = log_file or os.getenv("SECURITY_LOG_FILE", "logs/security.log")
 
     def log_security_event(
         self,
         event_type: str,
         ip: str,
-        details: Dict,
+        details: dict,
         severity: str = "INFO",
     ):
         """Log a security event."""
@@ -424,6 +424,6 @@ except ImportError:
         query: str
         top_k: int = 5
         search_method: str = "hybrid"
-        alpha: Optional[float] = None
+        alpha: float | None = None
         use_cache: bool = True
         explain: bool = False

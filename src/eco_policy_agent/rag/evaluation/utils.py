@@ -9,8 +9,8 @@ from .evaluator import RAGEvaluator
 
 def quick_eval(
     pipeline,
-    queries_with_relevant: List[Tuple[str, List[str]]],
-) -> Dict[str, Any]:
+    queries_with_relevant: list[tuple[str, list[str]]],
+) -> dict[str, Any]:
     """
     Quick evaluation of a pipeline.
 

@@ -97,7 +97,7 @@ class QueryExpander:
         query: str,
         method: str = "combined",
         max_expansions: int = 5,
-    ) -> List[str]:
+    ) -> list[str]:
         """
         Expand a query using the specified method.
 
@@ -133,7 +133,7 @@ class QueryExpander:
 
         return unique_queries[:max_expansions]
 
-    def _expand_with_synonyms(self, query: str) -> List[str]:
+    def _expand_with_synonyms(self, query: str) -> list[str]:
         """Expand query using synonym dictionary."""
         expanded = []
         query_lower = query.lower()
@@ -161,7 +161,7 @@ class QueryExpander:
 
         return expanded[:3]  # Limit expansions
 
-    def _expand_abbreviations(self, query: str) -> List[str]:
+    def _expand_abbreviations(self, query: str) -> list[str]:
         """Expand abbreviations in query."""
         expanded = []
         query_lower = query.lower()
@@ -180,7 +180,7 @@ class QueryExpander:
 
         return expanded
 
-    def _decompose_query(self, query: str) -> List[str]:
+    def _decompose_query(self, query: str) -> list[str]:
         """
         Decompose complex query into simpler sub-queries.
 
@@ -217,7 +217,7 @@ class QueryExpander:
 
         return sub_queries[:3]  # Limit to 3 sub-queries
 
-    def get_expansion_explanation(self, query: str, expanded_queries: List[str]) -> str:
+    def get_expansion_explanation(self, query: str, expanded_queries: list[str]) -> str:
         """
         Generate an explanation of how queries were expanded.
 
@@ -270,7 +270,7 @@ class MultiQueryRetriever:
     4. Re-rank based on frequency and scores
     """
 
-    def __init__(self, query_expander: Optional[QueryExpander] = None):
+    def __init__(self, query_expander: QueryExpander | None = None):
         """
         Initialize multi-query retriever.
 
@@ -285,7 +285,7 @@ class MultiQueryRetriever:
         retrieval_func,  # Function that takes query and returns results
         num_queries: int = 3,
         top_k_per_query: int = 5,
-    ) -> List[Dict]:
+    ) -> list[dict]:
         """
         Retrieve documents using multiple query variants.
 
@@ -358,7 +358,7 @@ class MultiQueryRetriever:
         return aggregated
 
 
-def get_expansion_statistics(query: str, expanded_queries: List[str]) -> Dict:
+def get_expansion_statistics(query: str, expanded_queries: list[str]) -> dict:
     """
     Calculate statistics about query expansion.
 

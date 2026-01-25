@@ -24,9 +24,9 @@ class Reranker:
     def rerank(
         self,
         query: str,
-        results: List[Dict[str, Any]],
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        results: list[dict[str, Any]],
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Rerank results for a query.
 
@@ -78,9 +78,9 @@ class HybridScoreReranker(Reranker):
     def rerank(
         self,
         query: str,
-        results: List[Dict[str, Any]],
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        results: list[dict[str, Any]],
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Rerank using hybrid scoring.
 
@@ -207,9 +207,9 @@ class DiversityReranker(Reranker):
     def rerank(
         self,
         query: str,
-        results: List[Dict[str, Any]],
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        results: list[dict[str, Any]],
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Rerank using MMR for diversity.
 
@@ -224,7 +224,7 @@ class DiversityReranker(Reranker):
         if not results:
             return results
 
-        selected: List[SearchResult] = []
+        selected: list[SearchResult] = []
         remaining = list(results)
 
         while remaining and (not top_k or len(selected) < top_k):
@@ -267,8 +267,8 @@ class DiversityReranker(Reranker):
 
     def _calculate_similarity(
         self,
-        doc1: Dict[str, Any],
-        doc2: Dict[str, Any],
+        doc1: dict[str, Any],
+        doc2: dict[str, Any],
     ) -> float:
         """
         Calculate similarity between two documents.
@@ -314,7 +314,7 @@ class CombinedReranker(Reranker):
         self,
         use_hybrid: bool = True,
         use_diversity: bool = True,
-        hybrid_weights: Optional[Dict] = None,
+        hybrid_weights: dict | None = None,
         diversity_lambda: float = 0.7,
     ):
         """
@@ -341,9 +341,9 @@ class CombinedReranker(Reranker):
     def rerank(
         self,
         query: str,
-        results: List[Dict[str, Any]],
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        results: list[dict[str, Any]],
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Apply combined reranking pipeline.
 
@@ -393,9 +393,9 @@ class AdaptiveReranker(Reranker):
     def rerank(
         self,
         query: str,
-        results: List[Dict[str, Any]],
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        results: list[dict[str, Any]],
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Adaptively select and apply reranking strategy.
 
@@ -437,7 +437,7 @@ class AdaptiveReranker(Reranker):
             strategy = "balanced"
 
         # Apply selected strategy
-        reranked: List[Dict[str, Any]] = reranker.rerank(query, results, top_k=top_k)
+        reranked: list[dict[str, Any]] = reranker.rerank(query, results, top_k=top_k)
 
         # Store strategy for analysis
         for result in reranked:

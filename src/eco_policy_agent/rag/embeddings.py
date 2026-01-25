@@ -40,7 +40,7 @@ class EmbeddingModel:
         self,
         model_name: str = "all-MiniLM-L6-v2",
         device: str = "cpu",
-        cache_dir: Optional[str] = None,
+        cache_dir: str | None = None,
     ):
         """
         Initialize the embedding model.
@@ -65,7 +65,7 @@ class EmbeddingModel:
         self.embedding_dim = self.model.get_sentence_embedding_dimension()
         logger.info(f"Model loaded. Embedding dimension: {self.embedding_dim}")
 
-    def embed(self, texts: Union[str, List[str]]) -> np.ndarray:
+    def embed(self, texts: str | list[str]) -> np.ndarray:
         """
         Generate embeddings for input text(s).
 
@@ -93,7 +93,7 @@ class EmbeddingModel:
 
     def embed_batch(
         self,
-        texts: List[str],
+        texts: list[str],
         batch_size: int = 32,
         show_progress: bool = True,
     ) -> np.ndarray:
@@ -227,9 +227,9 @@ class EmbeddingCache:
 
 def evaluate_embedding_quality(
     model: EmbeddingModel,
-    queries: List[str],
-    relevant_docs: List[List[str]],
-    corpus: List[str],
+    queries: list[str],
+    relevant_docs: list[list[str]],
+    corpus: list[str],
 ) -> dict:
     """
     Evaluate embedding model quality using retrieval metrics.
@@ -251,7 +251,7 @@ def evaluate_embedding_quality(
     # Embed all documents
     corpus_embeddings = model.embed_batch(corpus)
 
-    results: Dict[str, List[float]] = {
+    results: Dict[str, list[float]] = {
         "recall_at_1": [],
         "recall_at_5": [],
         "recall_at_10": [],

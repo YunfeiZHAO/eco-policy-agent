@@ -8,7 +8,8 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
+from collections.abc import Callable
 
 
 class HealthStatus(Enum):
@@ -28,9 +29,9 @@ class HealthCheckResult:
     message: str
     duration_ms: float
     timestamp: datetime = field(default_factory=datetime.now)
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "name": self.name,
@@ -51,10 +52,10 @@ class SystemHealth:
     total_checks: int
     passed_checks: int
     failed_checks: int
-    checks: List[HealthCheckResult]
+    checks: list[HealthCheckResult]
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "status": self.status.value,
@@ -80,7 +81,7 @@ class HealthChecker:
     - API endpoints
     """
 
-    def __init__(self, start_time: Optional[float] = None):
+    def __init__(self, start_time: float | None = None):
         """
         Initialize health checker.
 
@@ -88,7 +89,7 @@ class HealthChecker:
             start_time: System start time (for uptime calculation)
         """
         self.start_time = start_time or time.time()
-        self.checks: Dict[str, Callable[[], HealthCheckResult]] = {}
+        self.checks: dict[str, Callable[[], HealthCheckResult]] = {}
 
     def register_check(
         self,
@@ -413,7 +414,7 @@ class HealthChecker:
 
     def run_all_checks(
         self,
-        components: Optional[Dict[str, Any]] = None,
+        components: dict[str, Any] | None = None,
     ) -> SystemHealth:
         """
         Run all health checks.
@@ -426,7 +427,7 @@ class HealthChecker:
             Overall system health
         """
         components = components or {}
-        results: List[HealthCheckResult] = []
+        results: list[HealthCheckResult] = []
 
         # Run component-specific checks
         if "vector_store" in components:
@@ -484,7 +485,7 @@ class HealthChecker:
         )
 
 
-def create_health_checker(start_time: Optional[float] = None) -> HealthChecker:
+def create_health_checker(start_time: float | None = None) -> HealthChecker:
     """
     Create a health checker instance.
 

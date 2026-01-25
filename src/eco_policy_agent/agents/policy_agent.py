@@ -35,7 +35,7 @@ class PolicyDocumentAgent:
         rag_pipeline: RAGPipeline,
         model_type: ModelType = ModelType.GLM_4_AIR,
         model_platform: ModelPlatformType = ModelPlatformType.ZHIPU,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
     ):
         """
         Initialize the policy document agent.
@@ -227,7 +227,7 @@ Answer:"""
         self,
         question: str,
         top_k: int = 3,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Compare results from different search methods.
 

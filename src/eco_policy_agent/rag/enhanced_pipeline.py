@@ -152,9 +152,9 @@ class EnhancedRAGPipeline(RAGPipeline):
         query_text: str,
         top_k: int = 5,
         method: str = "hybrid",
-        use_expansion: Optional[bool] = None,
-        use_rerank: Optional[bool] = None,
-    ) -> List[Dict[str, Any]]:
+        use_expansion: bool | None = None,
+        use_rerank: bool | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Enhanced query with expansion, reranking, and caching.
 
@@ -253,7 +253,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         query_text: str,
         top_k: int = 3,
         method: str = "hybrid",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Query with detailed explanation of the retrieval process.
 
@@ -322,7 +322,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         self,
         query: str,
         top_k: int = 5,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Compare different retrieval strategies.
 
@@ -384,7 +384,7 @@ class EnhancedRAGPipeline(RAGPipeline):
 
         return comparison
 
-    def get_enhanced_stats(self) -> Dict[str, Any]:
+    def get_enhanced_stats(self) -> dict[str, Any]:
         """
         Get enhanced statistics including feature usage.
 

@@ -61,7 +61,7 @@ class ResultCache:
         # Load existing metadata
         self.metadata = self._load_metadata()
 
-    def get(self, query: str, method: str = "hybrid") -> Optional[List[Dict[str, Any]]]:
+    def get(self, query: str, method: str = "hybrid") -> list[dict[str, Any]] | None:
         """
         Retrieve cached results for a query.
 
@@ -111,7 +111,7 @@ class ResultCache:
     def set(
         self,
         query: str,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         method: str = "hybrid",
     ) -> None:
         """
@@ -185,7 +185,7 @@ class ResultCache:
 
         return len(expired_keys)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """
         Get cache statistics.
 
@@ -208,7 +208,7 @@ class ResultCache:
         content = f"{method}:{query.lower().strip()}"
         return hashlib.md5(content.encode()).hexdigest()
 
-    def _is_expired(self, entry: Dict) -> bool:
+    def _is_expired(self, entry: dict) -> bool:
         """Check if a cache entry is expired."""
         expires = datetime.fromisoformat(entry["expires"])
         return datetime.now() > expires
@@ -237,7 +237,7 @@ class ResultCache:
         self._remove_entry(oldest_key)
         self.stats["evictions"] += 1
 
-    def _load_metadata(self) -> Dict:
+    def _load_metadata(self) -> dict:
         """Load cache metadata from disk."""
         metadata_file = self.cache_dir / "metadata.json"
 
@@ -296,7 +296,7 @@ class SemanticCache(ResultCache):
         # Lazy load embedding model
         self.embedding_model = None
 
-    def get(self, query: str, method: str = "hybrid") -> Optional[List[Dict[str, Any]]]:
+    def get(self, query: str, method: str = "hybrid") -> list[dict[str, Any]] | None:
         """
         Retrieve cached results using semantic matching.
 
@@ -364,7 +364,7 @@ class SemanticCache(ResultCache):
     def set(
         self,
         query: str,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         method: str = "hybrid",
     ) -> None:
         """

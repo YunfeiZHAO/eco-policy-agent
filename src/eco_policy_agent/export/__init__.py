@@ -41,7 +41,7 @@ class QueryResultsExporter:
 
     def export(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         format: str = ExportFormat.JSON,
         include_metadata: bool = True,
         include_scores: bool = True,
@@ -69,7 +69,7 @@ class QueryResultsExporter:
 
     def _export_json(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         include_metadata: bool,
         include_scores: bool,
     ) -> str:
@@ -94,7 +94,7 @@ class QueryResultsExporter:
 
     def _export_csv(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         include_metadata: bool,
         include_scores: bool,
     ) -> str:
@@ -132,7 +132,7 @@ class QueryResultsExporter:
 
     def _export_markdown(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         include_metadata: bool,
         include_scores: bool,
     ) -> str:
@@ -171,7 +171,7 @@ class QueryResultsExporter:
 
     def export_to_file(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         filepath: str,
         format: str = ExportFormat.JSON,
         **kwargs
@@ -200,7 +200,7 @@ class DocumentCollectionExporter:
 
     def export_collection(
         self,
-        documents: List[Dict[str, Any]],
+        documents: list[dict[str, Any]],
         format: str = ExportFormat.JSON,
         include_content: bool = True,
     ) -> str:
@@ -224,7 +224,7 @@ class DocumentCollectionExporter:
 
     def _export_collection_json(
         self,
-        documents: List[Dict[str, Any]],
+        documents: list[dict[str, Any]],
         include_content: bool,
     ) -> str:
         """Export collection to JSON."""
@@ -246,7 +246,7 @@ class DocumentCollectionExporter:
 
     def _export_collection_csv(
         self,
-        documents: List[Dict[str, Any]],
+        documents: list[dict[str, Any]],
         include_content: bool,
     ) -> str:
         """Export collection to CSV."""
@@ -285,7 +285,7 @@ class DocumentImporter:
     def import_from_json(
         self,
         filepath: str,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Import documents from JSON file.
 
@@ -310,7 +310,7 @@ class DocumentImporter:
         filepath: str,
         content_column: str = "content",
         source_column: str = "source",
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Import documents from CSV file.
 
@@ -324,7 +324,7 @@ class DocumentImporter:
         """
         documents = []
 
-        with open(filepath, 'r', encoding='utf-8') as f:
+        with open(filepath, encoding='utf-8') as f:
             reader = csv.DictReader(f)
 
             for row in reader:
@@ -338,8 +338,8 @@ class DocumentImporter:
 
     def validate_documents(
         self,
-        documents: List[Dict[str, Any]],
-    ) -> List[Dict[str, Any]]:
+        documents: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
         """
         Validate imported documents.
 
@@ -376,9 +376,9 @@ class AnalyticsReportExporter:
 
     def export_report(
         self,
-        report: Dict[str, Any],
+        report: dict[str, Any],
         format: str = ExportFormat.JSON,
-        filepath: Optional[str] = None,
+        filepath: str | None = None,
     ) -> str:
         """
         Export analytics report.
@@ -404,7 +404,7 @@ class AnalyticsReportExporter:
 
         return content
 
-    def _export_report_markdown(self, report: Dict[str, Any]) -> str:
+    def _export_report_markdown(self, report: dict[str, Any]) -> str:
         """Export report to Markdown format."""
         lines = []
 
@@ -452,7 +452,7 @@ class AnalyticsReportExporter:
 # =============================================================================
 
 def export_query_results(
-    results: List[Dict[str, Any]],
+    results: list[dict[str, Any]],
     filepath: str,
     format: str = ExportFormat.JSON,
 ) -> None:
@@ -466,7 +466,7 @@ def export_query_results(
 
 
 def export_analytics_report(
-    report: Dict[str, Any],
+    report: dict[str, Any],
     filepath: str,
     format: str = ExportFormat.JSON,
 ) -> None:

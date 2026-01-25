@@ -68,9 +68,9 @@ class HybridSearcher:
         self,
         query: str,
         top_k: int = 5,
-        vector_k: Optional[int] = None,
-        bm25_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        vector_k: int | None = None,
+        bm25_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Perform hybrid search combining vector and BM25 results.
 
@@ -109,10 +109,10 @@ class HybridSearcher:
 
     def _merge_results(
         self,
-        vector_results: List[Dict[str, Any]],
-        bm25_results: List[Dict[str, Any]],
+        vector_results: list[dict[str, Any]],
+        bm25_results: list[dict[str, Any]],
         query: str,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Merge and score results from both search methods.
 
@@ -183,7 +183,7 @@ class HybridSearcher:
 
         return combined
 
-    def _normalize_scores(self, scores: List[float]) -> List[float]:
+    def _normalize_scores(self, scores: list[float]) -> list[float]:
         """
         Normalize scores to [0, 1] range using min-max normalization.
 
@@ -218,7 +218,7 @@ class HybridSearcher:
         query: str,
         top_k: int = 5,
         rerank_factor: int = 2,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Perform hybrid search with reranking for better results.
 
@@ -263,7 +263,7 @@ class HybridSearcher:
         self.alpha = alpha
         print(f"Alpha updated to {alpha}")
 
-    def explain_result(self, result: Dict[str, Any]) -> str:
+    def explain_result(self, result: dict[str, Any]) -> str:
         """
         Generate an explanation for a search result.
 

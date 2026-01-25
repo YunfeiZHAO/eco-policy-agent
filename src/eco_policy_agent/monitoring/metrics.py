@@ -15,7 +15,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
+from collections.abc import Callable
 
 
 @dataclass
@@ -24,9 +25,9 @@ class Metric:
     name: str
     value: float
     timestamp: str
-    tags: Dict[str, str]
+    tags: dict[str, str]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -35,7 +36,7 @@ class Counter:
     """A counter metric that only increases."""
     name: str
     value: int = 0
-    tags: Dict[str, str] = None
+    tags: dict[str, str] = None
 
     def __post_init__(self):
         if self.tags is None:
@@ -60,7 +61,7 @@ class Gauge:
     """A gauge metric that can go up or down."""
     name: str
     value: float = 0.0
-    tags: Dict[str, str] = None
+    tags: dict[str, str] = None
 
     def __post_init__(self):
         if self.tags is None:
@@ -92,8 +93,8 @@ class Gauge:
 class Histogram:
     """A histogram metric that tracks distributions."""
     name: str
-    values: List[float] = None
-    tags: Dict[str, str] = None
+    values: list[float] = None
+    tags: dict[str, str] = None
     max_samples: int = 1000
 
     def __post_init__(self):
@@ -158,7 +159,7 @@ class Histogram:
         idx = int(len(sorted_values) * 0.99)
         return sorted_values[min(idx, len(sorted_values) - 1)]
 
-    def to_metrics(self) -> List[Metric]:
+    def to_metrics(self) -> list[Metric]:
         """Convert to multiple metrics."""
         tags = self.tags
         now = datetime.now().isoformat()
@@ -179,12 +180,12 @@ class MetricsRegistry:
     """Central registry for all metrics."""
 
     def __init__(self):
-        self._counters: Dict[str, Counter] = {}
-        self._gauges: Dict[str, Gauge] = {}
-        self._histograms: Dict[str, Histogram] = {}
+        self._counters: dict[str, Counter] = {}
+        self._gauges: dict[str, Gauge] = {}
+        self._histograms: dict[str, Histogram] = {}
         self._lock = threading.Lock()
 
-    def counter(self, name: str, tags: Optional[Dict[str, str]] = None) -> Counter:
+    def counter(self, name: str, tags: dict[str, str] | None = None) -> Counter:
         """Get or create a counter."""
         key = f"{name}_{sorted(tags.items()) if tags else ''}"
         with self._lock:
@@ -192,7 +193,7 @@ class MetricsRegistry:
                 self._counters[key] = Counter(name=name, tags=tags or {})
             return self._counters[key]
 
-    def gauge(self, name: str, tags: Optional[Dict[str, str]] = None) -> Gauge:
+    def gauge(self, name: str, tags: dict[str, str] | None = None) -> Gauge:
         """Get or create a gauge."""
         key = f"{name}_{sorted(tags.items()) if tags else ''}"
         with self._lock:
@@ -200,7 +201,7 @@ class MetricsRegistry:
                 self._gauges[key] = Gauge(name=name, tags=tags or {})
             return self._gauges[key]
 
-    def histogram(self, name: str, tags: Optional[Dict[str, str]] = None) -> Histogram:
+    def histogram(self, name: str, tags: dict[str, str] | None = None) -> Histogram:
         """Get or create a histogram."""
         key = f"{name}_{sorted(tags.items()) if tags else ''}"
         with self._lock:
@@ -208,7 +209,7 @@ class MetricsRegistry:
                 self._histograms[key] = Histogram(name=name, tags=tags or {})
             return self._histograms[key]
 
-    def get_all_metrics(self) -> List[Metric]:
+    def get_all_metrics(self) -> list[Metric]:
         """Get all current metrics."""
         metrics = []
 
@@ -282,22 +283,22 @@ def get_registry() -> MetricsRegistry:
     return _registry
 
 
-def counter(name: str, tags: Optional[Dict[str, str]] = None) -> Counter:
+def counter(name: str, tags: dict[str, str] | None = None) -> Counter:
     """Get or create a counter."""
     return _registry.counter(name, tags)
 
 
-def gauge(name: str, tags: Optional[Dict[str, str]] = None) -> Gauge:
+def gauge(name: str, tags: dict[str, str] | None = None) -> Gauge:
     """Get or create a gauge."""
     return _registry.gauge(name, tags)
 
 
-def histogram(name: str, tags: Optional[Dict[str, str]] = None) -> Histogram:
+def histogram(name: str, tags: dict[str, str] | None = None) -> Histogram:
     """Get or create a histogram."""
     return _registry.histogram(name, tags)
 
 
-def track_time(histogram_name: str, tags: Optional[Dict[str, str]] = None):
+def track_time(histogram_name: str, tags: dict[str, str] | None = None):
     """Decorator to track function execution time."""
     hist = histogram(histogram_name, tags)
 
@@ -338,7 +339,7 @@ def save_metrics(output_path: Path, format: str = "json"):
 class SystemMetrics:
     """System-level metrics collector."""
 
-    def __init__(self, registry: Optional[MetricsRegistry] = None):
+    def __init__(self, registry: MetricsRegistry | None = None):
         self.registry = registry or _registry
         self._running = False
 

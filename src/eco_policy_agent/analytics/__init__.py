@@ -29,15 +29,15 @@ class QueryEvent:
     """Record of a query execution."""
     query_id: str
     query_text: str
-    user_id: Optional[str]
+    user_id: str | None
     timestamp: float
     duration_seconds: float
     results_count: int
     search_method: str
     success: bool
-    error_message: Optional[str] = None
+    error_message: str | None = None
     top_k: int = 5
-    alpha: Optional[float] = None
+    alpha: float | None = None
 
 
 @dataclass
@@ -45,10 +45,10 @@ class DocumentEvent:
     """Record of a document access."""
     document_id: str
     document_source: str
-    user_id: Optional[str]
+    user_id: str | None
     timestamp: float
     event_type: str  # "view", "index", "update", "delete"
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -57,7 +57,7 @@ class SystemMetric:
     metric_name: str
     metric_value: float
     timestamp: float
-    tags: Dict[str, str] = field(default_factory=dict)
+    tags: dict[str, str] = field(default_factory=dict)
 
 
 # =============================================================================
@@ -80,9 +80,9 @@ class AnalyticsStore:
             max_events: Maximum number of events to keep in memory
         """
         self.max_events = max_events
-        self._queries: List[QueryEvent] = []
-        self._documents: List[DocumentEvent] = []
-        self._metrics: List[SystemMetric] = []
+        self._queries: list[QueryEvent] = []
+        self._documents: list[DocumentEvent] = []
+        self._metrics: list[SystemMetric] = []
 
         logger.info(f"Analytics store initialized (max_events: {max_events})")
 
@@ -112,10 +112,10 @@ class AnalyticsStore:
 
     def get_queries(
         self,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-        limit: Optional[int] = None,
-    ) -> List[QueryEvent]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+        limit: int | None = None,
+    ) -> list[QueryEvent]:
         """Get query events within time range."""
         queries = self._queries
 
@@ -134,10 +134,10 @@ class AnalyticsStore:
 
     def get_documents(
         self,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-        limit: Optional[int] = None,
-    ) -> List[DocumentEvent]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+        limit: int | None = None,
+    ) -> list[DocumentEvent]:
         """Get document events within time range."""
         documents = self._documents
 
@@ -154,7 +154,7 @@ class AnalyticsStore:
 
         return documents
 
-    def get_stats(self) -> Dict[str, int]:
+    def get_stats(self) -> dict[str, int]:
         """Get statistics about stored events."""
         return {
             "total_queries": len(self._queries),
@@ -190,9 +190,9 @@ class QueryAnalytics:
     def get_popular_queries(
         self,
         limit: int = 10,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> List[Dict[str, Any]]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Get most frequently run queries.
 
@@ -231,9 +231,9 @@ class QueryAnalytics:
 
     def get_query_performance(
         self,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> dict[str, Any]:
         """
         Get query performance statistics.
 
@@ -282,9 +282,9 @@ class QueryAnalytics:
 
     def get_search_method_usage(
         self,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> Dict[str, Dict[str, Any]]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> dict[str, dict[str, Any]]:
         """
         Get usage statistics by search method.
 
@@ -321,9 +321,9 @@ class QueryAnalytics:
     def get_error_patterns(
         self,
         limit: int = 10,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> List[Dict[str, Any]]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Get common error patterns.
 
@@ -384,9 +384,9 @@ class DocumentAnalytics:
     def get_popular_documents(
         self,
         limit: int = 10,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> List[Dict[str, Any]]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Get most accessed documents.
 
@@ -421,9 +421,9 @@ class DocumentAnalytics:
 
     def get_indexing_trends(
         self,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> dict[str, Any]:
         """
         Get document indexing trends.
 
@@ -491,9 +491,9 @@ class ReportGenerator:
 
     def generate_summary_report(
         self,
-        start_time: Optional[float] = None,
-        end_time: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        start_time: float | None = None,
+        end_time: float | None = None,
+    ) -> dict[str, Any]:
         """
         Generate comprehensive analytics summary.
 
@@ -523,8 +523,8 @@ class ReportGenerator:
 
     def export_to_json(
         self,
-        report: Dict[str, Any],
-        filepath: Optional[str] = None,
+        report: dict[str, Any],
+        filepath: str | None = None,
     ) -> str:
         """
         Export report to JSON.
@@ -546,7 +546,7 @@ class ReportGenerator:
 
     def export_to_csv(
         self,
-        report: Dict[str, Any],
+        report: dict[str, Any],
         filepath: str,
         section: str = "popular_queries",
     ) -> None:
@@ -579,10 +579,10 @@ class ReportGenerator:
 # Global Instances
 # =============================================================================
 
-_global_store: Optional[AnalyticsStore] = None
-_global_query_analytics: Optional[QueryAnalytics] = None
-_global_document_analytics: Optional[DocumentAnalytics] = None
-_global_report_generator: Optional[ReportGenerator] = None
+_global_store: AnalyticsStore | None = None
+_global_query_analytics: QueryAnalytics | None = None
+_global_document_analytics: DocumentAnalytics | None = None
+_global_report_generator: ReportGenerator | None = None
 
 
 def get_analytics_store() -> AnalyticsStore:
@@ -631,10 +631,10 @@ def track_query(
     results_count: int,
     search_method: str = "hybrid",
     success: bool = True,
-    error_message: Optional[str] = None,
-    user_id: Optional[str] = None,
+    error_message: str | None = None,
+    user_id: str | None = None,
     top_k: int = 5,
-    alpha: Optional[float] = None,
+    alpha: float | None = None,
 ) -> None:
     """
     Track a query execution.
@@ -664,8 +664,8 @@ def track_document(
     document_id: str,
     document_source: str,
     event_type: str,
-    user_id: Optional[str] = None,
-    metadata: Optional[Dict[str, Any]] = None,
+    user_id: str | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """
     Track a document event.

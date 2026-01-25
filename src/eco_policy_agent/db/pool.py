@@ -51,7 +51,7 @@ class PoolStats:
     total_errors: int = 0
     avg_request_time: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "total_connections": self.total_connections,
@@ -107,9 +107,9 @@ class ChromaDBConnectionPool:
         self.health_check_interval = health_check_interval
 
         # Connection storage
-        self._connections: Dict[str, tuple] = {}  # connection_id -> (client, stats)
-        self._available: List[str] = []  # Available connection IDs
-        self._in_use: Dict[str, str] = {}  # thread_id -> connection_id
+        self._connections: dict[str, tuple] = {}  # connection_id -> (client, stats)
+        self._available: list[str] = []  # Available connection IDs
+        self._in_use: dict[str, str] = {}  # thread_id -> connection_id
 
         # Thread safety
         self._lock = Lock()
@@ -140,7 +140,7 @@ class ChromaDBConnectionPool:
 
         logger.info(f"Pool initialized with {len(self._available)} connections")
 
-    def _create_connection(self) -> Optional[str]:
+    def _create_connection(self) -> str | None:
         """
         Create a new ChromaDB connection.
 
@@ -228,7 +228,7 @@ class ChromaDBConnectionPool:
             except Exception as e:
                 logger.error(f"Error closing connection {conn_id}: {e}")
 
-    def get_connection(self) -> Optional[chromadb.PersistentClient]:
+    def get_connection(self) -> chromadb.PersistentClient | None:
         """
         Get a connection from the pool.
 
@@ -378,7 +378,7 @@ class ChromaDBConnectionPool:
 
 
 # Global connection pool instance
-_global_pool: Optional[ChromaDBConnectionPool] = None
+_global_pool: ChromaDBConnectionPool | None = None
 _pool_lock = Lock()
 
 

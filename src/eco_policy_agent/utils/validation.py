@@ -64,9 +64,9 @@ def validate_query(query: str) -> str:
 
 
 def validate_file_path(
-    file_path: Union[str, Path],
+    file_path: str | Path,
     must_exist: bool = False,
-    allowed_extensions: Optional[List[str]] = None,
+    allowed_extensions: list[str] | None = None,
 ) -> Path:
     """
     Validate a file path.
@@ -351,7 +351,7 @@ def validate_search_method(method: str) -> str:
     return method_lower
 
 
-def validate_timeout(timeout: Optional[float]) -> Optional[float]:
+def validate_timeout(timeout: float | None) -> float | None:
     """
     Validate timeout parameter.
 
@@ -496,9 +496,9 @@ class InputValidator:
     def validate_query_params(
         self,
         query: str,
-        top_k: Optional[int] = None,
+        top_k: int | None = None,
         search_method: str = "hybrid",
-        alpha: Optional[float] = None,
+        alpha: float | None = None,
     ) -> dict:
         """
         Validate all query parameters.

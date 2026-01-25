@@ -15,7 +15,7 @@ class PipelinePreset:
 
     name: str
     description: str
-    settings: Dict[str, Any]
+    settings: dict[str, Any]
 
     def __str__(self) -> str:
         """Return string representation."""

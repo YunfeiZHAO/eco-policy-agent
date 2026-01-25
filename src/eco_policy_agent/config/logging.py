@@ -26,7 +26,7 @@ LOG_LEVELS = {
 
 def setup_logging(
     level: str = "INFO",
-    log_file: Optional[str | Path] = None,
+    log_file: str | Path | None = None,
     format_type: str = "default",
 ) -> logging.Logger:
     """
@@ -91,7 +91,7 @@ class LoggingContext:
         # Original logging restored here
     """
 
-    def __init__(self, level: str = "DEBUG", handler: Optional[logging.Handler] = None):
+    def __init__(self, level: str = "DEBUG", handler: logging.Handler | None = None):
         """
         Initialize logging context.
 
@@ -101,7 +101,7 @@ class LoggingContext:
         """
         self.level = LOG_LEVELS.get(level.upper(), logging.DEBUG)
         self.handler = handler
-        self.original_level: Optional[int] = None
+        self.original_level: int | None = None
         self.original_handlers: List[logging.Handler] = []
 
     def __enter__(self):
@@ -130,7 +130,7 @@ class LoggingContext:
         return False
 
 
-def log_function_call(logger: Optional[logging.Logger] = None):
+def log_function_call(logger: logging.Logger | None = None):
     """
     Decorator to log function calls.
 

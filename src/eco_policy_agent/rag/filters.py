@@ -7,7 +7,8 @@ search results based on document metadata.
 
 import re
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set
+from collections.abc import Callable
 
 
 class MetadataFilter:
@@ -72,8 +73,8 @@ class MetadataFilter:
     def add_range(
         self,
         field: str,
-        min_value: Optional[Any] = None,
-        max_value: Optional[Any] = None,
+        min_value: Any | None = None,
+        max_value: Any | None = None,
     ) -> 'MetadataFilter':
         """
         Add range filter.
@@ -94,7 +95,7 @@ class MetadataFilter:
         })
         return self
 
-    def add_in(self, field: str, values: List[Any]) -> 'MetadataFilter':
+    def add_in(self, field: str, values: list[Any]) -> 'MetadataFilter':
         """
         Add 'in' filter (field in set of values).
 
@@ -133,8 +134,8 @@ class MetadataFilter:
     def add_date_range(
         self,
         field: str,
-        start_date: Optional[str] = None,
-        end_date: Optional[str] = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
         date_format: str = "%Y-%m-%d",
     ) -> 'MetadataFilter':
         """
@@ -162,7 +163,7 @@ class MetadataFilter:
 
     def add_custom(
         self,
-        filter_func: Callable[[Dict[str, Any]], bool],
+        filter_func: Callable[[dict[str, Any]], bool],
         description: str = "custom",
     ) -> 'MetadataFilter':
         """
@@ -182,7 +183,7 @@ class MetadataFilter:
         })
         return self
 
-    def apply(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def apply(self, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
         Apply all filters to results.
 
@@ -209,7 +210,7 @@ class MetadataFilter:
 
         return filtered
 
-    def _apply_filter(self, metadata: Dict[str, Any], filter_def: Dict[str, Any]) -> bool:
+    def _apply_filter(self, metadata: dict[str, Any], filter_def: dict[str, Any]) -> bool:
         """Apply a single filter to metadata."""
         filter_type = filter_def["type"]
         field = filter_def.get("field")
@@ -278,12 +279,12 @@ class MetadataFilter:
             return True
 
         elif filter_type == "custom":
-            func: Callable[[Dict[str, Any]], bool] = filter_def["func"]
+            func: Callable[[dict[str, Any]], bool] = filter_def["func"]
             return func(metadata)
 
         return False
 
-    def to_chroma_where(self) -> Dict[str, Any]:
+    def to_chroma_where(self) -> dict[str, Any]:
         """
         Convert filters to ChromaDB where clause format.
 
@@ -382,7 +383,7 @@ class LogicalFilter(MetadataFilter):
         """
         super().__init__()
         self.operation = operation.upper()
-        self.subfilters: List[MetadataFilter] = []
+        self.subfilters: list[MetadataFilter] = []
 
     def add_subfilter(self, subfilter: MetadataFilter) -> 'LogicalFilter':
         """
@@ -397,7 +398,7 @@ class LogicalFilter(MetadataFilter):
         self.subfilters.append(subfilter)
         return self
 
-    def apply(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def apply(self, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
         Apply logical filter combination.
 
@@ -416,7 +417,7 @@ class LogicalFilter(MetadataFilter):
 
         elif self.operation == "OR":
             # At least one subfilter must pass
-            result_ids: Set[str] = set()
+            result_ids: set[str] = set()
 
             for subfilter in self.subfilters:
                 sub_results = subfilter.apply(results)
@@ -430,7 +431,7 @@ class LogicalFilter(MetadataFilter):
 
         elif self.operation == "NOT":
             # Must not pass any subfilter
-            excluded: Set[str] = set()
+            excluded: set[str] = set()
 
             for subfilter in self.subfilters:
                 sub_results = subfilter.apply(results)
@@ -448,49 +449,49 @@ class LogicalFilter(MetadataFilter):
 
 # Convenience functions for common filters
 
-def filter_by_source(results: List[Dict], source: str) -> List[Dict]:
+def filter_by_source(results: list[dict], source: str) -> list[dict]:
     """Filter results by source document."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_exact_match("source", source)
     return metadata_filter.apply(results)
 
 
-def filter_by_section(results: List[Dict], section_pattern: str) -> List[Dict]:
+def filter_by_section(results: list[dict], section_pattern: str) -> list[dict]:
     """Filter results by section title pattern."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_regex("section_title", section_pattern)
     return metadata_filter.apply(results)
 
 
-def filter_by_section_level(results: List[Dict], min_level: int, max_level: Optional[int] = None) -> List[Dict]:
+def filter_by_section_level(results: list[dict], min_level: int, max_level: int | None = None) -> list[dict]:
     """Filter results by section hierarchy level."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_range("section_level", min_level, max_level)
     return metadata_filter.apply(results)
 
 
-def filter_by_page(results: List[Dict], page: int) -> List[Dict]:
+def filter_by_page(results: list[dict], page: int) -> list[dict]:
     """Filter results by page number."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_exact_match("page_num", page)
     return metadata_filter.apply(results)
 
 
-def filter_by_page_range(results: List[Dict], start_page: int, end_page: int) -> List[Dict]:
+def filter_by_page_range(results: list[dict], start_page: int, end_page: int) -> list[dict]:
     """Filter results by page range."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_range("page_num", start_page, end_page)
     return metadata_filter.apply(results)
 
 
-def filter_by_word_count(results: List[Dict], min_words: int, max_words: Optional[int] = None) -> List[Dict]:
+def filter_by_word_count(results: list[dict], min_words: int, max_words: int | None = None) -> list[dict]:
     """Filter results by word count."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_range("word_count", min_words, max_words)
     return metadata_filter.apply(results)
 
 
-def filter_by_chunk_type(results: List[Dict], chunk_type: str) -> List[Dict]:
+def filter_by_chunk_type(results: list[dict], chunk_type: str) -> list[dict]:
     """Filter results by chunk type (section, fixed_size, etc.)."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_exact_match("chunk_type", chunk_type)

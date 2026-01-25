@@ -29,8 +29,8 @@ class PaginationParams:
     """Pagination parameters."""
     page: int = 1
     page_size: int = 10
-    offset: Optional[int] = None
-    cursor: Optional[str] = None
+    offset: int | None = None
+    cursor: str | None = None
     pagination_type: PaginationType = PaginationType.PAGE
 
     # Max limits for safety
@@ -81,12 +81,12 @@ class PageMetadata:
     page_size: int
     has_next: bool
     has_previous: bool
-    next_page: Optional[int] = None
-    previous_page: Optional[int] = None
+    next_page: int | None = None
+    previous_page: int | None = None
     first_page: int = 1
-    last_page: Optional[int] = None
+    last_page: int | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "total_items": self.total_items,
@@ -105,13 +105,13 @@ class PageMetadata:
 @dataclass
 class CursorMetadata:
     """Metadata for cursor-based pagination."""
-    next_cursor: Optional[str] = None
-    previous_cursor: Optional[str] = None
+    next_cursor: str | None = None
+    previous_cursor: str | None = None
     has_next: bool = False
     has_previous: bool = False
     limit: int = 10
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "next_cursor": self.next_cursor,
@@ -125,11 +125,11 @@ class CursorMetadata:
 @dataclass
 class PaginatedResponse(Generic[T]):
     """Paginated API response."""
-    items: List[T]
+    items: list[T]
     metadata: PageMetadata
     success: bool = True
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "items": self.items,
@@ -141,11 +141,11 @@ class PaginatedResponse(Generic[T]):
 @dataclass
 class CursorResponse(Generic[T]):
     """Cursor-based paginated response."""
-    items: List[T]
+    items: list[T]
     metadata: CursorMetadata
     success: bool = True
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "items": self.items,
@@ -163,9 +163,9 @@ class Paginator(Generic[T]):
 
     def __init__(
         self,
-        items: List[T],
+        items: list[T],
         params: PaginationParams,
-        total_items: Optional[int] = None,
+        total_items: int | None = None,
     ):
         """
         Initialize paginator.
@@ -292,7 +292,7 @@ class Paginator(Generic[T]):
 
 
 def paginate_list(
-    items: List[T],
+    items: list[T],
     page: int = 1,
     page_size: int = 10,
 ) -> PaginatedResponse[T]:
@@ -326,7 +326,7 @@ def paginate_list(
 def create_pagination_links(
     base_url: str,
     metadata: PageMetadata,
-) -> Dict[str, Optional[str]]:
+) -> dict[str, str | None]:
     """
     Create pagination links (HATEOAS-style).
 
@@ -351,7 +351,7 @@ def create_pagination_links(
             "prev": "/api/v1/documents?page=1&page_size=10",
         }
     """
-    links: Dict[str, Optional[str]] = {
+    links: dict[str, str | None] = {
         "self": f"{base_url}?page={metadata.current_page}&page_size={metadata.page_size}",
         "first": f"{base_url}?page=1&page_size={metadata.page_size}",
     }

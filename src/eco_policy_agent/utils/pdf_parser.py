@@ -24,7 +24,7 @@ class DocumentSection:
     title: str
     content: str
     page_num: int
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
 
 @dataclass
@@ -32,9 +32,9 @@ class ParsedDocument:
     """Represents a fully parsed PDF document."""
     source_path: str
     title: str
-    sections: List[DocumentSection]
+    sections: list[DocumentSection]
     full_text: str
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
 
 class PDFParser:
@@ -55,7 +55,7 @@ class PDFParser:
         self.detect_structure = detect_structure
         self.logger = get_logger(__name__)
 
-    def parse(self, pdf_path: Union[str, Path]) -> ParsedDocument:
+    def parse(self, pdf_path: str | Path) -> ParsedDocument:
         """
         Parse a PDF or text document and extract its structure.
 
@@ -93,12 +93,12 @@ class PDFParser:
         self.logger.info(f"Parsing text file: {text_path}")
 
         try:
-            with open(text_path, 'r', encoding='utf-8') as f:
+            with open(text_path, encoding='utf-8') as f:
                 full_text = f.read()
         except UnicodeDecodeError:
             # Try with different encoding
             try:
-                with open(text_path, 'r', encoding='latin-1') as f:
+                with open(text_path, encoding='latin-1') as f:
                     full_text = f.read()
             except Exception as e:
                 raise DocumentParsingError(
@@ -233,7 +233,7 @@ class PDFParser:
 
     def _extract_sections_from_page(
         self, page_text: str, page_num: int
-    ) -> List[DocumentSection]:
+    ) -> list[DocumentSection]:
         """
         Extract sections from a page of text.
 
@@ -250,11 +250,11 @@ class PDFParser:
         Returns:
             List of DocumentSection objects
         """
-        sections: List[DocumentSection] = []
+        sections: list[DocumentSection] = []
         lines = page_text.split("\n")
 
         current_section = None
-        current_content: List[str] = []
+        current_content: list[str] = []
 
         # Common patterns for section headings in policy documents
         section_patterns = [
@@ -341,7 +341,7 @@ class PDFParser:
         # Fallback to filename
         return pdf_path.stem.replace("_", " ").title()
 
-    def parse_multiple(self, pdf_paths: List[Union[str, Path]]) -> List[ParsedDocument]:
+    def parse_multiple(self, pdf_paths: list[str | Path]) -> list[ParsedDocument]:
         """
         Parse multiple PDF documents.
 

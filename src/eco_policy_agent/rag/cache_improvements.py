@@ -46,7 +46,7 @@ class SemanticCache:
         self.max_similar_queries = max_similar_queries
 
         # Store query embeddings for similarity search
-        self.query_embeddings: Dict[str, np.ndarray] = {}
+        self.query_embeddings: dict[str, np.ndarray] = {}
         self._rebuild_embeddings()
 
     def get(
@@ -54,7 +54,7 @@ class SemanticCache:
         query: str,
         method: str = "hybrid",
         use_semantic_fallback: bool = True,
-    ) -> Optional[List[Dict[str, Any]]]:
+    ) -> list[dict[str, Any]] | None:
         """
         Retrieve cached results with semantic fallback.
 
@@ -82,7 +82,7 @@ class SemanticCache:
     def set(
         self,
         query: str,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         method: str = "hybrid",
     ) -> None:
         """
@@ -109,7 +109,7 @@ class SemanticCache:
         self,
         query: str,
         method: str,
-    ) -> Optional[List[Dict[str, Any]]]:
+    ) -> list[dict[str, Any]] | None:
         """
         Find results from semantically similar cached queries.
 
@@ -203,7 +203,7 @@ class SemanticCache:
         self.base_cache.clear()
         self.query_embeddings.clear()
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get cache statistics."""
         stats = self.base_cache.get_stats()
         stats["semantic_enabled"] = True

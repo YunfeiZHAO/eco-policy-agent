@@ -24,8 +24,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def precision_at_k(
-        retrieved: List[str],
-        relevant: Set[str],
+        retrieved: list[str],
+        relevant: set[str],
         k: int,
     ) -> float:
         """
@@ -46,8 +46,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def recall_at_k(
-        retrieved: List[str],
-        relevant: Set[str],
+        retrieved: list[str],
+        relevant: set[str],
         k: int,
     ) -> float:
         """
@@ -71,8 +71,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def f1_at_k(
-        retrieved: List[str],
-        relevant: Set[str],
+        retrieved: list[str],
+        relevant: set[str],
         k: int,
     ) -> float:
         """
@@ -96,8 +96,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def reciprocal_rank(
-        retrieved: List[str],
-        relevant: Set[str],
+        retrieved: list[str],
+        relevant: set[str],
     ) -> float:
         """
         Calculate Reciprocal Rank (1/rank of first relevant).
@@ -117,8 +117,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def average_precision(
-        retrieved: List[str],
-        relevant: Set[str],
+        retrieved: list[str],
+        relevant: set[str],
     ) -> float:
         """
         Calculate Average Precision.
@@ -149,8 +149,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def dcg(
-        retrieved: List[str],
-        relevance_scores: Dict[str, float],
+        retrieved: list[str],
+        relevance_scores: dict[str, float],
         k: int,
     ) -> float:
         """
@@ -175,8 +175,8 @@ class RetrievalMetrics:
 
     @staticmethod
     def ndcg(
-        retrieved: List[str],
-        relevance_scores: Dict[str, float],
+        retrieved: list[str],
+        relevance_scores: dict[str, float],
         k: int,
     ) -> float:
         """

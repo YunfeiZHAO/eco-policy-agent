@@ -62,7 +62,7 @@ def load_pipeline(
         )
 
 
-def render_sidebar() -> Dict[str, Any]:
+def render_sidebar() -> dict[str, Any]:
     """Render the sidebar with configuration options."""
     st.sidebar.title("⚙️ Configuration")
 
@@ -192,7 +192,7 @@ def render_query_history() -> None:
             state.query_input = query
 
 
-def render_export_button(results: List[Dict], query: str, export_format: str) -> None:
+def render_export_button(results: list[dict], query: str, export_format: str) -> None:
     """Render export button for results."""
     if not results:
         return
@@ -284,7 +284,7 @@ def render_export_button(results: List[Dict], query: str, export_format: str) ->
             st.rerun()
 
 
-def render_query_interface(config: Dict[str, Any], pipeline: RAGPipeline) -> None:
+def render_query_interface(config: dict[str, Any], pipeline: RAGPipeline) -> None:
     """Render the main query interface."""
     st.title("📄 Eco-Policy-Agent")
     st.markdown("Ask questions about policy documents and get context-aware answers.")

@@ -10,7 +10,8 @@ import statistics
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
+from collections.abc import Callable
 
 
 @dataclass
@@ -25,9 +26,9 @@ class BenchmarkResult:
     max_time: float
     std_dev: float
     throughput: float  # operations per second
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "name": self.name,
@@ -50,7 +51,7 @@ class Benchmark:
     Measures execution time, throughput, and provides statistics.
     """
 
-    def __init__(self, name: str, metadata: Optional[Dict[str, Any]] = None):
+    def __init__(self, name: str, metadata: dict[str, Any] | None = None):
         """
         Initialize benchmark.
 
@@ -60,7 +61,7 @@ class Benchmark:
         """
         self.name = name
         self.metadata = metadata or {}
-        self.times: List[float] = []
+        self.times: list[float] = []
 
     @contextmanager
     def measure(self):
@@ -165,7 +166,7 @@ class BenchmarkSuite:
             name: Name of the suite
         """
         self.name = name
-        self.benchmarks: List[BenchmarkResult] = []
+        self.benchmarks: list[BenchmarkResult] = []
 
     def add_result(self, result: BenchmarkResult):
         """
@@ -210,7 +211,7 @@ class BenchmarkSuite:
 
         return "\n".join(lines)
 
-    def to_json(self, filepath: Optional[str] = None) -> str:
+    def to_json(self, filepath: str | None = None) -> str:
         """
         Export results to JSON.
 
@@ -237,7 +238,7 @@ class BenchmarkSuite:
         self,
         benchmark1: str,
         benchmark2: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Compare two benchmarks.
 
@@ -269,7 +270,7 @@ class BenchmarkSuite:
 
 def benchmark_query_function(
     pipeline,
-    queries: List[str],
+    queries: list[str],
     benchmark_name: str = "query_benchmark",
     iterations: int = 3,
 ) -> BenchmarkResult:
@@ -306,7 +307,7 @@ def benchmark_query_function(
 
 def benchmark_indexing_function(
     pipeline,
-    file_paths: List[str],
+    file_paths: list[str],
     benchmark_name: str = "indexing_benchmark",
 ) -> BenchmarkResult:
     """
@@ -336,10 +337,10 @@ def benchmark_indexing_function(
 
 def benchmark_cache_effectiveness(
     pipeline,
-    queries: List[str],
+    queries: list[str],
     benchmark_name: str = "cache_benchmark",
     repetitions: int = 5,
-) -> Dict[str, BenchmarkResult]:
+) -> dict[str, BenchmarkResult]:
     """
     Benchmark cache effectiveness.
 
@@ -396,7 +397,7 @@ class PerformanceProfiler:
 
     def __init__(self):
         """Initialize profiler."""
-        self.measurements: List[Dict[str, Any]] = []
+        self.measurements: list[dict[str, Any]] = []
 
     @contextmanager
     def profile_operation(self, operation_name: str):

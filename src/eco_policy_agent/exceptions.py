@@ -11,7 +11,7 @@ from typing import Any, Optional
 class EcoPolicyAgentError(Exception):
     """Base exception for all eco-policy-agent errors."""
 
-    def __init__(self, message: str, details: Optional[dict[str, Any]] = None):
+    def __init__(self, message: str, details: dict[str, Any] | None = None):
         """
         Initialize base exception.
 
@@ -171,7 +171,7 @@ class InvalidQueryError(EcoPolicyAgentError):
 class ResourceExhaustedError(EcoPolicyAgentError):
     """System resources exhausted (memory, disk, etc.)."""
 
-    def __init__(self, resource_type: str, limit: Optional[float] = None):
+    def __init__(self, resource_type: str, limit: float | None = None):
         """
         Initialize resource exhausted error.
 

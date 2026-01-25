@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import (
     Any,
-    Callable,
     Optional,
     ParamSpec,
     Tuple,
@@ -21,6 +20,7 @@ from typing import (
     TypeVar,
     Union,
 )
+from collections.abc import Callable
 
 from eco_policy_agent.exceptions import EcoPolicyAgentError
 
@@ -83,9 +83,9 @@ class CircuitBreakerError(EcoPolicyAgentError):
 
 def retry(
     max_attempts: int = 3,
-    exceptions: Union[Type[Exception], Tuple[Type[Exception], ...]] = Exception,
-    config: Optional[RetryConfig] = None,
-    on_retry: Optional[Callable[[int, Exception], None]] = None,
+    exceptions: type[Exception] | tuple[type[Exception], ...] = Exception,
+    config: RetryConfig | None = None,
+    on_retry: Callable[[int, Exception], None] | None = None,
 ):
     """
     Decorator to retry a function on failure.
@@ -112,7 +112,7 @@ def retry(
     def decorator(func: Callable[P, T]) -> Callable[P, T]:
         @functools.wraps(func)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
-            last_exception: Optional[Exception] = None
+            last_exception: Exception | None = None
 
             for attempt in range(config.max_attempts):
                 try:
@@ -152,7 +152,7 @@ def retry(
 
 def fallback(
     fallback_func: Callable[..., T],
-    exceptions: Union[Type[Exception], Tuple[Type[Exception], ...]] = Exception,
+    exceptions: type[Exception] | tuple[type[Exception], ...] = Exception,
     log_fallback: bool = True,
 ):
     """
@@ -210,7 +210,7 @@ class CircuitBreaker:
     def __init__(
         self,
         name: str,
-        config: Optional[CircuitBreakerConfig] = None,
+        config: CircuitBreakerConfig | None = None,
     ):
         """
         Initialize circuit breaker.
@@ -224,8 +224,8 @@ class CircuitBreaker:
         self._state = CircuitState.CLOSED
         self._failure_count = 0
         self._success_count = 0
-        self._last_failure_time: Optional[float] = None
-        self._opened_at: Optional[float] = None
+        self._last_failure_time: float | None = None
+        self._opened_at: float | None = None
 
     def _should_attempt_reset(self) -> bool:
         """Check if enough time has passed to attempt reset."""
@@ -341,8 +341,8 @@ class CircuitBreaker:
 
 def circuit_breaker(
     name: str,
-    config: Optional[CircuitBreakerConfig] = None,
-    exceptions: Union[Type[Exception], Tuple[Type[Exception], ...]] = Exception,
+    config: CircuitBreakerConfig | None = None,
+    exceptions: type[Exception] | tuple[type[Exception], ...] = Exception,
 ):
     """
     Decorator to apply circuit breaker to a function.
@@ -384,10 +384,10 @@ def circuit_breaker(
 
 
 def combine_resilience(
-    retry_config: Optional[RetryConfig] = None,
-    circuit_config: Optional[CircuitBreakerConfig] = None,
-    fallback_func: Optional[Callable[..., T]] = None,
-    circuit_name: Optional[str] = None,
+    retry_config: RetryConfig | None = None,
+    circuit_config: CircuitBreakerConfig | None = None,
+    fallback_func: Callable[..., T] | None = None,
+    circuit_name: str | None = None,
 ):
     """
     Combine multiple resilience patterns.

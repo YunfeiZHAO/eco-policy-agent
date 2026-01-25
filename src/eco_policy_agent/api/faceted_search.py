@@ -39,7 +39,7 @@ class FacetType(str, Enum):
 class FacetFilter(BaseModel):
     """Single facet filter."""
     facet: FacetType
-    values: List[Any] = Field(..., min_items=1, max_items=50)
+    values: list[Any] = Field(..., min_items=1, max_items=50)
 
     class Config:
         schema_extra = {
@@ -53,10 +53,10 @@ class FacetFilter(BaseModel):
 class FacetedQueryRequest(BaseModel):
     """Faceted search request."""
     query: str = Field(..., min_length=1, max_length=2000)
-    facets: List[FacetFilter] = Field(default_factory=list)
+    facets: list[FacetFilter] = Field(default_factory=list)
     top_k: int = Field(default=10, ge=1, le=100)
     search_method: str = Field(default="hybrid", pattern="^(semantic|bm25|hybrid)$")
-    alpha: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    alpha: float | None = Field(default=None, ge=0.0, le=1.0)
 
     class Config:
         schema_extra = {
@@ -75,23 +75,23 @@ class FacetCount(BaseModel):
     """Count of documents matching a facet value."""
     value: Any
     count: int
-    display_name: Optional[str] = None
+    display_name: str | None = None
 
 
 class FacetResult(BaseModel):
     """Results for a single facet."""
     facet: FacetType
-    counts: List[FacetCount]
+    counts: list[FacetCount]
     total_unique: int
 
 
 class FacetedSearchResponse(BaseModel):
     """Faceted search response."""
     query: str
-    results: List[Dict[str, Any]]
+    results: list[dict[str, Any]]
     total_count: int
-    facets_applied: List[FacetFilter]
-    facet_results: List[FacetResult]
+    facets_applied: list[FacetFilter]
+    facet_results: list[FacetResult]
     duration_seconds: float
 
 
@@ -122,9 +122,9 @@ class FacetAggregator:
 
     def aggregate_facets(
         self,
-        results: List[Dict[str, Any]],
-        facet_types: List[FacetType],
-    ) -> List[FacetResult]:
+        results: list[dict[str, Any]],
+        facet_types: list[FacetType],
+    ) -> list[FacetResult]:
         """
         Aggregate facet counts from search results.
 
@@ -174,9 +174,9 @@ class FacetAggregator:
 
     def _extract_facet_values(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         facet_type: FacetType,
-    ) -> List[Any]:
+    ) -> list[Any]:
         """Extract all values for a facet type from results."""
         extractor = self._facet_extractors.get(facet_type)
         if not extractor:
@@ -193,19 +193,19 @@ class FacetAggregator:
 
         return values
 
-    def _extract_source(self, metadata: Dict[str, Any]) -> Optional[str]:
+    def _extract_source(self, metadata: dict[str, Any]) -> str | None:
         """Extract document source."""
         return metadata.get("source")
 
-    def _extract_type(self, metadata: Dict[str, Any]) -> Optional[str]:
+    def _extract_type(self, metadata: dict[str, Any]) -> str | None:
         """Extract document type."""
         return metadata.get("type") or metadata.get("document_type")
 
-    def _extract_date(self, metadata: Dict[str, Any]) -> Optional[str]:
+    def _extract_date(self, metadata: dict[str, Any]) -> str | None:
         """Extract document date."""
         return metadata.get("date") or metadata.get("publication_date")
 
-    def _extract_year(self, metadata: Dict[str, Any]) -> Optional[int]:
+    def _extract_year(self, metadata: dict[str, Any]) -> int | None:
         """Extract document year."""
         date_str = metadata.get("date") or metadata.get("publication_date")
         if date_str:
@@ -217,22 +217,22 @@ class FacetAggregator:
                 pass
         return metadata.get("year")
 
-    def _extract_category(self, metadata: Dict[str, Any]) -> Optional[str]:
+    def _extract_category(self, metadata: dict[str, Any]) -> str | None:
         """Extract document category."""
         return metadata.get("category") or metadata.get("section")
 
-    def _extract_tags(self, metadata: Dict[str, Any]) -> Optional[List[str]]:
+    def _extract_tags(self, metadata: dict[str, Any]) -> list[str] | None:
         """Extract document tags."""
         tags = metadata.get("tags", [])
         if isinstance(tags, str):
             return [tags]
         return tags
 
-    def _extract_language(self, metadata: Dict[str, Any]) -> Optional[str]:
+    def _extract_language(self, metadata: dict[str, Any]) -> str | None:
         """Extract document language."""
         return metadata.get("language")
 
-    def _extract_author(self, metadata: Dict[str, Any]) -> Optional[str]:
+    def _extract_author(self, metadata: dict[str, Any]) -> str | None:
         """Extract document author."""
         return metadata.get("author")
 
@@ -251,9 +251,9 @@ class FacetFilter:
 
     def filter_results(
         self,
-        results: List[Dict[str, Any]],
-        facet_filters: List[FacetFilter],
-    ) -> List[Dict[str, Any]]:
+        results: list[dict[str, Any]],
+        facet_filters: list[FacetFilter],
+    ) -> list[dict[str, Any]]:
         """
         Filter search results by facet values.
 
@@ -276,9 +276,9 @@ class FacetFilter:
 
     def _apply_facet_filter(
         self,
-        results: List[Dict[str, Any]],
+        results: list[dict[str, Any]],
         facet_filter: FacetFilter,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Apply a single facet filter to results.
 
@@ -302,7 +302,7 @@ class FacetFilter:
 
     def _extract_facet_value(
         self,
-        metadata: Dict[str, Any],
+        metadata: dict[str, Any],
         facet_type: FacetType,
     ) -> Any:
         """Extract facet value from metadata."""
@@ -332,7 +332,7 @@ class FacetFilter:
 
         return None
 
-    def _matches_filter(self, value: Any, allowed_values: Set[Any]) -> bool:
+    def _matches_filter(self, value: Any, allowed_values: set[Any]) -> bool:
         """Check if value matches any allowed value."""
         if value is None:
             return False
@@ -350,9 +350,9 @@ class FacetFilter:
 # =============================================================================
 
 # Global pipeline (will be injected)
-_pipeline: Optional[EnhancedRAGPipeline] = None
-_aggregator: Optional[FacetAggregator] = None
-_filter: Optional[FacetFilter] = None
+_pipeline: EnhancedRAGPipeline | None = None
+_aggregator: FacetAggregator | None = None
+_filter: FacetFilter | None = None
 
 
 def set_pipeline(pipeline: EnhancedRAGPipeline):
@@ -429,7 +429,7 @@ async def faceted_search(request: FacetedQueryRequest):
     )
 
 
-@router.get("/facets", response_model=List[FacetType])
+@router.get("/facets", response_model=list[FacetType])
 async def list_available_facets():
     """
     List available facet types for filtering.

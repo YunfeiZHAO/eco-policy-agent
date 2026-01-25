@@ -258,7 +258,7 @@ class PrometheusMetrics:
         """
         return CONTENT_TYPE_LATEST
 
-    def get_metrics_dict(self) -> Dict[str, Any]:
+    def get_metrics_dict(self) -> dict[str, Any]:
         """
         Get metrics as dictionary.
 
@@ -278,7 +278,7 @@ class PrometheusMetrics:
 
 
 # Global metrics instance
-_prometheus_metrics: Optional[PrometheusMetrics] = None
+_prometheus_metrics: PrometheusMetrics | None = None
 
 
 def get_prometheus_metrics() -> PrometheusMetrics:

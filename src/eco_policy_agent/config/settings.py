@@ -27,7 +27,7 @@ class ConfigurationError(Exception):
 def _get_env_or_default(
     env_var: str,
     default: Any,
-    cast_type: Optional[Type] = None,
+    cast_type: type | None = None,
 ) -> Any:
     """
     Get value from environment variable or return default.
@@ -57,7 +57,7 @@ def _get_env_or_default(
     return value
 
 
-def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
+def _load_yaml_config(config_path: Path) -> dict[str, Any]:
     """
     Load configuration from YAML file.
 
@@ -71,7 +71,7 @@ def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
         return {}
 
     try:
-        with open(config_path, 'r') as f:
+        with open(config_path) as f:
             return yaml.safe_load(f) or {}
     except yaml.YAMLError as e:
         raise ConfigurationError(
@@ -389,7 +389,7 @@ class BaseConfig:
     security: SecurityConfig = field(default_factory=SecurityConfig)
 
     @classmethod
-    def from_yaml(cls: Type[T], config_path: Path) -> T:
+    def from_yaml(cls: type[T], config_path: Path) -> T:
         """
         Load configuration from YAML file.
 
@@ -508,10 +508,10 @@ class BaseConfig:
 
 
 # Global configuration instance
-_config: Optional[BaseConfig] = None
+_config: BaseConfig | None = None
 
 
-def get_config(config_path: Optional[Path] = None) -> BaseConfig:
+def get_config(config_path: Path | None = None) -> BaseConfig:
     """
     Get global configuration instance.
 

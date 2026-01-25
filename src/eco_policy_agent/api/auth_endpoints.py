@@ -49,7 +49,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     email: EmailStr
     password: str = Field(..., min_length=8)
-    roles: List[str] = Field(default=["viewer"])
+    roles: list[str] = Field(default=["viewer"])
 
     @validator('roles')
     def validate_roles(self, v):
@@ -65,14 +65,14 @@ class UserResponse(BaseModel):
     user_id: str
     username: str
     email: str
-    roles: List[str]
-    permissions: List[str]
+    roles: list[str]
+    permissions: list[str]
 
 class UpdateUserRequest(BaseModel):
     """Update user request."""
-    email: Optional[EmailStr] = None
-    roles: Optional[List[str]] = None
-    password: Optional[str] = Field(None, min_length=8)
+    email: EmailStr | None = None
+    roles: list[str] | None = None
+    password: str | None = Field(None, min_length=8)
 
 class RefreshTokenRequest(BaseModel):
     """Refresh token request."""
@@ -157,7 +157,7 @@ class UserStore:
 
     def __init__(self):
         """Initialize user store."""
-        self._users: Dict[str, Dict[str, Any]] = {}
+        self._users: dict[str, dict[str, Any]] = {}
         # Create default admin user
         self._create_default_admin()
 
@@ -176,11 +176,11 @@ class UserStore:
         self._users["admin"] = admin_user
         logger.info("Created default admin user (username: admin, password: admin123)")
 
-    def get_user(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user(self, username: str) -> dict[str, Any] | None:
         """Get user by username."""
         return self._users.get(username)
 
-    def create_user(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
+    def create_user(self, user_data: dict[str, Any]) -> dict[str, Any]:
         """Create new user."""
         username = user_data["username"]
         if username in self._users:
@@ -193,7 +193,7 @@ class UserStore:
         self._users[username] = user_data
         return user_data
 
-    def update_user(self, username: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def update_user(self, username: str, updates: dict[str, Any]) -> dict[str, Any] | None:
         """Update user."""
         if username not in self._users:
             return None
@@ -216,7 +216,7 @@ class UserStore:
         del self._users[username]
         return True
 
-    def list_users(self) -> List[Dict[str, Any]]:
+    def list_users(self) -> list[dict[str, Any]]:
         """List all users."""
         return [
             {
@@ -230,7 +230,7 @@ class UserStore:
 
 
 # Global user store
-_user_store: Optional[UserStore] = None
+_user_store: UserStore | None = None
 
 
 def get_user_store() -> UserStore:
@@ -403,7 +403,7 @@ async def register_user(
     )
 
 
-@router.get("/users", response_model=List[UserResponse], status_code=status.HTTP_200_OK)
+@router.get("/users", response_model=list[UserResponse], status_code=status.HTTP_200_OK)
 async def list_users(
     current_user: UserContext = Depends(require_admin),
     user_store: UserStore = Depends(get_user_store),
@@ -470,7 +470,7 @@ async def update_user(
         )
 
     # Build updates
-    updates: Dict[str, Any] = {}
+    updates: dict[str, Any] = {}
 
     if request.email is not None:
         updates["email"] = request.email

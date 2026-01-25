@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Union
+from typing import Any, Dict, Optional, Union
+from collections.abc import Callable
 
 # ============================================================================
 # Custom Log Levels
@@ -113,8 +114,8 @@ class ColoredFormatter(logging.Formatter):
 
     def __init__(
         self,
-        fmt: Optional[str] = None,
-        datefmt: Optional[str] = None,
+        fmt: str | None = None,
+        datefmt: str | None = None,
         use_colors: bool = True,
     ):
         """
@@ -167,7 +168,7 @@ class LogContext:
     within a scope (e.g., request_id, user_id, etc.).
     """
 
-    _context: Dict[str, Any] = {}
+    _context: dict[str, Any] = {}
 
     @classmethod
     def set(cls, key: str, value: Any) -> None:
@@ -180,7 +181,7 @@ class LogContext:
         return cls._context.get(key, default)
 
     @classmethod
-    def update(cls, data: Dict[str, Any]) -> None:
+    def update(cls, data: dict[str, Any]) -> None:
         """Update context with multiple values."""
         cls._context.update(data)
 
@@ -190,7 +191,7 @@ class LogContext:
         cls._context.clear()
 
     @classmethod
-    def get_all(cls) -> Dict[str, Any]:
+    def get_all(cls) -> dict[str, Any]:
         """Get all context values."""
         return cls._context.copy()
 
@@ -237,7 +238,7 @@ class PerformanceMetrics:
     duration_ms: float
     success: bool
     timestamp: str
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
 
 class PerformanceLogger:
@@ -251,7 +252,7 @@ class PerformanceLogger:
             result = db.query("SELECT * FROM users")
     """
 
-    def __init__(self, logger: Optional[logging.Logger] = None):
+    def __init__(self, logger: logging.Logger | None = None):
         """
         Initialize performance logger.
 
@@ -279,7 +280,7 @@ class PerformanceLogger:
             Dictionary that can be populated with metadata
         """
         start_time = time.time()
-        metadata: Dict[str, Any] = {}
+        metadata: dict[str, Any] = {}
         success = True
 
         try:
@@ -347,7 +348,7 @@ class PerformanceLogger:
 
 
 def log_execution_time(
-    operation: Optional[str] = None,
+    operation: str | None = None,
     log_level: int = logging.DEBUG,
 ):
     """
@@ -382,9 +383,9 @@ def log_execution_time(
 # ============================================================================
 
 def setup_logging(
-    level: Union[str, int] = logging.INFO,
+    level: str | int = logging.INFO,
     service_name: str = "eco-policy-agent",
-    log_file: Optional[Union[str, Path]] = None,
+    log_file: str | Path | None = None,
     structured: bool = False,
     colored: bool = True,
 ) -> None:
@@ -495,10 +496,10 @@ def log_function_entry(
 def log_function_exit(
     logger: logging.Logger,
     func_name: str,
-    result: Optional[Any] = None
+    result: Any | None = None
 ) -> None:
     """Log function exit with result."""
-    extra: Dict[str, Any] = {}
+    extra: dict[str, Any] = {}
     if result is not None:
         extra["result_type"] = type(result).__name__
     logger.debug(f"Exiting {func_name}", extra={"extra": extra})

@@ -36,7 +36,7 @@ class VectorStore:
         self,
         collection_name: str = "policy_documents",
         persist_directory: str = "data/chroma_db",
-        embedding_model: Optional[EmbeddingModel] = None,
+        embedding_model: EmbeddingModel | None = None,
     ):
         """
         Initialize the vector store.
@@ -74,8 +74,8 @@ class VectorStore:
 
     def add_chunks(
         self,
-        chunks: List[DocumentChunk],
-        embeddings: Optional[List[List[float]]] = None,
+        chunks: list[DocumentChunk],
+        embeddings: list[list[float]] | None = None,
     ) -> None:
         """
         Add document chunks to the vector store.
@@ -120,9 +120,9 @@ class VectorStore:
         self,
         query_text: str,
         n_results: int = 5,
-        where: Optional[Dict[str, Any]] = None,
-        where_document: Optional[Dict[str, Any]] = None,
-    ) -> List[Dict[str, Any]]:
+        where: dict[str, Any] | None = None,
+        where_document: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Query the vector store for similar documents.
 
@@ -161,7 +161,7 @@ class VectorStore:
 
         return formatted_results
 
-    def get_by_id(self, chunk_id: str) -> Optional[Dict[str, Any]]:
+    def get_by_id(self, chunk_id: str) -> dict[str, Any] | None:
         """
         Retrieve a document chunk by its ID.
 
@@ -201,9 +201,9 @@ class VectorStore:
     def update_chunk(
         self,
         chunk_id: str,
-        content: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-        embedding: Optional[List[float]] = None,
+        content: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        embedding: list[float] | None = None,
     ) -> bool:
         """
         Update an existing document chunk.
@@ -253,12 +253,12 @@ class VectorStore:
         )
         logger.info(f"Cleared collection: {self.collection_name}")
 
-    def get_all_ids(self) -> List[str]:
+    def get_all_ids(self) -> list[str]:
         """Return all document IDs in the collection."""
         results = self.collection.get()
         return results["ids"]
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """
         Return statistics about the vector store.
 

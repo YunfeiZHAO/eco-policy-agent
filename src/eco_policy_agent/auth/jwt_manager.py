@@ -33,8 +33,8 @@ class TokenPayload:
     user_id: str
     username: str
     email: str
-    roles: List[str] = field(default_factory=list)
-    permissions: List[str] = field(default_factory=list)
+    roles: list[str] = field(default_factory=list)
+    permissions: list[str] = field(default_factory=list)
     token_type: str = TokenType.ACCESS.value
     exp: int = field(init=False)
     iat: int = field(init=False)
@@ -98,8 +98,8 @@ class JWTManager:
         user_id: str,
         username: str,
         email: str,
-        roles: List[str],
-        permissions: List[str],
+        roles: list[str],
+        permissions: list[str],
     ) -> str:
         """
         Create an access token.
@@ -156,9 +156,9 @@ class JWTManager:
         user_id: str,
         username: str,
         email: str,
-        roles: List[str],
-        permissions: List[str],
-    ) -> Dict[str, str]:
+        roles: list[str],
+        permissions: list[str],
+    ) -> dict[str, str]:
         """
         Create both access and refresh tokens.
 
@@ -193,7 +193,7 @@ class JWTManager:
             "expires_in": self.access_token_expire,
         }
 
-    def verify_token(self, token: str) -> Optional[Dict[str, Any]]:
+    def verify_token(self, token: str) -> dict[str, Any] | None:
         """
         Verify and decode a token.
 
@@ -214,7 +214,7 @@ class JWTManager:
             if payload.get("exp", 0) < int(time.time()):
                 return None
 
-            result: Dict[str, Any] = payload  # type: ignore[return-value]
+            result: dict[str, Any] = payload  # type: ignore[return-value]
             return result
 
         except jwt.ExpiredSignatureError:
@@ -224,7 +224,7 @@ class JWTManager:
             # Invalid token
             return None
 
-    def refresh_access_token(self, refresh_token: str) -> Optional[Dict[str, str]]:
+    def refresh_access_token(self, refresh_token: str) -> dict[str, str] | None:
         """
         Create new access token from refresh token.
 
@@ -258,7 +258,7 @@ class JWTManager:
             "expires_in": self.access_token_expire,
         }
 
-    def get_token_expiry(self, token: str) -> Optional[int]:
+    def get_token_expiry(self, token: str) -> int | None:
         """
         Get token expiration timestamp.
 
@@ -275,7 +275,7 @@ class JWTManager:
                 algorithms=[self.algorithm],
                 options={"verify_exp": False},
             )
-            exp: Optional[int] = payload.get("exp")  # type: ignore[return-value]
+            exp: int | None = payload.get("exp")  # type: ignore[return-value]
             return exp
         except jwt.InvalidTokenError:
             return None
@@ -296,7 +296,7 @@ class JWTManager:
 
         return expiry < int(time.time())
 
-    def _encode_token(self, payload: Dict[str, Any]) -> str:
+    def _encode_token(self, payload: dict[str, Any]) -> str:
         """
         Encode payload to JWT token.
 
@@ -314,7 +314,7 @@ class JWTManager:
 
 
 # Global JWT manager instance
-_global_jwt_manager: Optional[JWTManager] = None
+_global_jwt_manager: JWTManager | None = None
 
 
 def get_jwt_manager() -> JWTManager:

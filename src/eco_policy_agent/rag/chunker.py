@@ -27,8 +27,8 @@ class DocumentChunk:
 
     chunk_id: str
     content: str
-    metadata: Dict[str, Any]
-    section_path: List[str]  # Hierarchical path to this chunk
+    metadata: dict[str, Any]
+    section_path: list[str]  # Hierarchical path to this chunk
     parent_section: str
 
 
@@ -80,7 +80,7 @@ class DocumentChunker:
         self.chunk_overlap = chunk_overlap
         self.min_chunk_size = min_chunk_size
 
-    def chunk_document(self, document: ParsedDocument) -> List[DocumentChunk]:
+    def chunk_document(self, document: ParsedDocument) -> list[DocumentChunk]:
         """
         Split a document into chunks based on the configured strategy.
 
@@ -101,7 +101,7 @@ class DocumentChunker:
         else:
             raise ValueError(f"Unknown chunking strategy: {self.strategy}")
 
-    def _chunk_hierarchical(self, document: ParsedDocument) -> List[DocumentChunk]:
+    def _chunk_hierarchical(self, document: ParsedDocument) -> list[DocumentChunk]:
         """
         Chunk document preserving hierarchical structure.
 
@@ -156,7 +156,7 @@ class DocumentChunker:
 
         return chunks
 
-    def _chunk_fixed_size(self, document: ParsedDocument) -> List[DocumentChunk]:
+    def _chunk_fixed_size(self, document: ParsedDocument) -> list[DocumentChunk]:
         """
         Chunk document into fixed-size pieces with overlap.
 
@@ -200,7 +200,7 @@ class DocumentChunker:
 
         return chunks
 
-    def _chunk_semantic(self, document: ParsedDocument) -> List[DocumentChunk]:
+    def _chunk_semantic(self, document: ParsedDocument) -> list[DocumentChunk]:
         """
         Chunk document based on semantic boundaries (sentences/paragraphs).
 
@@ -210,13 +210,13 @@ class DocumentChunker:
         Returns:
             List of DocumentChunk objects
         """
-        chunks: List[DocumentChunk] = []
+        chunks: list[DocumentChunk] = []
         chunk_id = 0
 
         # Split into paragraphs
         paragraphs = document.full_text.split("\n\n")
 
-        current_chunk: List[str] = []
+        current_chunk: list[str] = []
         current_size = 0
         target_words = int(self.chunk_size * 0.75)
 
@@ -240,7 +240,7 @@ class DocumentChunker:
 
                 # Split the long paragraph
                 sentences = para.split(". ")
-                current_sentence_chunk: List[str] = []
+                current_sentence_chunk: list[str] = []
                 current_sentence_size = 0
 
                 for sentence in sentences:
@@ -287,7 +287,7 @@ class DocumentChunker:
 
         return chunks
 
-    def _chunk_hybrid(self, document: ParsedDocument) -> List[DocumentChunk]:
+    def _chunk_hybrid(self, document: ParsedDocument) -> list[DocumentChunk]:
         """
         Combine hierarchical and semantic chunking.
 
@@ -314,7 +314,7 @@ class DocumentChunker:
         document: ParsedDocument,
         section: DocumentSection,
         start_chunk_id: int,
-    ) -> List[DocumentChunk]:
+    ) -> list[DocumentChunk]:
         """
         Split a large section into smaller chunks.
 
@@ -326,10 +326,10 @@ class DocumentChunker:
         Returns:
             List of DocumentChunk objects
         """
-        chunks: List[DocumentChunk] = []
+        chunks: list[DocumentChunk] = []
         paragraphs = section.content.split("\n\n")
 
-        current_chunk: List[str] = []
+        current_chunk: list[str] = []
         current_size = 0
         target_words = int(self.chunk_size * 0.75)
         chunk_id = start_chunk_id
@@ -389,7 +389,7 @@ class DocumentChunker:
 
     def _get_section_path(
         self, document: ParsedDocument, section: DocumentSection
-    ) -> List[str]:
+    ) -> list[str]:
         """
         Get the hierarchical path to a section.
 

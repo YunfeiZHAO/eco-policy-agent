@@ -7,7 +7,8 @@ Defines roles, permissions, and enforcement mechanisms.
 from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
-from typing import Callable, Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set
+from collections.abc import Callable
 
 from fastapi import HTTPException, status
 
@@ -45,7 +46,7 @@ class Permission(str, Enum):
 
 
 # Role-to-permission mapping
-ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
+ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
     Role.ADMIN: {
         # Full access to everything
         Permission.DOC_CREATE,
@@ -92,8 +93,8 @@ class UserContext:
     user_id: str
     username: str
     email: str
-    roles: List[Role]
-    permissions: Set[Permission]
+    roles: list[Role]
+    permissions: set[Permission]
 
     def has_role(self, role: Role) -> bool:
         """Check if user has a specific role."""
@@ -103,11 +104,11 @@ class UserContext:
         """Check if user has a specific permission."""
         return permission in self.permissions
 
-    def has_any_role(self, roles: List[Role]) -> bool:
+    def has_any_role(self, roles: list[Role]) -> bool:
         """Check if user has any of the specified roles."""
         return any(role in self.roles for role in roles)
 
-    def has_any_permission(self, permissions: List[Permission]) -> bool:
+    def has_any_permission(self, permissions: list[Permission]) -> bool:
         """Check if user has any of the specified permissions."""
         return any(perm in self.permissions for perm in permissions)
 
@@ -123,7 +124,7 @@ class RBACManager:
         """Initialize RBAC manager."""
         self._role_permissions = ROLE_PERMISSIONS.copy()
 
-    def get_permissions_for_role(self, role: Role) -> Set[Permission]:
+    def get_permissions_for_role(self, role: Role) -> set[Permission]:
         """
         Get all permissions for a role.
 
@@ -135,7 +136,7 @@ class RBACManager:
         """
         return self._role_permissions.get(role, set())
 
-    def get_permissions_for_roles(self, roles: List[Role]) -> Set[Permission]:
+    def get_permissions_for_roles(self, roles: list[Role]) -> set[Permission]:
         """
         Get all permissions for multiple roles (union).
 
@@ -155,7 +156,7 @@ class RBACManager:
         user_id: str,
         username: str,
         email: str,
-        roles: List[str],
+        roles: list[str],
     ) -> UserContext:
         """
         Create user context from role strings.
@@ -233,7 +234,7 @@ class RBACManager:
 
 
 # Dependency for FastAPI
-def get_current_user_optional() -> Optional[UserContext]:
+def get_current_user_optional() -> UserContext | None:
     """
     FastAPI dependency for getting current user (optional).
 
@@ -355,7 +356,7 @@ def require_role(role: Role):
 
 
 # Global RBAC manager instance
-_global_rbac_manager: Optional[RBACManager] = None
+_global_rbac_manager: RBACManager | None = None
 
 
 def get_rbac_manager() -> RBACManager:

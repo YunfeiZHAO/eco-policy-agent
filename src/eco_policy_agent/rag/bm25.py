@@ -51,11 +51,11 @@ class BM25Search:
         self.k1 = k1
         self.b = b
         self.bm25 = None
-        self.documents: List[Dict[str, Any]] = []
-        self.tokenized_docs: List[List[str]] = []
+        self.documents: list[dict[str, Any]] = []
+        self.tokenized_docs: list[list[str]] = []
         self.logger = get_logger(__name__)
 
-    def index_documents(self, documents: List[Dict[str, Any]]) -> None:
+    def index_documents(self, documents: list[dict[str, Any]]) -> None:
         """
         Index documents for BM25 search.
 
@@ -84,7 +84,7 @@ class BM25Search:
 
         self.logger.info(f"Indexed {len(documents)} documents for BM25 search")
 
-    def _tokenize(self, text: str) -> List[str]:
+    def _tokenize(self, text: str) -> list[str]:
         """
         Tokenize text for BM25 indexing.
 
@@ -115,7 +115,7 @@ class BM25Search:
         self,
         query: str,
         top_k: int = 5,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Search for documents using BM25.
 
@@ -219,7 +219,7 @@ class BM25Search:
         # Count term frequency
         return self.tokenized_docs[doc_idx].count(term)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """
         Return statistics about the BM25 index.
 

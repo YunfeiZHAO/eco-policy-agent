@@ -12,15 +12,15 @@ class RetrievalResult:
     doc_id: str
     relevance_score: float  # 0-1, human or automatic judgment
     rank: int
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
 
 @dataclass
 class QueryEvaluation:
     """Evaluation results for a single query."""
     query: str
-    retrieved_results: List[RetrievalResult]
-    relevant_docs: Set[str]  # Set of relevant document IDs
+    retrieved_results: list[RetrievalResult]
+    relevant_docs: set[str]  # Set of relevant document IDs
     precision: float
     recall: float
     f1: float
