@@ -12,10 +12,13 @@ import logging
 import time
 from dataclasses import dataclass, field
 from threading import Lock, local
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import chromadb
 from chromadb.config import Settings
+
+if TYPE_CHECKING:
+    import chromadb.PersistentClient
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +231,7 @@ class ChromaDBConnectionPool:
             except Exception as e:
                 logger.error(f"Error closing connection {conn_id}: {e}")
 
-    def get_connection(self) -> chromadb.PersistentClient | None:
+    def get_connection(self) -> Optional["chromadb.PersistentClient"]:
         """
         Get a connection from the pool.
 
@@ -287,7 +290,7 @@ class ChromaDBConnectionPool:
             logger.warning("No available connections in pool")
             return None
 
-    def return_connection(self, client: chromadb.PersistentClient) -> None:
+    def return_connection(self, client: "chromadb.PersistentClient") -> None:
         """
         Return a connection to the pool.
 
