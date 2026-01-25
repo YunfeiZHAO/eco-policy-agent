@@ -247,7 +247,7 @@ class CodeAnalyzer:
                     rel_dir = file_path.parent.relative_to(self.root_dir)
                     dir_stats[str(rel_dir)]["files"] += 1
                     dir_stats[str(rel_dir)]["lines"] += lines
-                except:
+                except (OSError, UnicodeDecodeError, ValueError):
                     pass
 
         # Sort by lines
@@ -283,7 +283,7 @@ class CodeAnalyzer:
                     lines = len(file_path.read_text(encoding="utf-8", errors="ignore").splitlines())
                     rel_path = file_path.relative_to(self.root_dir)
                     file_sizes.append((rel_path, lines))
-                except:
+                except (OSError, UnicodeDecodeError, ValueError):
                     pass
 
         # Sort and print top 20

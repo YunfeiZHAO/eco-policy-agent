@@ -17,10 +17,10 @@ from pathlib import Path
 def check_imports() -> bool:
     """Check if core modules can be imported."""
     try:
-        import eco_policy_agent
-        from eco_policy_agent.rag.chunker import DocumentChunker
-        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-        from eco_policy_agent.rag.pipeline import RAGPipeline
+        import eco_policy_agent  # noqa: F401 (importing for availability check)
+        from eco_policy_agent.rag.chunker import DocumentChunker  # noqa: F401
+        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline  # noqa: F401
+        from eco_policy_agent.rag.pipeline import RAGPipeline  # noqa: F401
         return True
     except ImportError as e:
         print(f"❌ Import failed: {e}", file=sys.stderr)

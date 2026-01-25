@@ -66,7 +66,7 @@ def run_validations() -> List[Tuple[bool, str]]:
         ("streamlit", "streamlit"),
         ("camel", "camel"),
     ]
-    for module, name in optional_modules:
+    for _module, name in optional_modules:
         results.append(check_module(name))
 
     # Project structure

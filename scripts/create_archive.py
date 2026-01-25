@@ -31,7 +31,7 @@ def create_archive():
             version = result.stdout.strip()
         else:
             version = "v0.1.0"
-    except:
+    except (OSError, subprocess.SubprocessError):
         version = "v0.1.0"
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

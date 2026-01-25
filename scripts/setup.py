@@ -121,7 +121,7 @@ def run_validation():
 
     # Import check
     try:
-        from eco_policy_agent import __version__
+        from eco_policy_agent import __version__  # noqa: F401 (importing for availability check)
         print("✅ Module import successful")
     except ImportError as e:
         print(f"❌ Import failed: {e}")
@@ -129,9 +129,9 @@ def run_validation():
 
     # Component check
     try:
-        from eco_policy_agent.rag.chunker import DocumentChunker
-        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-        from eco_policy_agent.rag.pipeline import RAGPipeline
+        from eco_policy_agent.rag.chunker import DocumentChunker  # noqa: F401
+        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline  # noqa: F401
+        from eco_policy_agent.rag.pipeline import RAGPipeline  # noqa: F401
         print("✅ Core components loaded successfully")
     except ImportError as e:
         print(f"❌ Component import failed: {e}")

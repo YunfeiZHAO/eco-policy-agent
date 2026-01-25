@@ -341,13 +341,13 @@ class PerformanceTester:
 
         with measure_time("  Warmup") as metrics:
             for query in test_queries:
-                simple_cache.get(query, lambda: [{"content": f"result for {query}"}])
+                simple_cache.get(query, lambda q=query: [{"content": f"result for {q}"}])
 
         result["simple_warmup"] = metrics["time"]
 
         with measure_time("  Cached queries") as metrics:
             for query in test_queries:
-                simple_cache.get(query, lambda: [{"content": f"result for {query}"}])
+                simple_cache.get(query, lambda q=query: [{"content": f"result for {q}"}])
 
         result["simple_cached"] = metrics["time"]
         result["simple_speedup"] = result["simple_warmup"] / result["simple_cached"]
@@ -360,7 +360,7 @@ class PerformanceTester:
 
         with measure_time("  Warmup") as metrics:
             for query in test_queries:
-                semantic_cache.get(query, lambda: [{"content": f"result for {query}"}])
+                semantic_cache.get(query, lambda q=query: [{"content": f"result for {q}"}])
 
         result["semantic_warmup"] = metrics["time"]
 
@@ -375,7 +375,7 @@ class PerformanceTester:
 
         with measure_time("  Semantic cached queries") as metrics:
             for query in paraphrases:
-                semantic_cache.get(query, lambda: [{"content": f"result for {query}"}])
+                semantic_cache.get(query, lambda q=query: [{"content": f"result for {q}"}])
 
         result["semantic_cached"] = metrics["time"]
         result["semantic_hit_rate"] = semantic_cache.hit_rate()
