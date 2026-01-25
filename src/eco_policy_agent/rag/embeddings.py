@@ -249,7 +249,12 @@ def evaluate_embedding_quality(
     # Embed all documents
     corpus_embeddings = model.embed_batch(corpus)
 
-    results = {"recall_at_1": [], "recall_at_5": [], "recall_at_10": [], "mrr": []}
+    results: Dict[str, List[float]] = {
+        "recall_at_1": [],
+        "recall_at_5": [],
+        "recall_at_10": [],
+        "mrr": []
+    }
 
     for query, relevant in zip(queries, relevant_docs, strict=False):
         # Embed query

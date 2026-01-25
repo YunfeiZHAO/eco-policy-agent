@@ -250,11 +250,11 @@ class PDFParser:
         Returns:
             List of DocumentSection objects
         """
-        sections = []
+        sections: List[DocumentSection] = []
         lines = page_text.split("\n")
 
         current_section = None
-        current_content = []
+        current_content: List[str] = []
 
         # Common patterns for section headings in policy documents
         section_patterns = [

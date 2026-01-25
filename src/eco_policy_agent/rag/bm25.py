@@ -51,8 +51,8 @@ class BM25Search:
         self.k1 = k1
         self.b = b
         self.bm25 = None
-        self.documents = []
-        self.tokenized_docs = []
+        self.documents: List[Dict[str, Any]] = []
+        self.tokenized_docs: List[List[str]] = []
         self.logger = get_logger(__name__)
 
     def index_documents(self, documents: List[Dict[str, Any]]) -> None:

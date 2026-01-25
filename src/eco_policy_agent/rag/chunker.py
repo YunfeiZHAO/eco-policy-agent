@@ -210,13 +210,13 @@ class DocumentChunker:
         Returns:
             List of DocumentChunk objects
         """
-        chunks = []
+        chunks: List[DocumentChunk] = []
         chunk_id = 0
 
         # Split into paragraphs
         paragraphs = document.full_text.split("\n\n")
 
-        current_chunk = []
+        current_chunk: List[str] = []
         current_size = 0
         target_words = int(self.chunk_size * 0.75)
 
@@ -240,7 +240,7 @@ class DocumentChunker:
 
                 # Split the long paragraph
                 sentences = para.split(". ")
-                current_sentence_chunk = []
+                current_sentence_chunk: List[str] = []
                 current_sentence_size = 0
 
                 for sentence in sentences:
@@ -326,10 +326,10 @@ class DocumentChunker:
         Returns:
             List of DocumentChunk objects
         """
-        chunks = []
+        chunks: List[DocumentChunk] = []
         paragraphs = section.content.split("\n\n")
 
-        current_chunk = []
+        current_chunk: List[str] = []
         current_size = 0
         target_words = int(self.chunk_size * 0.75)
         chunk_id = start_chunk_id

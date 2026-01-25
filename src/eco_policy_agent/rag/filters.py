@@ -7,7 +7,7 @@ search results based on document metadata.
 
 import re
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 
 
 class MetadataFilter:
@@ -381,7 +381,7 @@ class LogicalFilter(MetadataFilter):
         """
         super().__init__()
         self.operation = operation.upper()
-        self.subfilters = []
+        self.subfilters: List[MetadataFilter] = []
 
     def add_subfilter(self, subfilter: MetadataFilter) -> 'LogicalFilter':
         """
@@ -415,7 +415,7 @@ class LogicalFilter(MetadataFilter):
 
         elif self.operation == "OR":
             # At least one subfilter must pass
-            result_ids = set()
+            result_ids: Set[str] = set()
 
             for subfilter in self.subfilters:
                 sub_results = subfilter.apply(results)
@@ -429,7 +429,7 @@ class LogicalFilter(MetadataFilter):
 
         elif self.operation == "NOT":
             # Must not pass any subfilter
-            excluded = set()
+            excluded: Set[str] = set()
 
             for subfilter in self.subfilters:
                 sub_results = subfilter.apply(results)

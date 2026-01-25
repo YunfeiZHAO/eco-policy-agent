@@ -101,8 +101,8 @@ class LoggingContext:
         """
         self.level = LOG_LEVELS.get(level.upper(), logging.DEBUG)
         self.handler = handler
-        self.original_level = None
-        self.original_handlers = []
+        self.original_level: Optional[int] = None
+        self.original_handlers: List[logging.Handler] = []
 
     def __enter__(self):
         logger = logging.getLogger()
