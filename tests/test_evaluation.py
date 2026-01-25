@@ -203,7 +203,7 @@ def main():
         query_perf = evaluate_query_performance(pipeline)
 
         # Retrieval quality
-        retrieval_quality = evaluate_retrieval_quality(pipeline)
+        evaluate_retrieval_quality(pipeline)
 
         # Print summary
         print("\n=== Evaluation Summary ===\n")

@@ -5,24 +5,19 @@ Tests the complete system from document ingestion through querying,
 including all components: parsing, chunking, embedding, storage, retrieval.
 """
 
-import os
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import List, Dict, Any
 
 import pytest
-import requests
-from requests.exceptions import RequestException
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 from eco_policy_agent.api.app import app as api_app
-
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from eco_policy_agent.rag.pipeline import RAGPipeline
 
 # =============================================================================
 # Test Fixtures
@@ -281,7 +276,7 @@ End of test document.
     assert response.status_code == 200
     query_result = response.json()
     assert "results" in query_result or "query" in query_result
-    print(f"✓ Query executed successfully")
+    print("✓ Query executed successfully")
 
     # Step 4: Check status
     response = api_client.get("/api/v1/status")
@@ -363,7 +358,7 @@ def test_query_performance(test_pipeline, sample_documents):
     latencies = []
     for query in queries:
         start_time = time.time()
-        results = test_pipeline.query(query, top_k=5)
+        test_pipeline.query(query, top_k=5)
         latency = (time.time() - start_time) * 1000  # Convert to ms
         latencies.append(latency)
         print(f"  Query '{query}': {latency:.2f}ms")
@@ -374,7 +369,7 @@ def test_query_performance(test_pipeline, sample_documents):
     p95 = latencies[int(len(latencies) * 0.95)]
     p99 = latencies[int(len(latencies) * 0.99)] if len(latencies) >= 100 else latencies[-1]
 
-    print(f"\nPerformance Results:")
+    print("\nPerformance Results:")
     print(f"  P50: {p50:.2f}ms")
     print(f"  P95: {p95:.2f}ms")
     print(f"  P99: {p99:.2f}ms")
@@ -406,7 +401,7 @@ def test_data_integrity(test_pipeline, sample_documents):
 
     # Index a specific document
     test_doc = sample_documents[0]
-    original_content = test_doc.read_text()
+    test_doc.read_text()
 
     stats = test_pipeline.index_documents([test_doc])
     # Document may have been indexed in previous test (session-scoped fixture)

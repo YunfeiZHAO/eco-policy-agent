@@ -3,19 +3,19 @@ Tests for resilience utilities.
 """
 
 import time
+
 import pytest
-from unittest.mock import Mock, patch
 
 from eco_policy_agent.utils.resilience import (
-    retry,
-    fallback,
-    circuit_breaker,
-    RetryConfig,
     CircuitBreaker,
-    CircuitBreakerError,
     CircuitBreakerConfig,
+    CircuitBreakerError,
     CircuitState,
+    RetryConfig,
+    circuit_breaker,
     combine_resilience,
+    fallback,
+    retry,
 )
 
 

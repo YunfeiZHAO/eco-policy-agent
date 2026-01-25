@@ -6,8 +6,8 @@ This script checks that all required dependencies and configurations
 are properly set up for running the application.
 """
 
-import sys
 import importlib
+import sys
 from pathlib import Path
 from typing import List, Tuple
 

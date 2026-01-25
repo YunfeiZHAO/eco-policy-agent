@@ -5,16 +5,15 @@ These tests use the sample Singapore-Australia Free Trade Agreement
 to test the complete RAG pipeline.
 """
 
-import pytest
 from pathlib import Path
-import numpy as np
 
-from eco_policy_agent.utils.pdf_parser import PDFParser
-from eco_policy_agent.rag.chunker import DocumentChunker, ChunkingStrategy
-from eco_policy_agent.rag.embeddings import EmbeddingModel
-from eco_policy_agent.rag.vector_store import VectorStore
+import numpy as np
+import pytest
+
 from eco_policy_agent.rag.bm25 import BM25Search
-from eco_policy_agent.rag.hybrid_search import HybridSearcher
+from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunker
+from eco_policy_agent.rag.embeddings import EmbeddingModel
+from eco_policy_agent.utils.pdf_parser import PDFParser
 
 
 @pytest.fixture

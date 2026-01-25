@@ -10,9 +10,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 from eco_policy_agent.rag.chunker import ChunkingStrategy
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from eco_policy_agent.rag.pipeline import RAGPipeline
 
 
 class BenchmarkSuite:
@@ -199,8 +199,9 @@ class BenchmarkSuite:
         print("MEMORY USAGE BENCHMARK")
         print('='*70)
 
-        import psutil
         import os
+
+        import psutil
 
         process = psutil.Process(os.getpid())
 
@@ -280,7 +281,7 @@ class BenchmarkSuite:
         self.results_path.write_text(json.dumps(self.results, indent=2))
 
         print(f"\n{'='*70}")
-        print(f"BENCHMARK COMPLETE")
+        print("BENCHMARK COMPLETE")
         print(f"Results saved to: {self.results_path}")
         print(f"Ended at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 
@@ -305,18 +306,18 @@ def main():
 
     if "basic_search" in results["benchmarks"]:
         basic = results["benchmarks"]["basic_search"]
-        print(f"\nBasic Pipeline Search:")
+        print("\nBasic Pipeline Search:")
         print(f"  Avg query time: {basic['avg_time']:.4f}s")
         print(f"  Queries/sec: {basic['queries_per_second']:.2f}")
 
     if "enhanced_search" in results["benchmarks"]:
         enhanced = results["benchmarks"]["enhanced_search"]
-        print(f"\nEnhanced Pipeline Search:")
+        print("\nEnhanced Pipeline Search:")
         print(f"  Avg query time: {enhanced['avg_time']:.4f}s")
         print(f"  Queries/sec: {enhanced['queries_per_second']:.2f}")
 
     memory = results["benchmarks"]["memory"]
-    print(f"\nMemory Usage:")
+    print("\nMemory Usage:")
     print(f"  RSS: {memory['rss_mb']:.2f} MB")
 
 

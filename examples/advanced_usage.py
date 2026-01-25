@@ -4,21 +4,17 @@ Advanced Usage Examples for Eco-Policy-Agent
 This script demonstrates advanced features and techniques for power users.
 """
 
-from pathlib import Path
-from typing import List, Dict, Any
 import time
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-from eco_policy_agent.rag.filters import MetadataFilter, LogicalFilter
 from eco_policy_agent.rag.cache_improvements import create_semantic_cache
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from eco_policy_agent.rag.evaluation import RAGEvaluator
+from eco_policy_agent.rag.filters import LogicalFilter, MetadataFilter
+from eco_policy_agent.rag.pipeline import RAGPipeline
 from eco_policy_agent.utils.benchmarks import (
     Benchmark,
     BenchmarkSuite,
-    benchmark_query_function,
 )
-from eco_policy_agent.rag.evaluation import RAGEvaluator
-
 
 # ============================================================================
 # Example 1: Custom Filtering
@@ -123,7 +119,7 @@ def example_2_semantic_cache():
 
     for query in queries:
         start = time.time()
-        results = semantic_cache.get(query, method="hybrid", use_semantic_fallback=True)
+        semantic_cache.get(query, method="hybrid", use_semantic_fallback=True)
         duration = time.time() - start
 
         cache_stats = semantic_cache.get_stats()

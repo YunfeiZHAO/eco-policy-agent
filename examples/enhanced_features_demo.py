@@ -121,7 +121,7 @@ def demo_enhanced_features():
     print(f"\nIndexed Documents: {stats['indexed_documents']}")
     print(f"Total Chunks: {stats['vector_store']['count']}")
 
-    print(f"\nActive Features:")
+    print("\nActive Features:")
     for feature, enabled in stats['features'].items():
         if enabled and enabled != 'None':
             print(f"  ✓ {feature}: {enabled}")
@@ -130,7 +130,7 @@ def demo_enhanced_features():
 
     if 'cache' in stats:
         cache_stats = stats['cache']
-        print(f"\nCache Statistics:")
+        print("\nCache Statistics:")
         print(f"  Total entries: {cache_stats['total_entries']}")
         print(f"  Hit rate: {cache_stats['hit_rate']:.1%}")
         print(f"  Hits: {cache_stats['hits']}")

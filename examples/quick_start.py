@@ -6,9 +6,9 @@ Run each example independently to learn the basics.
 """
 
 from pathlib import Path
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from eco_policy_agent.rag.pipeline import RAGPipeline
 
 # ============================================================================
 # Example 1: Basic Usage - Index and Query
@@ -87,7 +87,7 @@ def example_2_enhanced_pipeline():
 
     # Check cache statistics
     cache_stats = pipeline.cache.get_stats()
-    print(f"\n3. Cache Statistics:")
+    print("\n3. Cache Statistics:")
     print(f"   - Hit rate: {cache_stats['hit_rate']:.1%}")
     print(f"   - Total entries: {cache_stats['total_entries']}")
 
@@ -236,7 +236,7 @@ def example_6_chunking_strategies():
         # Create pipeline with specific strategy
         # Note: In production, you'd specify this during initialization
         print(f"   ✓ Strategy: {strategy}")
-        print(f"   ✓ Best for: ", end="")
+        print("   ✓ Best for: ", end="")
 
         if strategy == "hierarchical":
             print("Structured documents with clear sections")
@@ -340,7 +340,7 @@ def example_8_performance_monitoring():
     total_time = 0
     for query in queries:
         start = time.time()
-        results = pipeline.query(query, top_k=5)
+        pipeline.query(query, top_k=5)
         duration = time.time() - start
         total_time += duration
         print(f"   - '{query}': {duration*1000:.1f}ms")

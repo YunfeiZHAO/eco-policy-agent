@@ -5,9 +5,8 @@ Simple test runner for eco-policy-agent tests.
 This script runs the test suite and provides a summary of results.
 """
 
-import sys
 import subprocess
-from pathlib import Path
+import sys
 
 
 def run_command(cmd: list[str], description: str) -> bool:
@@ -55,7 +54,7 @@ def main():
     print("SUMMARY")
     print("="*70)
 
-    for (_, description), passed in zip(tests, results):
+    for (_, description), passed in zip(tests, results, strict=False):
         status = "✓ PASSED" if passed else "✗ FAILED"
         print(f"{status}: {description}")
 

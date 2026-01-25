@@ -5,10 +5,10 @@ Python client example for Eco-Policy-Agent REST API.
 Demonstrates how to use the REST API from Python.
 """
 
-import requests
 import time
-from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
+import requests
 
 
 class EcoPolicyAgentClient:
@@ -233,7 +233,7 @@ def main():
 
         start = time.time()
         results = client.query(query_text, top_k=3)
-        elapsed = time.time() - start
+        time.time() - start
 
         print(f"Results: {results['count']}")
         print(f"Duration: {results['duration_seconds']:.3f}s")

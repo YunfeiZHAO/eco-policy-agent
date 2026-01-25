@@ -9,14 +9,13 @@ This script creates backups of:
 - Configuration files
 """
 
-import sys
-import json
-import shutil
-import tarfile
 import hashlib
-from pathlib import Path
+import json
+import sys
+import tarfile
 from datetime import datetime
-from typing import List, Dict, Any
+from pathlib import Path
+from typing import Any, Dict, List
 
 
 class BackupManager:
@@ -109,7 +108,7 @@ class BackupManager:
         self.manifest["backups"].append(backup_info)
         self._save_manifest()
 
-        print(f"✅ Backup created successfully")
+        print("✅ Backup created successfully")
         print(f"   Size: {backup_info['size_mb']:.2f} MB")
         print(f"   Checksum: {checksum[:16]}...")
 
@@ -141,7 +140,7 @@ class BackupManager:
         # Verify checksum
         current_checksum = self._calculate_checksum(backup_path)
         if current_checksum != backup_info["checksum"]:
-            print(f"❌ Backup checksum mismatch!")
+            print("❌ Backup checksum mismatch!")
             print(f"   Expected: {backup_info['checksum']}")
             print(f"   Got: {current_checksum}")
             return False
@@ -158,14 +157,14 @@ class BackupManager:
         with tarfile.open(backup_path, "r:gz") as tar:
             tar.extractall(self.data_dir.parent)
 
-        print(f"✅ Backup restored successfully")
+        print("✅ Backup restored successfully")
         return True
 
     def delete_backup(self, backup_name: str) -> bool:
         """Delete a backup."""
         # Find backup
         backup_info = None
-        for i, backup in enumerate(self.manifest["backups"]):
+        for _i, backup in enumerate(self.manifest["backups"]):
             if backup["name"] == backup_name:
                 backup_info = backup
                 break

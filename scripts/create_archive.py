@@ -6,11 +6,10 @@ This script creates a complete archive of the eco-policy-agent project
 suitable for distribution, backup, or release.
 """
 
-import sys
 import subprocess
-import shutil
-from pathlib import Path
+import sys
 from datetime import datetime
+from pathlib import Path
 
 
 def create_archive():
@@ -47,25 +46,6 @@ def create_archive():
     build_dir.mkdir(exist_ok=True)
 
     # Files to exclude
-    exclude = {
-        ".git",
-        ".venv",
-        "venv",
-        "__pycache__",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".mypy_cache",
-        "*.pyc",
-        "*.pyo",
-        ".uv",
-        "data/chroma_db",
-        "data/processed/*.json",
-        "data/processed/*.pkl",
-        "dist",
-        "build",
-        "*.egg-info",
-        ".claude",
-    }
 
     # Create archive using git
     print("Creating archive from git...")

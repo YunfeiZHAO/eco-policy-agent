@@ -11,7 +11,6 @@ This script performs comprehensive health checks:
 """
 
 import sys
-import os
 from pathlib import Path
 
 
@@ -19,9 +18,9 @@ def check_imports() -> bool:
     """Check if core modules can be imported."""
     try:
         import eco_policy_agent
-        from eco_policy_agent.rag.pipeline import RAGPipeline
-        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
         from eco_policy_agent.rag.chunker import DocumentChunker
+        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+        from eco_policy_agent.rag.pipeline import RAGPipeline
         return True
     except ImportError as e:
         print(f"❌ Import failed: {e}", file=sys.stderr)
@@ -108,7 +107,7 @@ def main() -> int:
 
     all_passed = True
 
-    for check_name, check_func in checks:
+    for _check_name, check_func in checks:
         if not check_func():
             all_passed = False
 

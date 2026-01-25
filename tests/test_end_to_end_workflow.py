@@ -5,14 +5,14 @@ These tests verify the full pipeline from document indexing to query execution,
 including error handling, caching, and edge cases.
 """
 
-import pytest
-import tempfile
 import shutil
+import tempfile
 from pathlib import Path
-from typing import List, Dict, Any
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
+import pytest
+
 from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from eco_policy_agent.rag.pipeline import RAGPipeline
 
 
 @pytest.fixture
@@ -388,7 +388,7 @@ class TestPerformance:
         # First query (cold cache)
         start = time.time()
         enhanced_pipeline.query("trade", top_k=3)
-        cold_time = time.time() - start
+        time.time() - start
 
         # Second query (warm cache)
         start = time.time()

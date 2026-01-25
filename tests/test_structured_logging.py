@@ -2,28 +2,27 @@
 Tests for structured logging utilities.
 """
 
-import logging
 import json
+import logging
 import time
+from unittest.mock import Mock, patch
+
 import pytest
-from pathlib import Path
-from datetime import datetime
-from unittest.mock import Mock, patch, MagicMock
 
 from eco_policy_agent.utils.structured_logging import (
     TRACE_LEVEL_NUM,
-    StructuredFormatter,
     ColoredFormatter,
-    LogContext,
     ContextualFilter,
+    LogContext,
     PerformanceLogger,
     PerformanceMetrics,
-    log_execution_time,
-    setup_logging,
+    StructuredFormatter,
     get_logger,
     log_exception,
+    log_execution_time,
     log_function_entry,
     log_function_exit,
+    setup_logging,
 )
 
 
@@ -407,7 +406,7 @@ class TestSetupLogging:
         log_file = tmp_path / "test.log"
         setup_logging(log_file=log_file)
 
-        root_logger = logging.getLogger()
+        logging.getLogger()
         logger = get_logger("test")
         logger.info("test message")
 

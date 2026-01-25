@@ -10,11 +10,10 @@ This script performs comprehensive health checks:
 - Deployment readiness assessment
 """
 
-import sys
 import subprocess
-import json
+import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict
 
 
 class ProjectHealthChecker:

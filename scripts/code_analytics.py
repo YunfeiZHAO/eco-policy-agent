@@ -11,11 +11,9 @@ Generates comprehensive statistics about the codebase:
 """
 
 import os
-import sys
+from collections import defaultdict
 from pathlib import Path
-from collections import defaultdict, Counter
 from typing import Dict, List, Tuple
-import re
 
 
 class CodeAnalyzer:
@@ -79,7 +77,7 @@ class CodeAnalyzer:
                 lines = f.readlines()
 
             ext = file_path.suffix
-            rel_path = file_path.relative_to(self.root_dir)
+            file_path.relative_to(self.root_dir)
 
             # Count lines
             total_lines = len(lines)
@@ -207,7 +205,6 @@ class CodeAnalyzer:
         print("📁 Breakdown by File Type")
         print("-" * 70)
 
-        headers = ["Type", "Files", "Total Lines", "Code", "Docs", "Comments"]
         print(f"{'Type':<10} {'Files':>8} {'Lines':>12} {'Code':>10} {'Docs':>10} {'Comments':>10}")
         print("-" * 70)
 
@@ -233,7 +230,7 @@ class CodeAnalyzer:
             "lines": 0,
         })
 
-        for root, dirs, files in os.walk(self.root_dir):
+        for root, _dirs, files in os.walk(self.root_dir):
             # Skip ignored dirs
             if any(ignored in root for ignored in [".git", ".venv", "__pycache__"]):
                 continue
@@ -271,7 +268,7 @@ class CodeAnalyzer:
 
         file_sizes = []
 
-        for root, dirs, files in os.walk(self.root_dir):
+        for root, _dirs, files in os.walk(self.root_dir):
             if any(ignored in root for ignored in [".git", ".venv", "__pycache__"]):
                 continue
 

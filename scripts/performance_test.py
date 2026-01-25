@@ -10,27 +10,25 @@ This script runs detailed performance benchmarks on all components:
 - Quality metrics
 """
 
+import json
 import sys
 import time
-import json
-import psutil
-from pathlib import Path
-from datetime import datetime
-from typing import Dict, List, Any, Callable
 from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List
 
+import psutil
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-from eco_policy_agent.utils.pdf_parser import PDFParser
+from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.chunker import DocumentChunker
 from eco_policy_agent.rag.embeddings import EmbeddingModel
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 from eco_policy_agent.rag.vector_store import VectorStore
-from eco_policy_agent.rag.bm25 import BM25Search
-from eco_policy_agent.rag.evaluation import RetrievalEvaluator
+from eco_policy_agent.utils.pdf_parser import PDFParser
 
 
 @contextmanager
@@ -131,7 +129,7 @@ class PerformanceTester:
             print(f"\n  Model: {model_name}")
             embedder = EmbeddingModel(model_name=model_name)
 
-            with measure_time(f"    Generate embeddings") as metrics:
+            with measure_time("    Generate embeddings") as metrics:
                 embeddings = embedder.embed_documents(chunks)
 
             model_result = {
@@ -237,7 +235,7 @@ class PerformanceTester:
             print(f"\n  Alpha: {alpha}")
             hybrid.set_alpha(alpha)
 
-            with measure_time(f"    Search") as metrics:
+            with measure_time("    Search") as metrics:
                 results = hybrid.search(test_query, top_k=5)
 
             alpha_result = {

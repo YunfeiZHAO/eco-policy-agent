@@ -5,8 +5,8 @@ Quickstart script for eco-policy-agent.
 This script provides an interactive guided setup experience for new users.
 """
 
-import sys
 import subprocess
+import sys
 from pathlib import Path
 
 

@@ -4,18 +4,18 @@ Pytest configuration and shared fixtures.
 This module provides common fixtures for all tests.
 """
 
-import pytest
-import tempfile
 import shutil
+import tempfile
 from pathlib import Path
-from typing import Dict, Any, List
-from unittest.mock import Mock, MagicMock
+from typing import Any, Dict, List
+from unittest.mock import Mock
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+import pytest
+
 from eco_policy_agent.rag.chunker import DocumentChunk
-from eco_policy_agent.utils.pdf_parser import ParsedDocument, DocumentSection
-
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from eco_policy_agent.rag.pipeline import RAGPipeline
+from eco_policy_agent.utils.pdf_parser import DocumentSection, ParsedDocument
 
 # ============================================================================
 # Path Fixtures

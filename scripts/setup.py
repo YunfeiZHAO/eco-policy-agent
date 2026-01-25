@@ -9,8 +9,8 @@ This script helps users get started with eco-policy-agent by:
 4. Running basic validation
 """
 
-import sys
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -122,16 +122,16 @@ def run_validation():
     # Import check
     try:
         from eco_policy_agent import __version__
-        print(f"✅ Module import successful")
+        print("✅ Module import successful")
     except ImportError as e:
         print(f"❌ Import failed: {e}")
         return False
 
     # Component check
     try:
-        from eco_policy_agent.rag.pipeline import RAGPipeline
-        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
         from eco_policy_agent.rag.chunker import DocumentChunker
+        from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+        from eco_policy_agent.rag.pipeline import RAGPipeline
         print("✅ Core components loaded successfully")
     except ImportError as e:
         print(f"❌ Component import failed: {e}")

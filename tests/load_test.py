@@ -4,10 +4,7 @@ Load testing suite for Eco-Policy-Agent REST API.
 Uses Locust to simulate concurrent users and measure performance.
 """
 
-from locust import HttpUser, task, between, events
-from locust.runners import MasterRunner
-import json
-import time
+from locust import HttpUser, between, events, task
 
 
 class EcoPolicyAgentUser(HttpUser):
@@ -114,7 +111,7 @@ def on_test_stop(environment, **kwargs):
     if environment.stats.total.fail_ratio > 0.1:
         print(f"\n⚠️  WARNING: High failure rate: {environment.stats.total.fail_ratio:.2%}")
     else:
-        print(f"\n✅ Test completed successfully")
+        print("\n✅ Test completed successfully")
         print(f"   Requests: {environment.stats.total.num_requests}")
         print(f"   Failures: {environment.stats.total.num_failures}")
         print(f"   RPS: {environment.stats.total.total_rps:.2f}")
@@ -159,8 +156,8 @@ if __name__ == "__main__":
     # Worker
     locust -f load_test.py --worker --master-host=<master-ip>
     """
-    import sys
     import subprocess
+    import sys
 
     print("Eco-Policy-Agent Load Testing Suite")
     print("=" * 70)

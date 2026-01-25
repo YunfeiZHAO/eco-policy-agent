@@ -3,24 +3,24 @@ Unit tests for input validation utilities.
 """
 
 import pytest
-from pathlib import Path
 
+from eco_policy_agent.exceptions import FileNotFoundError as EcoFileNotFoundError
+from eco_policy_agent.exceptions import InvalidQueryError
 from eco_policy_agent.utils.validation import (
-    validate_query,
-    validate_file_path,
-    validate_top_k,
-    validate_alpha,
-    validate_chunk_size,
-    validate_overlap,
-    validate_similarity_threshold,
-    validate_search_method,
-    validate_timeout,
-    validate_batch_size,
-    validate_collection_name,
-    sanitize_metadata,
     InputValidator,
+    sanitize_metadata,
+    validate_alpha,
+    validate_batch_size,
+    validate_chunk_size,
+    validate_collection_name,
+    validate_file_path,
+    validate_overlap,
+    validate_query,
+    validate_search_method,
+    validate_similarity_threshold,
+    validate_timeout,
+    validate_top_k,
 )
-from eco_policy_agent.exceptions import InvalidQueryError, FileNotFoundError as EcoFileNotFoundError
 
 
 class TestQueryValidation:

@@ -7,10 +7,10 @@ useful for debugging and ensuring correct setup.
 """
 
 import os
+import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Any
-import subprocess
+from typing import Any, Dict
 
 
 def get_git_info() -> Dict[str, str]:
@@ -255,8 +255,8 @@ def main() -> int:
 
     # Footer
     print_header("", "=")
-    print(f"  For more information, see: docs/GETTING_STARTED.md")
-    print(f"  For help, run: make help")
+    print("  For more information, see: docs/GETTING_STARTED.md")
+    print("  For help, run: make help")
     print_header("", "=")
 
     return 0

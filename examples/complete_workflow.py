@@ -19,12 +19,12 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from eco_policy_agent.utils.pdf_parser import PDFParser
-from eco_policy_agent.rag.chunker import DocumentChunker, ChunkingStrategy
-from eco_policy_agent.rag.embeddings import EmbeddingModel
-from eco_policy_agent.rag.vector_store import VectorStore
 from eco_policy_agent.rag.bm25 import BM25Search
+from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunker
+from eco_policy_agent.rag.embeddings import EmbeddingModel
 from eco_policy_agent.rag.hybrid_search import HybridSearcher
+from eco_policy_agent.rag.vector_store import VectorStore
+from eco_policy_agent.utils.pdf_parser import PDFParser
 
 
 def print_section(title):
@@ -51,14 +51,14 @@ def demonstrate_workflow():
     print(f"📄 Parsing: {pdf_path.name}")
     document = parser.parse(pdf_path)
 
-    print(f"✓ Document parsed successfully")
+    print("✓ Document parsed successfully")
     print(f"  - Title: {document.title}")
     print(f"  - Pages: {document.metadata['num_pages']}")
     print(f"  - Sections detected: {len(document.sections)}")
     print(f"  - Full text length: {len(document.full_text):,} characters")
 
     # Show some sections
-    print(f"\n  Sample sections:")
+    print("\n  Sample sections:")
     for i, section in enumerate(document.sections[:3], 1):
         preview = section.content[:100].replace("\n", " ")
         print(f"    {i}. Level {section.level}: {section.title}")
@@ -76,7 +76,7 @@ def demonstrate_workflow():
     print(f"✓ Document chunked into {len(chunks)} chunks")
 
     # Show some chunks
-    print(f"\n  Sample chunks:")
+    print("\n  Sample chunks:")
     for i, chunk in enumerate(chunks[:3], 1):
         word_count = chunk.metadata.get("word_count", 0)
         section_path = " → ".join(chunk.section_path)
@@ -91,7 +91,7 @@ def demonstrate_workflow():
 
     embedding_model = EmbeddingModel(model_name="all-MiniLM-L6-v2")
 
-    print(f"✓ Model loaded")
+    print("✓ Model loaded")
     print(f"  - Model: {embedding_model.model_name}")
     print(f"  - Dimensions: {embedding_model.embedding_dim}")
     print(f"  - Device: {embedding_model.device}")
@@ -99,7 +99,7 @@ def demonstrate_workflow():
     # Generate embeddings for a sample
     sample_text = "Digital trade agreements promote economic growth."
     sample_embedding = embedding_model.embed(sample_text)
-    print(f"\n✓ Sample embedding generated")
+    print("\n✓ Sample embedding generated")
     print(f"  - Text: {sample_text}")
     print(f"  - Shape: {sample_embedding.shape}")
     print(f"  - Sample values: {sample_embedding[:5]}")
@@ -119,7 +119,7 @@ def demonstrate_workflow():
         embedding_model=embedding_model,
     )
 
-    print(f"🔄 Adding chunks to vector store...")
+    print("🔄 Adding chunks to vector store...")
     vector_store.add_chunks(chunks, embeddings.tolist())
     print(f"✓ Added {len(chunks)} chunks to vector store")
     print(f"  - Total documents: {vector_store.count()}")
@@ -139,7 +139,7 @@ def demonstrate_workflow():
 
     print(f"🔄 Indexing {len(bm25_docs)} documents for BM25...")
     bm25_search.index_documents(bm25_docs)
-    print(f"✓ BM25 index created")
+    print("✓ BM25 index created")
     print(f"  - Documents: {len(bm25_docs)}")
     print(f"  - Avg doc length: {bm25_search.get_stats()['avg_doc_length']:.1f} words")
 
@@ -150,7 +150,7 @@ def demonstrate_workflow():
         bm25_search=bm25_search,
         alpha=0.5,
     )
-    print(f"✓ Hybrid searcher initialized")
+    print("✓ Hybrid searcher initialized")
     print(f"  - Alpha: {hybrid_searcher.alpha}")
 
     # Test queries
@@ -172,9 +172,9 @@ def demonstrate_workflow():
         hybrid_results = hybrid_searcher.search(query, top_k=2)
 
         # Compare results
-        print(f"\n📊 Results Comparison:")
+        print("\n📊 Results Comparison:")
 
-        print(f"\n  1. Vector Search (Semantic):")
+        print("\n  1. Vector Search (Semantic):")
         if vector_results:
             for i, result in enumerate(vector_results, 1):
                 score = result["score"]
@@ -184,9 +184,9 @@ def demonstrate_workflow():
                 preview = result["content"][:60].replace("\n", " ")
                 print(f"        Preview: {preview}...")
         else:
-            print(f"     No results")
+            print("     No results")
 
-        print(f"\n  2. BM25 Search (Keywords):")
+        print("\n  2. BM25 Search (Keywords):")
         if bm25_results:
             for i, result in enumerate(bm25_results, 1):
                 score = result["score"]
@@ -196,9 +196,9 @@ def demonstrate_workflow():
                 preview = result["content"][:60].replace("\n", " ")
                 print(f"        Preview: {preview}...")
         else:
-            print(f"     No results")
+            print("     No results")
 
-        print(f"\n  3. Hybrid Search (Combined):")
+        print("\n  3. Hybrid Search (Combined):")
         if hybrid_results:
             for i, result in enumerate(hybrid_results, 1):
                 combined = result["combined_score"]
@@ -210,7 +210,7 @@ def demonstrate_workflow():
                 preview = result["content"][:60].replace("\n", " ")
                 print(f"        Preview: {preview}...")
         else:
-            print(f"     No results")
+            print("     No results")
 
     # Summary
     print_section("Summary")
@@ -227,7 +227,7 @@ def demonstrate_workflow():
     print(f"  - Document: {pdf_path.name}")
     print(f"  - Chunks: {len(chunks)}")
     print(f"  - Embeddings: {len(embeddings)} ({embeddings.shape[1]} dims)")
-    print(f"  - Storage: ChromaDB + BM25 index")
+    print("  - Storage: ChromaDB + BM25 index")
 
     print("\n💡 Next Steps:")
     print("  - Add OpenAI API key to enable LLM agent")

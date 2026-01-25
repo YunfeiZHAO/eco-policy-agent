@@ -4,24 +4,25 @@ Tests for the RAG system components.
 Run with: pytest tests/test_rag_system.py -v
 """
 
-import pytest
-from pathlib import Path
-import tempfile
 import shutil
+import tempfile
+from pathlib import Path
 
-from eco_policy_agent.utils.pdf_parser import PDFParser
+import numpy as np
+import pytest
+
+from eco_policy_agent.exceptions import FileNotFoundError as EcoFileNotFoundError
+from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.chunker import (
-    DocumentChunker,
     ChunkingStrategy,
     DocumentChunk,
+    DocumentChunker,
 )
-from eco_policy_agent.rag.embeddings import EmbeddingModel, EmbeddingCache
-from eco_policy_agent.rag.vector_store import VectorStore
-from eco_policy_agent.rag.bm25 import BM25Search
+from eco_policy_agent.rag.embeddings import EmbeddingCache, EmbeddingModel
 from eco_policy_agent.rag.hybrid_search import HybridSearcher
 from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.exceptions import FileNotFoundError as EcoFileNotFoundError
-import numpy as np
+from eco_policy_agent.rag.vector_store import VectorStore
+from eco_policy_agent.utils.pdf_parser import PDFParser
 
 
 @pytest.fixture
