@@ -461,7 +461,7 @@ def filter_by_section(results: List[Dict], section_pattern: str) -> List[Dict]:
     return metadata_filter.apply(results)
 
 
-def filter_by_section_level(results: List[Dict], min_level: int, max_level: int = None) -> List[Dict]:
+def filter_by_section_level(results: List[Dict], min_level: int, max_level: Optional[int] = None) -> List[Dict]:
     """Filter results by section hierarchy level."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_range("section_level", min_level, max_level)
@@ -482,7 +482,7 @@ def filter_by_page_range(results: List[Dict], start_page: int, end_page: int) ->
     return metadata_filter.apply(results)
 
 
-def filter_by_word_count(results: List[Dict], min_words: int, max_words: int = None) -> List[Dict]:
+def filter_by_word_count(results: List[Dict], min_words: int, max_words: Optional[int] = None) -> List[Dict]:
     """Filter results by word count."""
     metadata_filter = MetadataFilter()
     metadata_filter.add_range("word_count", min_words, max_words)

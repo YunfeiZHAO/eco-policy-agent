@@ -63,7 +63,7 @@ class SecurityConfig:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Rate limiting middleware using sliding window algorithm."""
 
-    def __init__(self, app, config: SecurityConfig = None):
+    def __init__(self, app, config: Optional[SecurityConfig] = None):
         super().__init__(app)
         self.config = config or SecurityConfig()
         # Store request counts: {ip: [(timestamp, count)]}
@@ -170,7 +170,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Add security headers to all responses."""
 
-    def __init__(self, app, config: SecurityConfig = None):
+    def __init__(self, app, config: Optional[SecurityConfig] = None):
         super().__init__(app)
         self.config = config or SecurityConfig()
 

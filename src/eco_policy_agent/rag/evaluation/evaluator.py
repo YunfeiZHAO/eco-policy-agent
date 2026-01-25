@@ -6,7 +6,7 @@ retrieval quality, system performance, cache effectiveness, and strategy compari
 """
 
 import time
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 import numpy as np
 
@@ -35,7 +35,7 @@ class RAGEvaluator:
         queries: List[str],
         retrieved_results: List[List[str]],  # List of retrieved doc IDs per query
         relevant_docs: List[Set[str]],  # List of relevant doc IDs per query
-        k_values: List[int] = None,
+        k_values: Optional[List[int]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluate retrieval quality across multiple queries.

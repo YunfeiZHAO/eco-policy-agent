@@ -7,7 +7,7 @@ primarily focusing on local Hugging Face models for privacy and cost efficiency.
 
 import hashlib
 from pathlib import Path
-from typing import List, Union
+from typing import List, Optional, Union
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
@@ -40,7 +40,7 @@ class EmbeddingModel:
         self,
         model_name: str = "all-MiniLM-L6-v2",
         device: str = "cpu",
-        cache_dir: str = None,
+        cache_dir: Optional[str] = None,
     ):
         """
         Initialize the embedding model.
