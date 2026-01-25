@@ -123,11 +123,11 @@ def validate_top_k(top_k: int) -> int:
     if not isinstance(top_k, int):
         try:
             top_k = int(top_k)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(top_k),
                 "top_k must be an integer"
-            )
+            ) from e
 
     if top_k < 1:
         raise InvalidQueryError(str(top_k), "top_k must be at least 1")
@@ -157,11 +157,11 @@ def validate_alpha(alpha: float) -> float:
     if not isinstance(alpha, (int, float)):
         try:
             alpha = float(alpha)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(alpha),
                 "alpha must be a number"
-            )
+            ) from e
 
     if not 0.0 <= alpha <= 1.0:
         raise InvalidQueryError(
@@ -188,11 +188,11 @@ def validate_chunk_size(chunk_size: int) -> int:
     if not isinstance(chunk_size, int):
         try:
             chunk_size = int(chunk_size)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(chunk_size),
                 "chunk_size must be an integer"
-            )
+            ) from e
 
     if chunk_size < 50:
         raise InvalidQueryError(
@@ -226,11 +226,11 @@ def validate_overlap(overlap: int, chunk_size: int) -> int:
     if not isinstance(overlap, int):
         try:
             overlap = int(overlap)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(overlap),
                 "overlap must be an integer"
-            )
+            ) from e
 
     if overlap < 0:
         raise InvalidQueryError(str(overlap), "overlap cannot be negative")
@@ -260,11 +260,11 @@ def validate_similarity_threshold(threshold: float) -> float:
     if not isinstance(threshold, (int, float)):
         try:
             threshold = float(threshold)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(threshold),
                 "threshold must be a number"
-            )
+            ) from e
 
     if not 0.0 <= threshold <= 1.0:
         raise InvalidQueryError(
@@ -370,11 +370,11 @@ def validate_timeout(timeout: Optional[float]) -> Optional[float]:
     if not isinstance(timeout, (int, float)):
         try:
             timeout = float(timeout)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(timeout),
                 "timeout must be a number or None"
-            )
+            ) from e
 
     if timeout <= 0:
         raise InvalidQueryError(
@@ -407,11 +407,11 @@ def validate_batch_size(batch_size: int) -> int:
     if not isinstance(batch_size, int):
         try:
             batch_size = int(batch_size)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
             raise InvalidQueryError(
                 str(batch_size),
                 "batch_size must be an integer"
-            )
+            ) from e
 
     if batch_size < 1:
         raise InvalidQueryError(str(batch_size), "batch_size must be at least 1")

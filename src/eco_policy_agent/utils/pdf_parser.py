@@ -104,12 +104,12 @@ class PDFParser:
                 raise DocumentParsingError(
                     f"Failed to read text file: {text_path}",
                     {"error": str(e), "text_path": str(text_path)}
-                )
+                ) from e
         except Exception as e:
             raise DocumentParsingError(
                 f"Failed to read text file: {text_path}",
                 {"error": str(e), "text_path": str(text_path)}
-            )
+            ) from e
 
         # Extract sections from text
         sections = []
@@ -174,7 +174,7 @@ class PDFParser:
             raise DocumentParsingError(
                 f"Failed to read PDF file: {pdf_path}",
                 {"error": str(e), "pdf_path": str(pdf_path)}
-            )
+            ) from e
         full_text = ""
         sections = []
 
@@ -197,7 +197,7 @@ class PDFParser:
             raise DocumentParsingError(
                 f"Failed to extract text from PDF: {pdf_path}",
                 {"error": str(e), "pdf_path": str(pdf_path)}
-            )
+            ) from e
 
         # Get document title from first page or filename
         title = self._extract_title(reader, pdf_path)

@@ -279,7 +279,7 @@ async def query(request: QueryRequest, background_tasks: BackgroundTasks):
 
     except Exception as e:
         counter("queries_total", {"status": "error"}).inc()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.post("/api/v1/index", response_model=IndexResponse)
@@ -321,7 +321,7 @@ async def index_documents(request: IndexRequest):
 
     except Exception as e:
         counter("documents_indexed_total", {"status": "error"}).inc()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.post("/api/v1/upload")
@@ -375,7 +375,7 @@ async def upload_document(file: UploadFile = File(...)):
         raise HTTPException(
             status_code=500,
             detail=f"Failed to index document: {str(e)}"
-        )
+        ) from e
 
     finally:
         # Cleanup temp file
@@ -408,7 +408,7 @@ async def clear_index():
         return {"message": "Index cleared successfully"}
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/api/v1/config")
