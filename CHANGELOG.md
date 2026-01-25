@@ -32,6 +32,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Attribute reference bug in project health checker
+- **All 25 failing tests now passing** (100% pass rate, 178/178 tests)
+- API parameter mismatches (search_method → method, semantic → vector)
+- Validation misalignment (keyword → bm25)
+- Missing imports (Path, HTTPException)
+- Unused imports and variables (78 Pyflakes errors fixed)
+- Test isolation issues with session-scoped fixtures
+
+### Quality
+- **Zero Pyflakes errors** (down from 78)
+- **Zero test failures** (down from 25)
+- Auto-fixed 55 import/style issues
+- Removed 6 unused imports, 4 unused variables
+- Consistent ~110s test runtime
 
 ## [0.1.0] - 2026-01-23
 
