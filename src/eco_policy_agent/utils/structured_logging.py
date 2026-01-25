@@ -9,13 +9,13 @@ import json
 import logging
 import sys
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
-from collections.abc import Callable
 
 # ============================================================================
 # Custom Log Levels

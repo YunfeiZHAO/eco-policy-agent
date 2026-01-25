@@ -11,12 +11,12 @@ This module provides comprehensive monitoring capabilities:
 import json
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from collections.abc import Callable
 
 
 @dataclass

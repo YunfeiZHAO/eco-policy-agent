@@ -4,6 +4,7 @@ Type definitions and aliases for eco-policy-agent.
 This module provides type hints for better IDE support and type checking.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import (
     Any,
@@ -14,7 +15,6 @@ from typing import (
     TypeVar,
     Union,
 )
-from collections.abc import Callable
 
 # ============================================================================
 # Basic Types

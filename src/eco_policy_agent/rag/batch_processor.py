@@ -12,11 +12,11 @@ Provides:
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
-from collections.abc import Callable
 
 from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunk, DocumentChunker

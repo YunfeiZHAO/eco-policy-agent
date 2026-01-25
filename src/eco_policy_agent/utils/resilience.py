@@ -9,6 +9,7 @@ import functools
 import logging
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import (
@@ -20,7 +21,6 @@ from typing import (
     TypeVar,
     Union,
 )
-from collections.abc import Callable
 
 from eco_policy_agent.exceptions import EcoPolicyAgentError
 

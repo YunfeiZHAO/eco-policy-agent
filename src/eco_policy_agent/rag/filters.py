@@ -6,9 +6,9 @@ search results based on document metadata.
 """
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set
-from collections.abc import Callable
 
 
 class MetadataFilter:

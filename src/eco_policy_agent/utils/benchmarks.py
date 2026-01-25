@@ -8,10 +8,10 @@ of various RAG pipeline components.
 import json
 import statistics
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
-from collections.abc import Callable
 
 
 @dataclass
