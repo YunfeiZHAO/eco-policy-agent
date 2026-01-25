@@ -239,9 +239,7 @@ class MetadataFilter:
 
             if min_val is not None and value < min_val:
                 return False
-            if max_val is not None and value > max_val:
-                return False
-            return True
+            return not (max_val is not None and value > max_val)
 
         elif filter_type == "in":
             if field is None:
@@ -274,9 +272,7 @@ class MetadataFilter:
 
             if start and value < start:
                 return False
-            if end and value > end:
-                return False
-            return True
+            return not (end and value > end)
 
         elif filter_type == "custom":
             func: Callable[[dict[str, Any]], bool] = filter_def["func"]

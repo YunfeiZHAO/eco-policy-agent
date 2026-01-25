@@ -11,7 +11,7 @@ Provides RESTful endpoints for:
 import logging
 import sys
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -215,10 +215,8 @@ async def get_status():
     chunks_count = 0
 
     if pipe.vector_store and pipe.vector_store.collection:
-        try:
+        with suppress(Exception):
             chunks_count = pipe.vector_store.collection.count()
-        except Exception:
-            pass
 
     # Calculate uptime (handle TestClient which doesn't run lifespan)
     uptime = time.time() - getattr(app.state, "start_time", time.time())

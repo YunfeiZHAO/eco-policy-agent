@@ -215,10 +215,7 @@ class FileValidator:
             return False
 
         # Check if MIME type is allowed
-        if self.config.ALLOWED_MIME_TYPES and mime_type not in self.config.ALLOWED_MIME_TYPES:
-            return False
-
-        return True
+        return not (self.config.ALLOWED_MIME_TYPES and mime_type not in self.config.ALLOWED_MIME_TYPES)
 
     def validate_file_size(self, size: int) -> bool:
         """Check if file size is within limits."""

@@ -281,9 +281,8 @@ class CircuitBreaker:
         if self._state == CircuitState.HALF_OPEN:
             # Any failure in half-open opens the circuit
             self._open()
-        elif self._state == CircuitState.CLOSED:
-            if self._failure_count >= self.config.failure_threshold:
-                self._open()
+        elif self._state == CircuitState.CLOSED and self._failure_count >= self.config.failure_threshold:
+            self._open()
 
     def call(self, func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         """

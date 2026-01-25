@@ -125,10 +125,7 @@ class Benchmark:
         max_time = max(self.times)
 
         # Standard deviation (need at least 2 measurements)
-        if len(self.times) > 1:
-            std_dev = statistics.stdev(self.times)
-        else:
-            std_dev = 0.0
+        std_dev = statistics.stdev(self.times) if len(self.times) > 1 else 0.0
 
         # Throughput (operations per second)
         throughput = len(self.times) / total_time if total_time > 0 else 0.0

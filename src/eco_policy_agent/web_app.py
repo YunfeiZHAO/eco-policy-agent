@@ -391,39 +391,38 @@ def render_indexing_interface(pipeline: RAGPipeline) -> None:
             accept_multiple_files=True,
         )
 
-        if uploaded_files:
-            if st.button("Index Documents", type="primary"):
-                with st.spinner("Indexing documents..."):
-                    try:
-                        # Save uploaded files
-                        import tempfile
-                        temp_dir = Path(tempfile.mkdtemp())
+        if uploaded_files and st.button("Index Documents", type="primary"):
+            with st.spinner("Indexing documents..."):
+                try:
+                    # Save uploaded files
+                    import tempfile
+                    temp_dir = Path(tempfile.mkdtemp())
 
-                        pdf_paths = []
-                        for uploaded_file in uploaded_files:
-                            pdf_path = temp_dir / uploaded_file.name
-                            with open(pdf_path, "wb") as f:
-                                f.write(uploaded_file.getbuffer())
-                            pdf_paths.append(pdf_path)
+                    pdf_paths = []
+                    for uploaded_file in uploaded_files:
+                        pdf_path = temp_dir / uploaded_file.name
+                        with open(pdf_path, "wb") as f:
+                            f.write(uploaded_file.getbuffer())
+                        pdf_paths.append(pdf_path)
 
-                        # Index documents
-                        stats = pipeline.index_documents(pdf_paths)
+                    # Index documents
+                    stats = pipeline.index_documents(pdf_paths)
 
-                        # Show results
-                        st.success(f"Successfully indexed {stats['parsed']} documents!")
-                        st.json(stats)
+                    # Show results
+                    st.success(f"Successfully indexed {stats['parsed']} documents!")
+                    st.json(stats)
 
-                        # Clear cache to force reload
-                        load_pipeline.clear()
+                    # Clear cache to force reload
+                    load_pipeline.clear()
 
-                        # Rerun to update stats
-                        time.sleep(1)
-                        st.rerun()
+                    # Rerun to update stats
+                    time.sleep(1)
+                    st.rerun()
 
-                    except Exception as e:
-                        st.error(f"Error during indexing: {e}")
-                        import traceback
-                        st.error(traceback.format_exc())
+                except Exception as e:
+                    st.error(f"Error during indexing: {e}")
+                    import traceback
+                    st.error(traceback.format_exc())
 
 
 def main():

@@ -37,6 +37,7 @@ from eco_policy_agent.monitoring import (
 )
 from eco_policy_agent.monitoring.health import HealthStatus
 from eco_policy_agent.rag.pipeline import RAGPipeline
+import contextlib
 
 
 def get_console():
@@ -344,10 +345,8 @@ def analyze(directory, recursive):
     total_files = len(py_files)
 
     for file in py_files:
-        try:
+        with contextlib.suppress(OSError, UnicodeDecodeError):
             total_lines += len(file.read_text(encoding='utf-8', errors='ignore').splitlines())
-        except (OSError, UnicodeDecodeError):
-            pass
 
     # Display results
     if console:

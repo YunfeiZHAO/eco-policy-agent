@@ -164,7 +164,7 @@ class ResultCache:
         self._save_metadata()
 
         # Reset stats
-        self.stats = {k: 0 for k in self.stats}
+        self.stats = dict.fromkeys(self.stats, 0)
 
     def cleanup_expired(self) -> int:
         """

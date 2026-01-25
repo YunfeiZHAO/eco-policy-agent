@@ -405,7 +405,7 @@ class DocumentAnalytics:
             matching = [d for d in documents if d.document_id == doc_id]
 
             # Get unique users
-            unique_users = set(d.user_id for d in documents if d.user_id)
+            unique_users = {d.user_id for d in documents if d.user_id}
 
             # Get event types
             event_types = Counter(d.event_type for d in matching)

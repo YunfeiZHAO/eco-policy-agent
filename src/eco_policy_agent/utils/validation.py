@@ -92,12 +92,11 @@ def validate_file_path(
         )
 
     # Check extension
-    if allowed_extensions:
-        if path.suffix.lower() not in [ext.lower() for ext in allowed_extensions]:
-            raise InvalidQueryError(
-                str(path),
-                f"Invalid file extension. Allowed: {allowed_extensions}"
-            )
+    if allowed_extensions and path.suffix.lower() not in [ext.lower() for ext in allowed_extensions]:
+        raise InvalidQueryError(
+            str(path),
+            f"Invalid file extension. Allowed: {allowed_extensions}"
+        )
 
     # Check existence if required
     if must_exist and not path.exists():
@@ -310,10 +309,9 @@ def sanitize_metadata(metadata: dict) -> dict:
             continue  # Skip potentially sensitive keys
 
         # Sanitize string values
-        if isinstance(value, str):
+        if isinstance(value, str) and len(value) > 10000:
             # Truncate very long strings
-            if len(value) > 10000:
-                value = value[:10000] + "..."
+            value = value[:10000] + "..."
 
         sanitized[key] = value
 

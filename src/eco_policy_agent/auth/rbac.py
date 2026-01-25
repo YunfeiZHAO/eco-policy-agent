@@ -171,13 +171,12 @@ class RBACManager:
             UserContext object
         """
         # Convert role strings to Role enums
+        import contextlib
+
         role_enums = []
         for role_str in roles:
-            try:
+            with contextlib.suppress(ValueError):
                 role_enums.append(Role(role_str))
-            except ValueError:
-                # Ignore invalid roles
-                pass
 
         # Get permissions for roles
         permissions = self.get_permissions_for_roles(role_enums)
