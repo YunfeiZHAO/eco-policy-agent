@@ -224,7 +224,7 @@ class DiversityReranker(Reranker):
         if not results:
             return results
 
-        selected = []
+        selected: List[SearchResult] = []
         remaining = list(results)
 
         while remaining and (not top_k or len(selected) < top_k):
@@ -418,13 +418,14 @@ class AdaptiveReranker(Reranker):
         )
 
         # Select strategy
+        reranker: BaseReranker
         if query_length <= 3:
             # Short query: promote diversity
-            reranker = DiversityReranker(lambda_param=0.6)
+            reranker = DiversityReranker(lambda_param=0.6)  # type: ignore[assignment]
             strategy = "diversity"
         elif has_specific_terms:
             # Specific terms: use coverage-heavy scoring
-            reranker = HybridScoreReranker(
+            reranker = HybridScoreReranker(  # type: ignore[assignment]
                 score_weight=0.5,
                 coverage_weight=0.4,
                 length_weight=0.1,
@@ -432,7 +433,7 @@ class AdaptiveReranker(Reranker):
             strategy = "coverage-focused"
         else:
             # Default: balanced hybrid
-            reranker = HybridScoreReranker()
+            reranker = HybridScoreReranker()  # type: ignore[assignment]
             strategy = "balanced"
 
         # Apply selected strategy

@@ -9,6 +9,7 @@ Supports:
 """
 
 import base64
+import binascii
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, Generic, List, Optional, TypeVar
@@ -178,7 +179,7 @@ class Paginator(Generic[T]):
         self.params = params
         self.total_items = total_items if total_items is not None else len(items)
 
-    def paginate(self) -> PaginatedResponse[T]:
+    def paginate(self) -> PaginatedResponse[T] | CursorResponse[T]:
         """
         Paginate items based on parameters.
 
@@ -190,7 +191,8 @@ class Paginator(Generic[T]):
         elif self.params.pagination_type == PaginationType.OFFSET:
             return self._paginate_offset()
         else:
-            return self._paginate_cursor()
+            # CursorResponse is compatible with PaginatedResponse at runtime
+            return self._paginate_cursor()  # type: ignore[return-value]
 
     def _paginate_page(self) -> PaginatedResponse[T]:
         """Page-based pagination."""
@@ -258,7 +260,7 @@ class Paginator(Generic[T]):
             try:
                 decoded = base64.b64decode(self.params.cursor.encode()).decode()
                 start_idx = int(decoded)
-            except (ValueError, base64.binascii.Error):
+            except (ValueError, binascii.Error):
                 start_idx = 0
 
         end_idx = start_idx + self.params.page_size
@@ -349,7 +351,7 @@ def create_pagination_links(
             "prev": "/api/v1/documents?page=1&page_size=10",
         }
     """
-    links = {
+    links: Dict[str, Optional[str]] = {
         "self": f"{base_url}?page={metadata.current_page}&page_size={metadata.page_size}",
         "first": f"{base_url}?page=1&page_size={metadata.page_size}",
     }

@@ -7,7 +7,7 @@ search results based on document metadata.
 
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 
 class MetadataFilter:
@@ -162,7 +162,7 @@ class MetadataFilter:
 
     def add_custom(
         self,
-        filter_func: callable,
+        filter_func: Callable[[Dict[str, Any]], bool],
         description: str = "custom",
     ) -> 'MetadataFilter':
         """
@@ -209,19 +209,25 @@ class MetadataFilter:
 
         return filtered
 
-    def _apply_filter(self, metadata: Dict, filter_def: Dict) -> bool:
+    def _apply_filter(self, metadata: Dict[str, Any], filter_def: Dict[str, Any]) -> bool:
         """Apply a single filter to metadata."""
         filter_type = filter_def["type"]
         field = filter_def.get("field")
 
         if filter_type == "exact":
+            if field is None:
+                return False
             return metadata.get(field) == filter_def["value"]
 
         elif filter_type == "contains":
+            if field is None:
+                return False
             value = str(metadata.get(field, ""))
             return filter_def["value"] in value
 
         elif filter_type == "range":
+            if field is None:
+                return False
             value = metadata.get(field)
             if value is None:
                 return False
@@ -236,14 +242,20 @@ class MetadataFilter:
             return True
 
         elif filter_type == "in":
+            if field is None:
+                return False
             return metadata.get(field) in filter_def["values"]
 
         elif filter_type == "regex":
+            if field is None:
+                return False
             value = str(metadata.get(field, ""))
             pattern = re.compile(filter_def["pattern"])
             return bool(pattern.search(value))
 
         elif filter_type == "date_range":
+            if field is None:
+                return False
             value = metadata.get(field)
             if value is None:
                 return False
@@ -265,7 +277,7 @@ class MetadataFilter:
             return True
 
         elif filter_type == "custom":
-            func = filter_def["func"]
+            func: Callable[[Dict[str, Any]], bool] = filter_def["func"]
             return func(metadata)
 
         return False

@@ -6,7 +6,7 @@ by augmenting queries with related terms and synonyms.
 """
 
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 
 class QueryExpander:
@@ -270,7 +270,7 @@ class MultiQueryRetriever:
     4. Re-rank based on frequency and scores
     """
 
-    def __init__(self, query_expander: QueryExpander = None):
+    def __init__(self, query_expander: Optional[QueryExpander] = None):
         """
         Initialize multi-query retriever.
 

@@ -198,7 +198,7 @@ class RAGPipelineProtocol(Protocol):
 class EnhancedRAGPipelineProtocol(RAGPipelineProtocol, Protocol):
     """Protocol for enhanced RAG pipelines."""
 
-    def query(
+    def query(  # type: ignore[override]
         self,
         query_text: Query,
         top_k: TopK = 5,
@@ -207,7 +207,7 @@ class EnhancedRAGPipelineProtocol(RAGPipelineProtocol, Protocol):
         use_multi_query: bool = False,
         use_reranking: bool = False,
         explain: bool = False,
-        **kwargs
+        **kwargs: Any
     ) -> SearchResults:
         """Query with enhanced features."""
         ...
