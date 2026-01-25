@@ -214,7 +214,8 @@ class JWTManager:
             if payload.get("exp", 0) < int(time.time()):
                 return None
 
-            return payload
+            result: Dict[str, Any] = payload  # type: ignore[return-value]
+            return result
 
         except jwt.ExpiredSignatureError:
             # Token has expired
@@ -274,7 +275,8 @@ class JWTManager:
                 algorithms=[self.algorithm],
                 options={"verify_exp": False},
             )
-            return payload.get("exp")
+            exp: Optional[int] = payload.get("exp")  # type: ignore[return-value]
+            return exp
         except jwt.InvalidTokenError:
             return None
 

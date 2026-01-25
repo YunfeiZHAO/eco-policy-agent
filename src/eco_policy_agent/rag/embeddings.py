@@ -87,7 +87,8 @@ class EmbeddingModel:
         )
 
         if single_input:
-            return embeddings[0]
+            result: np.ndarray = embeddings[0]  # type: ignore[no-any-return]
+            return result
         return embeddings
 
     def embed_batch(
@@ -131,7 +132,8 @@ class EmbeddingModel:
             Similarity scores of shape (n_docs,)
         """
         # Cosine similarity with normalized embeddings is just dot product
-        return np.dot(document_embeddings, query_embedding)
+        result: np.ndarray = np.dot(document_embeddings, query_embedding)  # type: ignore[no-any-return]
+        return result
 
     def get_embedding_dim(self) -> int:
         """Return the embedding dimension."""

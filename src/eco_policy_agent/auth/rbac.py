@@ -204,7 +204,8 @@ class RBACManager:
         try:
             from passlib.context import CryptContext
             pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-            return pwd_context.verify(plain_password, hashed_password)
+            result: bool = pwd_context.verify(plain_password, hashed_password)  # type: ignore[no-any-return]
+            return result
         except ImportError:
             # Fallback if passlib not available
             import hashlib
@@ -223,7 +224,8 @@ class RBACManager:
         try:
             from passlib.context import CryptContext
             pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-            return pwd_context.hash(password)
+            result: str = pwd_context.hash(password)  # type: ignore[no-any-return]
+            return result
         except ImportError:
             # Fallback if passlib not available
             import hashlib

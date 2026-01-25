@@ -217,7 +217,8 @@ class MetadataFilter:
         if filter_type == "exact":
             if field is None:
                 return False
-            return metadata.get(field) == filter_def["value"]
+            value = metadata.get(field)
+            return value == filter_def["value"]
 
         elif filter_type == "contains":
             if field is None:

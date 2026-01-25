@@ -437,7 +437,7 @@ class AdaptiveReranker(Reranker):
             strategy = "balanced"
 
         # Apply selected strategy
-        reranked = reranker.rerank(query, results, top_k=top_k)
+        reranked: List[Dict[str, Any]] = reranker.rerank(query, results, top_k=top_k)
 
         # Store strategy for analysis
         for result in reranked:
