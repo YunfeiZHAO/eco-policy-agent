@@ -8,7 +8,7 @@ for hierarchical chunking strategies.
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Union
+from typing import Any
 
 import pypdf
 
@@ -253,7 +253,7 @@ class PDFParser:
         sections: list[DocumentSection] = []
         lines = page_text.split("\n")
 
-        current_section = None
+        current_section: dict[str, Any] | None = None
         current_content: list[str] = []
 
         # Common patterns for section headings in policy documents
@@ -336,7 +336,11 @@ class PDFParser:
         """
         # Try PDF metadata first
         if reader.metadata and reader.metadata.get("/Title"):
-            return reader.metadata.get("/Title")
+            title = reader.metadata.get("/Title")
+            if isinstance(title, str):
+                return title
+            # Extract string from PDF metadata if it's a special object
+            return str(title)
 
         # Fallback to filename
         return pdf_path.stem.replace("_", " ").title()

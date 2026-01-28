@@ -6,7 +6,7 @@ about policy documents using the RAG system for context retrieval.
 """
 
 import os
-from typing import Any, Dict, Optional
+from typing import Any
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
@@ -163,8 +163,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         # Query the agent
         print("Generating answer...")
         response = self.agent.step(prompt)
-
-        return response.msg.content
+        return response.msg.content  # type: ignore[no-any-return]
 
     def _construct_prompt(self, question: str, context: str) -> str:
         """
@@ -208,7 +207,7 @@ Answer:"""
         else:
             # Direct chat without context
             response = self.agent.step(message)
-            return response.msg.content
+            return response.msg.content  # type: ignore[no-any-return]
 
     def set_hybrid_alpha(self, alpha: float) -> None:
         """

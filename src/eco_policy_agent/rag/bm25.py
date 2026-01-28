@@ -6,7 +6,7 @@ search to complement vector similarity search in a hybrid approach.
 """
 
 import string
-from typing import Any, Dict, List
+from typing import Any
 
 import numpy as np
 from rank_bm25 import BM25Okapi

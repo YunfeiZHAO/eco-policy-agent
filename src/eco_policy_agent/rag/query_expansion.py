@@ -6,7 +6,6 @@ by augmenting queries with related terms and synonyms.
 """
 
 import re
-from typing import Dict, List, Optional
 
 
 class QueryExpander:

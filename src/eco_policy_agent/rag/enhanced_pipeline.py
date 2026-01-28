@@ -49,7 +49,10 @@ Performance Characteristics:
     - Cold start vs cached: 10-100x improvement
 """
 
-from typing import Any, Dict, List, Optional
+import logging
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from eco_policy_agent.rag.cache import ResultCache, SemanticCache
 from eco_policy_agent.rag.pipeline import RAGPipeline
@@ -59,6 +62,7 @@ from eco_policy_agent.rag.reranker import (
     CombinedReranker,
     DiversityReranker,
     HybridScoreReranker,
+    Reranker,
 )
 
 
@@ -107,6 +111,10 @@ class EnhancedRAGPipeline(RAGPipeline):
             **kwargs: Kwargs to pass to base RAGPipeline
         """
         super().__init__(*args, **kwargs)
+
+        # Instance variable type annotations
+        self.reranker: Reranker | None = None
+        self.cache: ResultCache | SemanticCache | None = None
 
         # Feature flags
         self.use_query_expansion = use_query_expansion
@@ -173,12 +181,12 @@ class EnhancedRAGPipeline(RAGPipeline):
             cached_results = self.cache.get(query_text, method)
             if cached_results is not None:
                 # Return cached results (respect top_k)
-                print("📦 Cache hit!")
+                logger.debug("Cache hit!")
                 return cached_results[:top_k]
 
         # Apply multi-query retrieval if enabled
         if self.use_multi_query and use_expansion is not False:
-            print(f"🔍 Multi-query retrieval for: {query_text}")
+            logger.debug(f"Multi-query retrieval for: {query_text}")
 
             # Define retrieval function
             def retrieval_func(q, n_results):
@@ -203,7 +211,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                 max_expansions=3,
             )
 
-            print(f"🔍 Query expansion: {len(expanded_queries)} variants")
+            logger.debug(f"Query expansion: {len(expanded_queries)} variants")
 
             # Try each variant, use best results
             all_results = []
@@ -227,7 +235,7 @@ class EnhancedRAGPipeline(RAGPipeline):
             results = super().query(query_text, top_k=top_k * 2, method=method)
 
         # Apply reranking if enabled
-        if self.use_reranking and use_rerank is not False:
+        if self.use_reranking and use_rerank is not False and self.reranker is not None:
             print(f"🔄 Reranking {len(results)} results (strategy: {self.reranking_strategy})")
             results = self.reranker.rerank(query_text, results, top_k=top_k)
 
@@ -244,7 +252,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         # Cache results
         if self.cache and results:
             self.cache.set(query_text, results, method)
-            print("💾 Cached results")
+            logger.debug("Cached results")
 
         return results
 
@@ -267,17 +275,19 @@ class EnhancedRAGPipeline(RAGPipeline):
         Returns:
             Dictionary with results and explanations
         """
-        explanation = {
+        explanation: dict[str, Any] = {
             "query": query_text,
             "method": method,
             "features_used": [],
             "results": [],
         }
+        features_used: list[str] = explanation["features_used"]
+        results_list: list[dict[str, Any]] = explanation["results"]
 
         # Query expansion
         if self.use_query_expansion:
             expanded = self.query_expander.expand_query(query_text, method="combined")
-            explanation["features_used"].append("query_expansion")
+            features_used.append("query_expansion")
             explanation["expanded_queries"] = expanded
             explanation["num_expanded"] = len(expanded) - 1
 
@@ -295,7 +305,7 @@ class EnhancedRAGPipeline(RAGPipeline):
 
             # Add rerank details if available
             if "rerank_score" in result:
-                explanation["features_used"].append("reranking")
+                features_used.append("reranking")
                 result_info["rerank_details"] = {
                     "original_score": result.get("original_score", "N/A"),
                     "coverage_score": result.get("coverage_score", "N/A"),
@@ -304,7 +314,7 @@ class EnhancedRAGPipeline(RAGPipeline):
 
             # Add multi-query details if available
             if "num_queries_found" in result:
-                explanation["features_used"].append("multi_query")
+                features_used.append("multi_query")
                 result_info["multi_query_details"] = {
                     "num_queries_found": result["num_queries_found"],
                     "matching_queries": result.get("matching_queries", []),
@@ -312,9 +322,9 @@ class EnhancedRAGPipeline(RAGPipeline):
 
             # Add cache info if applicable
             if self.cache:
-                explanation["features_used"].append("caching")
+                features_used.append("caching")
 
-            explanation["results"].append(result_info)
+            results_list.append(result_info)
 
         return explanation
 
@@ -335,10 +345,11 @@ class EnhancedRAGPipeline(RAGPipeline):
         Returns:
             Comparison of different strategies
         """
-        comparison = {
+        comparison: dict[str, Any] = {
             "query": query,
             "strategies": {},
         }
+        strategies_dict: dict[str, dict[str, Any]] = comparison["strategies"]
 
         # Save current settings
         original_expansion = self.use_query_expansion
@@ -368,7 +379,7 @@ class EnhancedRAGPipeline(RAGPipeline):
             results = self.query(query, top_k=top_k)
 
             # Analyze results
-            comparison["strategies"][strategy_name] = {
+            strategies_dict[strategy_name] = {
                 "num_results": len(results),
                 "top_ids": [r.get("id", r.get("chunk_id", "unknown")) for r in results[:3]],
                 "avg_score": sum(
@@ -413,6 +424,6 @@ class EnhancedRAGPipeline(RAGPipeline):
         """Clear the query cache."""
         if self.cache:
             self.cache.clear()
-            print("Cache cleared")
+            logger.info("Cache cleared")
         else:
-            print("Caching not enabled")
+            logger.warning("Caching not enabled")

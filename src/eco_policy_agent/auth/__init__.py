@@ -8,19 +8,30 @@ Provides:
 - User authentication endpoints
 """
 
-from .jwt_manager import JWTManager, TokenPayload, TokenType
+from .jwt_manager import JWTManager, TokenPayload, TokenType, get_jwt_manager
 from .models import CreateUserRequest, LoginRequest, TokenResponse, User
-from .rbac import Permission, RBACManager, Role, require_permission, require_role
+from .rbac import (
+    Permission,
+    RBACManager,
+    Role,
+    UserContext,
+    get_rbac_manager,
+    require_permission,
+    require_role,
+)
 
 __all__ = [
     "JWTManager",
     "TokenPayload",
     "TokenType",
+    "get_jwt_manager",
     "Role",
     "Permission",
     "RBACManager",
+    "get_rbac_manager",
     "require_permission",
     "require_role",
+    "UserContext",
     "User",
     "CreateUserRequest",
     "LoginRequest",

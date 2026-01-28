@@ -8,9 +8,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import (
     Any,
-    Dict,
-    List,
-    Optional,
     Protocol,
     TypeVar,
     Union,

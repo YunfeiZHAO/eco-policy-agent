@@ -27,11 +27,13 @@ def test_basic_functionality():
     )
     print("   ✓ Pipeline initialized")
 
-    # Find PDF
+    # Find sample document (prefer PDF, fall back to text)
     pdf_path = Path("data/raw/Agreement_between_the_United_States_and_Japan_concerning_Digital_Trade.pdf")
     if not pdf_path.exists():
-        print(f"   ✗ PDF not found at {pdf_path}")
-        return False
+        # Fall back to sample text file for testing
+        pdf_path = Path("data/raw/sample_policy_document.txt")
+        if not pdf_path.exists():
+            raise FileNotFoundError(f"No sample document found at {pdf_path}")
 
     # Index document
     print("\n2. Indexing document...")
@@ -87,13 +89,11 @@ def test_basic_functionality():
     print("All tests passed! ✓")
     print("=" * 80)
 
-    return True
-
 
 if __name__ == "__main__":
     try:
-        success = test_basic_functionality()
-        sys.exit(0 if success else 1)
+        test_basic_functionality()
+        sys.exit(0)
     except Exception as e:
         print(f"\n✗ Test failed with error: {e}")
         import traceback

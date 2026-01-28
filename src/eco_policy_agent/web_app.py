@@ -12,7 +12,7 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import streamlit as st
 from streamlit import session_state as state
@@ -299,7 +299,7 @@ def render_query_interface(config: dict[str, Any], pipeline: RAGPipeline) -> Non
         placeholder="e.g., What are the tariff elimination provisions?",
         height=100,
         key="query_input_main",
-    )
+    )  # type: ignore[call-overload]
 
     # Search button
     col1, col2 = st.columns([1, 5])
@@ -318,7 +318,7 @@ def render_query_interface(config: dict[str, Any], pipeline: RAGPipeline) -> Non
                     pipeline.hybrid_searcher.set_alpha(config["alpha"])
 
                 # Perform search
-                results = pipeline.search(
+                results = pipeline.query(
                     query,
                     top_k=config["top_k"],
                 )
@@ -425,7 +425,7 @@ def render_indexing_interface(pipeline: RAGPipeline) -> None:
                     st.error(traceback.format_exc())
 
 
-def main():
+def main() -> None:
     """Main application."""
     # Initialize session state
     init_session_state()

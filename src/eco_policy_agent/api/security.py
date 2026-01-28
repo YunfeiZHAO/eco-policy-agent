@@ -15,11 +15,14 @@ import time
 from collections import defaultdict
 from functools import wraps
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
 
 
 # Security configuration
@@ -199,7 +202,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 class FileValidator:
     """Validate file uploads for security."""
 
-    def __init__(self, config: SecurityConfig = None):
+    def __init__(self, config: SecurityConfig | None = None):
         self.config = config or SecurityConfig()
 
     def validate_file_extension(self, filename: str) -> bool:
@@ -281,7 +284,7 @@ class FileValidator:
 
 
 # Input validation decorators
-def validate_query_input(func):
+def validate_query_input(func) -> Any:
     """Validate query input parameters."""
     @wraps(func)
     async def wrapper(*args, **kwargs):
@@ -339,7 +342,7 @@ def validate_query_input(func):
 
 
 # CORS configuration helper
-def get_cors_config(config: SecurityConfig = None) -> dict:
+def get_cors_config(config: SecurityConfig | None = None) -> dict[str, Any]:
     """Get CORS configuration from security config."""
     config = config or SecurityConfig()
 
@@ -413,14 +416,14 @@ try:
     from eco_policy_agent.api.app import QueryRequest
 except ImportError:
     # Create a minimal version for type checking
-    from typing import Optional
+    if TYPE_CHECKING:
+        from pydantic import BaseModel
 
-    from pydantic import BaseModel
-
-    class QueryRequest(BaseModel):
-        query: str
-        top_k: int = 5
-        search_method: str = "hybrid"
-        alpha: float | None = None
-        use_cache: bool = True
-        explain: bool = False
+        class _QueryRequest(BaseModel):
+            query: str
+            top_k: int = 5
+            search_method: str = "hybrid"
+            alpha: float | None = None
+            use_cache: bool = True
+            explain: bool = False
+        QueryRequest = _QueryRequest  # type: ignore[misc, assignment]

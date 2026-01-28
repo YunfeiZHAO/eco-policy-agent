@@ -9,7 +9,7 @@ Provides:
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -294,7 +294,7 @@ async def login(
     )
 
     logger.info(f"User '{request.username}' logged in successfully")
-    return TokenResponse(**tokens)
+    return TokenResponse(**tokens)  # type: ignore[arg-type]
 
 
 @router.post("/refresh", response_model=TokenResponse, status_code=status.HTTP_200_OK)
@@ -324,7 +324,7 @@ async def refresh_token(
         )
 
     logger.info("Token refreshed successfully")
-    return TokenResponse(**new_tokens)
+    return TokenResponse(**new_tokens)  # type: ignore[arg-type]
 
 
 @router.get("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)

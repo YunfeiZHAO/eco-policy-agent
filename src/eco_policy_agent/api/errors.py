@@ -11,7 +11,7 @@ Provides:
 
 import logging
 import traceback
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
@@ -337,7 +337,7 @@ async def validation_exception_handler(
     )
 
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content=ErrorResponse.create(
             message="Request validation failed",
             error_code="VALIDATION_ERROR",
@@ -383,7 +383,7 @@ async def general_exception_handler(
 # Error Handler Setup
 # =============================================================================
 
-def setup_error_handlers(app):
+def setup_error_handlers(app) -> None:
     """Register all error handlers with the FastAPI app."""
 
     # Custom API errors

@@ -12,7 +12,7 @@ import base64
 import binascii
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, Generic, List, Optional, TypeVar
+from typing import Any, Generic, TypeVar, cast
 
 T = TypeVar("T")
 
@@ -192,7 +192,7 @@ class Paginator(Generic[T]):
             return self._paginate_offset()
         else:
             # CursorResponse is compatible with PaginatedResponse at runtime
-            return self._paginate_cursor()  # type: ignore[return-value]
+            return self._paginate_cursor()
 
     def _paginate_page(self) -> PaginatedResponse[T]:
         """Page-based pagination."""
@@ -320,7 +320,7 @@ def paginate_list(
     )
 
     paginator = Paginator(items, params)
-    return paginator.paginate()
+    return cast(PaginatedResponse[T], paginator.paginate())
 
 
 def create_pagination_links(

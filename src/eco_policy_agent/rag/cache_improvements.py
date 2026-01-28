@@ -5,7 +5,7 @@ This module extends the base cache with the ability to find semantically
 similar cached queries when an exact match is not found.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -67,7 +67,7 @@ class SemanticCache:
             Cached results or None
         """
         # Try exact match first
-        results = self.base_cache.get(query, method)
+        results: list[dict[str, Any]] | None = self.base_cache.get(query, method)
         if results is not None:
             return results
 
@@ -157,12 +157,12 @@ class SemanticCache:
         try:
             import pickle
             with open(cache_file, "rb") as f:
-                results = pickle.load(f)
+                loaded_results: list[dict[str, Any]] = pickle.load(f)
 
             # Update stats to indicate this was a semantic hit
             self.base_cache.stats["hits"] += 1
 
-            return results
+            return loaded_results
 
         except Exception:
             return None
@@ -205,7 +205,7 @@ class SemanticCache:
 
     def get_stats(self) -> dict[str, Any]:
         """Get cache statistics."""
-        stats = self.base_cache.get_stats()
+        stats: dict[str, Any] = self.base_cache.get_stats()
         stats["semantic_enabled"] = True
         stats["indexed_queries"] = len(self.query_embeddings)
         return stats

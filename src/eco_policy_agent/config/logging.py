@@ -7,7 +7,7 @@ This module provides a consistent logging setup across all components.
 import logging
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any
 
 # Default log format
 DEFAULT_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -56,7 +56,7 @@ def setup_logging(
         # File handler
         log_file = Path(log_file)
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        handler = logging.FileHandler(log_file)
+        handler: logging.Handler = logging.FileHandler(log_file)
     else:
         # Console handler
         handler = logging.StreamHandler(sys.stdout)
@@ -102,14 +102,14 @@ class LoggingContext:
         self.level = LOG_LEVELS.get(level.upper(), logging.DEBUG)
         self.handler = handler
         self.original_level: int | None = None
-        self.original_handlers: List[logging.Handler] = []
+        self.original_handlers: list[logging.Handler] = []
 
     def __enter__(self):
         logger = logging.getLogger()
         self.original_level = logger.level
         self.original_handlers = logger.handlers[:]
 
-        logger.setLevel(self.level)
+        logger.setLevel(self.level if self.level is not None else logging.INFO)
         logger.handlers.clear()
 
         if self.handler:
@@ -124,13 +124,13 @@ class LoggingContext:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         logger = logging.getLogger()
-        logger.setLevel(self.original_level)
+        logger.setLevel(self.original_level if self.original_level is not None else logging.INFO)
         logger.handlers.clear()
         logger.handlers.extend(self.original_handlers)
         return False
 
 
-def log_function_call(logger: logging.Logger | None = None):
+def log_function_call(logger: logging.Logger | None = None) -> Any:
     """
     Decorator to log function calls.
 

@@ -7,7 +7,6 @@ data integrity and prevent security issues.
 
 import re
 from pathlib import Path
-from typing import List, Optional, Union
 
 from eco_policy_agent.exceptions import InvalidQueryError
 

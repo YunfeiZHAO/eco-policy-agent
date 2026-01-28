@@ -86,6 +86,13 @@ target-version = "py312"
 select = ["E", "F", "I", "N", "W", "B"]
 ignore = ["E501"]  # Line too long
 
+# Ignore B008 for FastAPI dependencies (standard pattern)
+# Ignore E402 for files that need runtime initialization before imports
+[tool.ruff.lint.per-file-ignores]
+"src/eco_policy_agent/api/*" = ["B008"]
+"src/eco_policy_agent/cli.py" = ["E402"]
+"src/eco_policy_agent/rag/enhanced_pipeline.py" = ["E402"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
@@ -184,5 +191,6 @@ skips = ["B101"]
 
 [dependency-groups]
 dev = [
+    "types-passlib>=1.7.7.20250602",
     "types-pyyaml>=6.0.12.20250915",
 ]

@@ -5,7 +5,10 @@ This module implements reranking strategies to improve the quality
 of retrieved documents by using more sophisticated relevance models.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
+
+# Type alias for search results
+SearchResult = dict[str, Any]
 
 
 class Reranker:
@@ -418,14 +421,14 @@ class AdaptiveReranker(Reranker):
         )
 
         # Select strategy
-        reranker: BaseReranker
+        reranker: Reranker
         if query_length <= 3:
             # Short query: promote diversity
-            reranker = DiversityReranker(lambda_param=0.6)  # type: ignore[assignment]
+            reranker = DiversityReranker(lambda_param=0.6)
             strategy = "diversity"
         elif has_specific_terms:
             # Specific terms: use coverage-heavy scoring
-            reranker = HybridScoreReranker(  # type: ignore[assignment]
+            reranker = HybridScoreReranker(
                 score_weight=0.5,
                 coverage_weight=0.4,
                 length_weight=0.1,
@@ -433,7 +436,7 @@ class AdaptiveReranker(Reranker):
             strategy = "coverage-focused"
         else:
             # Default: balanced hybrid
-            reranker = HybridScoreReranker()  # type: ignore[assignment]
+            reranker = HybridScoreReranker()
             strategy = "balanced"
 
         # Apply selected strategy

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any
 
 # ============================================================================
 # Custom Log Levels
@@ -24,7 +24,7 @@ from typing import Any, Dict, Optional, Union
 TRACE_LEVEL_NUM = 5  # More detailed than DEBUG
 logging.addLevelName(TRACE_LEVEL_NUM, "TRACE")
 
-def trace(self, msg: str, *args, **kwargs):
+def trace(self, msg: str, *args, **kwargs) -> None:
     """Log a trace message (more detailed than DEBUG)."""
     if self.isEnabledFor(TRACE_LEVEL_NUM):
         self._log(TRACE_LEVEL_NUM, msg, args, **kwargs)

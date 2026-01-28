@@ -48,8 +48,10 @@ def index_command(args) -> None:
     print(f"Found {len(pdf_paths)} PDF files")
 
     # Index documents
+    # Convert Path objects to strings to avoid list variance issues
+    doc_paths: list[str | Path] = [str(p) for p in pdf_paths]
     stats = pipeline.index_documents(
-        pdf_paths,
+        doc_paths,
         force_reindex=args.force_reindex,
     )
 
@@ -217,8 +219,11 @@ def interactive_command(args) -> None:
                     except ValueError:
                         print("Invalid alpha value. Use a number between 0 and 1")
                 else:
-                    current = agent.rag_pipeline.hybrid_searcher.get_alpha()
-                    print(f"Current alpha: {current}")
+                    if agent.rag_pipeline.hybrid_searcher is not None:
+                        current = agent.rag_pipeline.hybrid_searcher.get_alpha()
+                        print(f"Current alpha: {current}")
+                    else:
+                        print("Hybrid searcher not initialized")
                 continue
 
             if user_input.lower() == "/compare":
@@ -274,7 +279,7 @@ def stats_command(args) -> None:
             print(f"  {value}")
 
 
-def main():
+def main() -> None:
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
         description="Policy Document RAG System",

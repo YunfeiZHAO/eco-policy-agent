@@ -12,7 +12,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from threading import Lock, local
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import chromadb
 from chromadb.config import Settings
@@ -231,14 +231,14 @@ class ChromaDBConnectionPool:
             except Exception as e:
                 logger.error(f"Error closing connection {conn_id}: {e}")
 
-    def get_connection(self) -> Optional["chromadb.PersistentClient"]:
+    def get_connection(self) -> Any | None:
         """
         Get a connection from the pool.
 
         Returns:
             ChromaDB client or None if no connection available
         """
-        thread_id = id(self._local)
+        thread_id = str(id(self._local))
 
         # Check if thread already has a connection
         if thread_id in self._in_use:
@@ -276,8 +276,9 @@ class ChromaDBConnectionPool:
 
             # Create new connection if under limit
             if len(self._connections) < self.max_connections:
-                conn_id = self._create_connection()
-                if conn_id and self._health_check(conn_id):
+                conn_id_or_none = self._create_connection()
+                if conn_id_or_none and self._health_check(conn_id_or_none):
+                    conn_id = conn_id_or_none
                     self._in_use[thread_id] = conn_id
                     client, stats = self._connections[conn_id]
                     stats.last_used = time.time()
@@ -290,14 +291,14 @@ class ChromaDBConnectionPool:
             logger.warning("No available connections in pool")
             return None
 
-    def return_connection(self, client: "chromadb.PersistentClient") -> None:
+    def return_connection(self, client: Any) -> None:
         """
         Return a connection to the pool.
 
         Args:
             client: ChromaDB client to return
         """
-        thread_id = id(self._local)
+        thread_id = str(id(self._local))
 
         with self._lock:
             if thread_id in self._in_use:

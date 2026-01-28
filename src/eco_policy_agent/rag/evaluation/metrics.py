@@ -4,7 +4,6 @@ Standard information retrieval metrics.
 This module provides core IR metrics for evaluating retrieval quality.
 """
 
-from typing import Dict, List, Set
 
 import numpy as np
 

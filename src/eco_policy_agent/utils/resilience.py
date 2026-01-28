@@ -14,12 +14,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import (
     Any,
-    Optional,
     ParamSpec,
-    Tuple,
-    Type,
     TypeVar,
-    Union,
 )
 
 from eco_policy_agent.exceptions import EcoPolicyAgentError

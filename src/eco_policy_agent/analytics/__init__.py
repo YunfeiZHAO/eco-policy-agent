@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -293,16 +293,16 @@ class QueryAnalytics:
         """
         queries = self.store.get_queries(start_time, end_time)
 
-        method_stats = defaultdict(lambda: {
+        method_stats: dict[str, dict[str, float]] = defaultdict(lambda: {
             "count": 0,
-            "total_duration": 0,
+            "total_duration": 0.0,
             "successful": 0,
         })
 
         for q in queries:
             stats = method_stats[q.search_method]
             stats["count"] += 1
-            stats["total_duration"] += q.duration_seconds
+            stats["total_duration"] += float(q.duration_seconds)
             if q.success:
                 stats["successful"] += 1
 

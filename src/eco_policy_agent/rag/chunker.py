@@ -7,7 +7,7 @@ while maintaining semantic coherence for better retrieval performance.
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List
+from typing import Any
 
 from eco_policy_agent.utils.pdf_parser import DocumentSection, ParsedDocument
 

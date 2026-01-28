@@ -8,7 +8,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import jwt
 
@@ -190,7 +190,7 @@ class JWTManager:
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": "Bearer",
-            "expires_in": self.access_token_expire,
+            "expires_in": str(self.access_token_expire),
         }
 
     def verify_token(self, token: str) -> dict[str, Any] | None:
@@ -214,8 +214,7 @@ class JWTManager:
             if payload.get("exp", 0) < int(time.time()):
                 return None
 
-            result: dict[str, Any] = payload  # type: ignore[return-value]
-            return result
+            return payload  # type: ignore[no-any-return]
 
         except jwt.ExpiredSignatureError:
             # Token has expired
@@ -255,7 +254,7 @@ class JWTManager:
         return {
             "access_token": new_access_token,
             "token_type": "Bearer",
-            "expires_in": self.access_token_expire,
+            "expires_in": str(self.access_token_expire),
         }
 
     def get_token_expiry(self, token: str) -> int | None:
@@ -275,8 +274,8 @@ class JWTManager:
                 algorithms=[self.algorithm],
                 options={"verify_exp": False},
             )
-            exp: int | None = payload.get("exp")  # type: ignore[return-value]
-            return exp
+            exp = payload.get("exp")
+            return int(exp) if exp is not None else None
         except jwt.InvalidTokenError:
             return None
 

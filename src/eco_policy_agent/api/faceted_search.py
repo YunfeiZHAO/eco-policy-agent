@@ -7,7 +7,7 @@ by document metadata fields.
 
 import logging
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -39,7 +39,7 @@ class FacetType(str, Enum):
 class FacetFilter(BaseModel):
     """Single facet filter."""
     facet: FacetType
-    values: list[Any] = Field(..., min_items=1, max_items=50)
+    values: list[Any] = Field(..., min_length=1, max_length=50)
 
     class Config:
         schema_extra = {
@@ -142,7 +142,7 @@ class FacetAggregator:
             values = self._extract_facet_values(results, facet_type)
 
             # Count occurrences
-            value_counts = {}
+            value_counts: dict[Any, int] = {}
             for value in values:
                 if value is not None:
                     value_counts[value] = value_counts.get(value, 0) + 1
@@ -182,7 +182,7 @@ class FacetAggregator:
         if not extractor:
             return []
 
-        values = []
+        values: list[Any] = []
         for result in results:
             metadata = result.get("metadata", {})
             value = extractor(metadata)
@@ -223,10 +223,12 @@ class FacetAggregator:
 
     def _extract_tags(self, metadata: dict[str, Any]) -> list[str] | None:
         """Extract document tags."""
-        tags = metadata.get("tags", [])
+        tags: Any = metadata.get("tags", [])
         if isinstance(tags, str):
             return [tags]
-        return tags
+        if isinstance(tags, list):
+            return tags
+        return None
 
     def _extract_language(self, metadata: dict[str, Any]) -> str | None:
         """Extract document language."""
@@ -241,7 +243,7 @@ class FacetAggregator:
 # Facet Filtering
 # =============================================================================
 
-class FacetFilter:
+class FacetResultFilter:
     """
     Filters search results based on facet values.
 
@@ -352,15 +354,15 @@ class FacetFilter:
 # Global pipeline (will be injected)
 _pipeline: EnhancedRAGPipeline | None = None
 _aggregator: FacetAggregator | None = None
-_filter: FacetFilter | None = None
+_filter: FacetResultFilter | None = None
 
 
-def set_pipeline(pipeline: EnhancedRAGPipeline):
+def set_pipeline(pipeline: EnhancedRAGPipeline) -> None:
     """Set the pipeline for faceted search."""
     global _pipeline, _aggregator, _filter
     _pipeline = pipeline
     _aggregator = FacetAggregator()
-    _filter = FacetFilter()
+    _filter = FacetResultFilter()
     logger.info("Faceted search pipeline initialized")
 
 
@@ -395,14 +397,12 @@ async def faceted_search(request: FacetedQueryRequest):
     all_results = _pipeline.query(
         request.query,
         top_k=100,  # Get more results for filtering
-        search_method=request.search_method,
-        alpha=request.alpha,
+        method=request.search_method,
     )
 
     # Apply facet filters
-    if request.facets:
-        filter_obj = FacetFilter()
-        filtered_results = filter_obj.filter_results(all_results, request.facets)
+    if request.facets and _filter:
+        filtered_results = _filter.filter_results(all_results, request.facets)
     else:
         filtered_results = all_results
 

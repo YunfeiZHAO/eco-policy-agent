@@ -8,7 +8,7 @@ search results based on document metadata.
 import re
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 
 class MetadataFilter:
@@ -219,7 +219,8 @@ class MetadataFilter:
             if field is None:
                 return False
             value = metadata.get(field)
-            return value == filter_def["value"]
+            # Type ignore: comparing Any with specific value
+            return value == filter_def["value"]  # type: ignore[no-any-return]
 
         elif filter_type == "contains":
             if field is None:
@@ -417,7 +418,10 @@ class LogicalFilter(MetadataFilter):
 
             for subfilter in self.subfilters:
                 sub_results = subfilter.apply(results)
-                result_ids.update(r.get("id", r.get("chunk_id")) for r in sub_results)
+                for r in sub_results:
+                    rid = r.get("id", r.get("chunk_id"))
+                    if rid is not None:
+                        result_ids.add(rid)
 
             # Return results that passed any filter
             return [
@@ -431,7 +435,10 @@ class LogicalFilter(MetadataFilter):
 
             for subfilter in self.subfilters:
                 sub_results = subfilter.apply(results)
-                excluded.update(r.get("id", r.get("chunk_id")) for r in sub_results)
+                for r in sub_results:
+                    rid = r.get("id", r.get("chunk_id"))
+                    if rid is not None:
+                        excluded.add(rid)
 
             # Return results not in excluded
             return [

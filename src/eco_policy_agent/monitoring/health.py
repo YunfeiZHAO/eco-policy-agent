@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class HealthStatus(Enum):
@@ -347,7 +347,7 @@ class HealthChecker:
         start = time.time()
 
         try:
-            import psutil
+            import psutil  # type: ignore
 
             memory = psutil.virtual_memory()
 

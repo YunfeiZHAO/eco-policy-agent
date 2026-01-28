@@ -14,7 +14,7 @@ import logging
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -301,7 +301,8 @@ class DocumentImporter:
         if isinstance(data, list):
             return data
         elif isinstance(data, dict) and "documents" in data:
-            return data["documents"]
+            docs = data["documents"]
+            return docs  # type: ignore[no-any-return]
         else:
             raise ValueError("Invalid JSON format")
 

@@ -12,11 +12,11 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -36,11 +36,7 @@ class Counter:
     """A counter metric that only increases."""
     name: str
     value: int = 0
-    tags: dict[str, str] = None
-
-    def __post_init__(self):
-        if self.tags is None:
-            self.tags = {}
+    tags: dict[str, str] = field(default_factory=dict)
 
     def inc(self, delta: int = 1):
         """Increment the counter."""
@@ -61,11 +57,7 @@ class Gauge:
     """A gauge metric that can go up or down."""
     name: str
     value: float = 0.0
-    tags: dict[str, str] = None
-
-    def __post_init__(self):
-        if self.tags is None:
-            self.tags = {}
+    tags: dict[str, str] = field(default_factory=dict)
 
     def set(self, value: float):
         """Set the gauge value."""
@@ -93,15 +85,9 @@ class Gauge:
 class Histogram:
     """A histogram metric that tracks distributions."""
     name: str
-    values: list[float] = None
-    tags: dict[str, str] = None
+    values: list[float] = field(default_factory=list)
+    tags: dict[str, str] = field(default_factory=dict)
     max_samples: int = 1000
-
-    def __post_init__(self):
-        if self.values is None:
-            self.values = []
-        if self.tags is None:
-            self.tags = {}
 
     def observe(self, value: float):
         """Observe a value."""
@@ -298,7 +284,7 @@ def histogram(name: str, tags: dict[str, str] | None = None) -> Histogram:
     return _registry.histogram(name, tags)
 
 
-def track_time(histogram_name: str, tags: dict[str, str] | None = None):
+def track_time(histogram_name: str, tags: dict[str, str] | None = None) -> Callable:
     """Decorator to track function execution time."""
     hist = histogram(histogram_name, tags)
 
@@ -328,7 +314,7 @@ def export_metrics(format: str = "json") -> str:
         raise ValueError(f"Unknown format: {format}")
 
 
-def save_metrics(output_path: Path, format: str = "json"):
+def save_metrics(output_path: Path, format: str = "json") -> None:
     """Save metrics to file."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -343,9 +329,9 @@ class SystemMetrics:
         self.registry = registry or _registry
         self._running = False
 
-    def start(self, interval: int = 60):
+    def start(self, interval: int = 60) -> None:
         """Start collecting system metrics periodically."""
-        import psutil
+        import psutil  # type: ignore
 
         self._running = True
 
@@ -374,12 +360,12 @@ class SystemMetrics:
         thread = threading.Thread(target=collect, daemon=True)
         thread.start()
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop collecting system metrics."""
         self._running = False
 
 
-def initialize_default_metrics():
+def initialize_default_metrics() -> None:
     """Initialize default metrics for eco-policy-agent."""
     # Query metrics
     counter("queries_total", {"status": "success"})

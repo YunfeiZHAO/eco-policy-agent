@@ -4,7 +4,7 @@ Prometheus metrics exporter for eco-policy-agent.
 This module provides Prometheus-compatible metrics export.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from prometheus_client import (
     CONTENT_TYPE_LATEST,

@@ -10,9 +10,10 @@ This module provides centralized configuration management with support for:
 """
 
 import os
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional, Type, TypeVar
+from typing import Any, TypeVar
 
 import yaml
 
@@ -27,7 +28,7 @@ class ConfigurationError(Exception):
 def _get_env_or_default(
     env_var: str,
     default: Any,
-    cast_type: type | None = None,
+    cast_type: type | Callable[[Any], Any] | None = None,
 ) -> Any:
     """
     Get value from environment variable or return default.
@@ -35,7 +36,7 @@ def _get_env_or_default(
     Args:
         env_var: Environment variable name
         default: Default value if env var not set
-        cast_type: Optional type to cast value to
+        cast_type: Optional type or callable to cast value to
 
     Returns:
         Value from environment or default
@@ -51,7 +52,7 @@ def _get_env_or_default(
         except (ValueError, TypeError) as e:
             raise ConfigurationError(
                 f"Invalid value for {env_var}: {value}. "
-                f"Cannot cast to {cast_type.__name__}"
+                f"Cannot cast to {cast_type.__name__ if hasattr(cast_type, '__name__') else str(cast_type)}"
             ) from e
 
     return value

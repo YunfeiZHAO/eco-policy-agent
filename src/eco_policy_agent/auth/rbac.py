@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
-from typing import Dict, List, Optional, Set
+from typing import Any
 
 from fastapi import HTTPException, status
 
@@ -204,8 +204,7 @@ class RBACManager:
         try:
             from passlib.context import CryptContext
             pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-            result: bool = pwd_context.verify(plain_password, hashed_password)  # type: ignore[no-any-return]
-            return result
+            return pwd_context.verify(plain_password, hashed_password)
         except ImportError:
             # Fallback if passlib not available
             import hashlib
@@ -224,8 +223,7 @@ class RBACManager:
         try:
             from passlib.context import CryptContext
             pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-            result: str = pwd_context.hash(password)  # type: ignore[no-any-return]
-            return result
+            return pwd_context.hash(password)
         except ImportError:
             # Fallback if passlib not available
             import hashlib
@@ -244,7 +242,7 @@ def get_current_user_optional() -> UserContext | None:
     return None
 
 
-def require_permission(permission: Permission):
+def require_permission(permission: Permission) -> Any:
     """
     Decorator to require specific permission.
 

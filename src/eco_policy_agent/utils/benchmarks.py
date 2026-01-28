@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -64,7 +64,7 @@ class Benchmark:
         self.times: list[float] = []
 
     @contextmanager
-    def measure(self):
+    def measure(self) -> Any:
         """
         Context manager for measuring execution time.
 
@@ -143,7 +143,7 @@ class Benchmark:
             metadata=self.metadata,
         )
 
-    def reset(self):
+    def reset(self) -> None:
         """Clear all measurements."""
         self.times = []
 
@@ -165,7 +165,7 @@ class BenchmarkSuite:
         self.name = name
         self.benchmarks: list[BenchmarkResult] = []
 
-    def add_result(self, result: BenchmarkResult):
+    def add_result(self, result: BenchmarkResult) -> None:
         """
         Add a benchmark result to the suite.
 

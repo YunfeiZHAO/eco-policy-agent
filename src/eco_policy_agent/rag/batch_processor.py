@@ -16,7 +16,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunk, DocumentChunker
@@ -340,7 +340,7 @@ class AsyncBatchProcessor:
 
         # Add to vector store
         logger.info("Adding to vector store...")
-        self.vector_store.add_chunks(chunks, embeddings)
+        self.vector_store.add_chunks(chunks, embeddings)  # type: ignore[arg-type]
 
         # Index for BM25
         logger.info("Indexing for BM25...")

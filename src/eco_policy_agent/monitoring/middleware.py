@@ -60,7 +60,7 @@ class MonitoringMiddleware(BaseHTTPMiddleware):
             duration = time.time() - start_time
             self._record_request_metrics(request, response, duration, success=True)
 
-            return response
+            return response  # type: ignore[no-any-return]
 
         except Exception as e:
             # Record error metrics
@@ -190,7 +190,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 f"Response: {response.status_code} - {duration:.3f}s",
             )
 
-            return response
+            return response  # type: ignore[no-any-return]
 
         except Exception as e:
             duration = time.time() - start_time
@@ -252,7 +252,7 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             )
 
         # Pass through other requests
-        return await call_next(request)
+        return await call_next(request)  # type: ignore[no-any-return]
 
 
 def setup_monitoring_middleware(app, enable_logging: bool = True):

@@ -5,7 +5,7 @@ This module defines custom exception classes for better error handling
 and more informative error messages.
 """
 
-from typing import Any, Optional
+from typing import Any
 
 
 class EcoPolicyAgentError(Exception):

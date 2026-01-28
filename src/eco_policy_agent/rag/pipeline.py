@@ -8,7 +8,7 @@ building indexes, and retrieving relevant context for queries.
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any
 
 from eco_policy_agent.rag.bm25 import BM25Search
 from eco_policy_agent.rag.chunker import ChunkingStrategy, DocumentChunk, DocumentChunker
@@ -66,7 +66,7 @@ class RAGPipeline:
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
         )
-        self.embedding_model: EmbeddingModel = EmbeddingModel(model_name=embedding_model)
+        self.embedding_model: EmbeddingModel = EmbeddingModel(model_name=embedding_model or "all-MiniLM-L6-v2")
         self.vector_store: VectorStore = VectorStore(
             collection_name=collection_name,
             persist_directory=vector_db_path,
@@ -147,7 +147,7 @@ class RAGPipeline:
 
         # Add to vector store
         logger.info("Adding to vector store...")
-        self.vector_store.add_chunks(all_chunks, embeddings)
+        self.vector_store.add_chunks(all_chunks, embeddings)  # type: ignore[arg-type]
 
         # Index for BM25
         logger.info("Indexing for BM25...")

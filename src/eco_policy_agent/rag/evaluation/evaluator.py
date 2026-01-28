@@ -6,7 +6,8 @@ retrieval quality, system performance, cache effectiveness, and strategy compari
 """
 
 import time
-from typing import Any, Dict, List, Optional, Set
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 
@@ -54,7 +55,7 @@ class RAGEvaluator:
         if len(queries) != len(retrieved_results) or len(queries) != len(relevant_docs):
             raise ValueError("Length of queries, retrieved_results, and relevant_docs must match")
 
-        metrics = {
+        metrics: dict[str, Any] = {
             "num_queries": len(queries),
             "precision_at_k": {},
             "recall_at_k": {},
@@ -130,7 +131,7 @@ class RAGEvaluator:
     def evaluate_latency(
         self,
         queries: list[str],
-        retrieval_func: callable,
+        retrieval_func: Callable[[str], Any],
         num_runs: int = 3,
     ) -> dict[str, Any]:
         """
@@ -159,7 +160,9 @@ class RAGEvaluator:
                 })
 
         # Calculate statistics
-        latency_values = [latency_entry["latency_ms"] for latency_entry in latencies]
+        latency_values: list[float] = [
+            float(latency_entry["latency_ms"]) for latency_entry in latencies  # type: ignore[arg-type]
+        ]
 
         return {
             "mean_latency_ms": np.mean(latency_values),
@@ -176,8 +179,8 @@ class RAGEvaluator:
     def evaluate_cache_effectiveness(
         self,
         queries: list[str],
-        retrieval_func_with_cache: callable,
-        cache_stats_func: callable,
+        retrieval_func_with_cache: Callable[[str], Any],
+        cache_stats_func: Callable[[], dict[str, Any]],
         num_repetitions: int = 5,
     ) -> dict[str, Any]:
         """
@@ -211,7 +214,7 @@ class RAGEvaluator:
     def compare_strategies(
         self,
         queries: list[str],
-        strategies: dict[str, callable],
+        strategies: dict[str, Callable[[str], Any]],
         relevant_docs: list[set[str]],
     ) -> dict[str, Any]:
         """

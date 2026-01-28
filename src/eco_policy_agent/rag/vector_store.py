@@ -7,10 +7,13 @@ using ChromaDB as the vector database backend.
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import chromadb
 from chromadb.config import Settings
+
+if TYPE_CHECKING:
+    pass
 
 from eco_policy_agent.rag.chunker import DocumentChunk
 from eco_policy_agent.rag.embeddings import EmbeddingModel
@@ -92,7 +95,7 @@ class VectorStore:
             if self.embedding_model is None:
                 raise ValueError("Embedding model required if embeddings not provided")
             texts = [chunk.content for chunk in chunks]
-            embeddings = self.embedding_model.embed_batch(texts)
+            embeddings = self.embedding_model.embed_batch(texts)  # type: ignore[assignment]
 
         # Prepare data for ChromaDB
         ids = [chunk.chunk_id for chunk in chunks]
@@ -107,11 +110,12 @@ class VectorStore:
         ]
 
         # Add to collection
+        # Type ignores for ChromaDB API type issues (external library has incomplete stubs)
         self.collection.add(
             ids=ids,
-            embeddings=embeddings,
+            embeddings=embeddings,  # type: ignore[arg-type]
             documents=documents,
-            metadatas=metadatas,
+            metadatas=metadatas,  # type: ignore[arg-type]
         )
 
         logger.info(f"Added {len(chunks)} chunks to vector store")
@@ -142,22 +146,24 @@ class VectorStore:
         query_embedding = self.embedding_model.embed(query_text)
 
         # Query the collection
+        # Type ignores for ChromaDB API type issues (external library has incomplete stubs)
         results = self.collection.query(
             query_embeddings=[query_embedding.tolist()],
             n_results=n_results,
             where=where,
-            where_document=where_document,
+            where_document=where_document,  # type: ignore[arg-type]
         )
 
-        # Format results
+        # Format results - type ignores for handling None from ChromaDB
         formatted_results = []
-        for i in range(len(results["ids"][0])):
-            formatted_results.append({
-                "id": results["ids"][0][i],
-                "content": results["documents"][0][i],
-                "metadata": results["metadatas"][0][i],
-                "score": results["distances"][0][i],
-            })
+        if results["ids"] and results["ids"][0]:
+            for i in range(len(results["ids"][0])):
+                formatted_results.append({
+                    "id": results["ids"][0][i],
+                    "content": results["documents"][0][i] if results["documents"] else "",
+                    "metadata": results["metadatas"][0][i] if results["metadatas"] else {},
+                    "score": results["distances"][0][i] if results["distances"] else 0.0,
+                })
 
         return formatted_results
 
@@ -178,8 +184,8 @@ class VectorStore:
 
         return {
             "id": results["ids"][0],
-            "content": results["documents"][0],
-            "metadata": results["metadatas"][0],
+            "content": results["documents"][0] if results["documents"] else "",
+            "metadata": results["metadatas"][0] if results["metadatas"] else {},
         }
 
     def delete_by_id(self, chunk_id: str) -> bool:
@@ -227,17 +233,17 @@ class VectorStore:
 
         if content is not None:
             if embedding is None and self.embedding_model:
-                embedding = self.embedding_model.embed(content)
+                embedding = self.embedding_model.embed(content).tolist()
             update_data["documents"] = [content]
 
         if embedding is not None:
-            update_data["embeddings"] = [embedding]
+            update_data["embeddings"] = [embedding]  # type: ignore[list-item]
 
         if metadata is not None:
-            update_data["metadatas"] = [metadata]
+            update_data["metadatas"] = [metadata]  # type: ignore[list-item]
 
         # Perform update
-        self.collection.update(**update_data)
+        self.collection.update(**update_data)  # type: ignore[arg-type]
         return True
 
     def count(self) -> int:
