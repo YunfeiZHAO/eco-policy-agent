@@ -49,6 +49,7 @@ class QueryRecord:
     score_threshold: float
     results: List[Dict[str, Any]]
     annotations: Dict[str, bool]  # result_id -> is_good
+    llm_response: Optional[str] = None  # LLM-generated answer
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -311,6 +312,47 @@ class DatabaseManager:
                 else:
                     annotations[result_id] = is_good
                 record["annotations"] = annotations
+
+                # Save updated history
+                with open(history_path, "w") as f:
+                    json.dump(history, f, indent=2)
+                return True
+
+        return False
+
+    def update_llm_response(
+        self,
+        db_id: str,
+        query_id: str,
+        llm_response: str,
+    ) -> bool:
+        """
+        Update or add LLM response to a query record.
+
+        Args:
+            db_id: Database ID
+            query_id: Query record ID
+            llm_response: LLM-generated answer
+
+        Returns:
+            True if updated, False if not found
+        """
+        if db_id not in self.registry:
+            return False
+
+        db_path = self.base_path / db_id
+        history_path = db_path / "query_history.json"
+
+        if not history_path.exists():
+            return False
+
+        with open(history_path, "r") as f:
+            history = json.load(f)
+
+        # Find and update the query record
+        for record in history:
+            if record.get("query_id") == query_id:
+                record["llm_response"] = llm_response
 
                 # Save updated history
                 with open(history_path, "w") as f:
