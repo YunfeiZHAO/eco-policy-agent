@@ -1,0 +1,6 @@
+registry.json
+*/config.json
+*/query_history.json
+*/rag_index.json
+*.sqlite3
+*.bin

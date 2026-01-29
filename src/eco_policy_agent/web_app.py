@@ -1,683 +1,1131 @@
 """
-Enhanced Streamlit UI for eco-policy-agent with full hyperparameter control.
+Multi-stage Streamlit Web App for Eco-Policy-Agent.
+
+Stages:
+1. Database Loading/Selection - List available databases or create new
+2. Create New Database - Configure hyperparameters and name
+3. Database Overview - View stats and indexed documents
+4. Query Interface - Search with long prompts and score threshold
 
 Features:
-- Query history with detailed results
-- Controllable hyperparameters (chunk size, embedding models, etc.)
-- Long prompt support with result scores
-- Real-time pipeline reconfiguration
-- Performance metrics and statistics
+- Multiple database management
+- Query history with replay
+- Result annotations (good/not good)
+- LLM integration with Zhipu AI
 """
 
-import json
+import os
 import time
+import uuid
 from datetime import datetime
-from typing import Any
+from pathlib import Path
 
 import streamlit as st
 from streamlit import session_state as state
 
+from camel.types import ModelType, ModelPlatformType
+
 from eco_policy_agent.rag.chunker import ChunkingStrategy
-from eco_policy_agent.rag.embeddings import EmbeddingModel
+from eco_policy_agent.rag.database_manager import (
+    DatabaseManager,
+    DatabaseConfig,
+    QueryRecord,
+)
 from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 from eco_policy_agent.rag.pipeline import RAGPipeline
+from eco_policy_agent.agents.policy_agent import PolicyDocumentAgent
 
 # Page config
 st.set_page_config(
-    page_title="Eco-Policy-Agent Enhanced",
+    page_title="Eco-Policy-Agent",
     page_icon="📄",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Available embedding models
+# Constants
 EMBEDDING_MODELS = {
-    "all-MiniLM-L6-v2": {
-        "name": "MiniLM-L6 (Fast)",
-        "description": "Fast & lightweight (80MB, 384 dims)",
-        "use_case": "General queries, fastest performance"
-    },
-    "all-mpnet-base-v2": {
-        "name": "MPNet-Base (Quality)",
-        "description": "Higher quality (420MB, 768 dims)",
-        "use_case": "Complex queries requiring precision"
-    },
-    "paraphrase-multilingual-MiniLM-L12-v2": {
-        "name": "Multilingual MiniLM",
-        "description": "Multilingual support (120MB, 384 dims)",
-        "use_case": "Non-English documents"
-    },
-    "e5-base-v2": {
-        "name": "E5-Base (Retrieval)",
-        "description": "Optimized for retrieval (420MB, 768 dims)",
-        "use_case": "Best retrieval performance"
-    }
+    "all-MiniLM-L6-v2": "MiniLM-L6 (Fast, 80MB, 384 dims)",
+    "all-mpnet-base-v2": "MPNet-Base (Quality, 420MB, 768 dims)",
+    "paraphrase-multilingual-MiniLM-L12-v2": "Multilingual MiniLM (120MB, 384 dims)",
+    "e5-base-v2": "E5-Base (Retrieval, 420MB, 768 dims)",
 }
 
-# Chunking strategies
 CHUNKING_STRATEGIES = {
-    "hierarchical": "Respects document structure (sections, subsections)",
-    "fixed_size": "Fixed-size chunks with overlap",
-    "semantic": "Sentence-based with semantic awareness",
-    "hybrid": "Combine hierarchical and semantic"
+    "hierarchical": "Hierarchical - Respects document structure",
+    "fixed_size": "Fixed Size - Fixed-size chunks with overlap",
+    "semantic": "Semantic - Sentence-based with semantic awareness",
+    "hybrid": "Hybrid - Combine hierarchical and semantic",
 }
 
+ZHIPU_MODELS = {
+    "GLM_4_AIR": "GLM-4 Air (Balanced)",
+    "GLM_4": "GLM-4 (General Purpose)",
+    "GLM_3_TURBO": "GLM-3 Turbo (Fast)",
+    "GLM_4_PLUS": "GLM-4 Plus (Complex Analysis)",
+}
+
+OPENAI_MODELS = {
+    "GPT_4O": "GPT-4o (Latest)",
+    "GPT_4_TURBO": "GPT-4 Turbo",
+    "GPT_3_5_TURBO": "GPT-3.5 Turbo (Fast)",
+    "GPT_4": "GPT-4",
+}
+
+
+# =============================================================================
+# Session State Management
+# =============================================================================
 
 def init_session_state() -> None:
     """Initialize session state variables."""
+    # App stage
+    if "stage" not in state:
+        state.stage = 1
+
+    # Database manager
+    if "db_manager" not in state:
+        state.db_manager = DatabaseManager()
+
+    # Current database
+    if "current_db_id" not in state:
+        state.current_db_id = None
+
+    # Pipeline (loaded when database is selected)
+    if "pipeline" not in state:
+        state.pipeline = None
+
+    # Agent (for LLM queries)
+    if "agent" not in state:
+        state.agent = None
+
     # Query history
     if "query_history" not in state:
         state.query_history = []
 
-    # Metrics
-    if "metrics" not in state:
-        state.metrics = {
-            "total_queries": 0,
-            "total_time": 0.0,
-            "avg_time": 0.0,
-            "cache_hits": 0,
-            "cache_misses": 0,
-        }
-
-    # Pipeline configuration
-    if "config" not in state:
-        state.config = {
-            "chunk_size": 512,
-            "chunk_overlap": 50,
-            "embedding_model": "all-MiniLM-L6-v2",
-            "chunking_strategy": "hierarchical",
-            "use_enhanced": True,
-        }
-
-    # Query input
-    if "query_input" not in state:
-        state.query_input = ""
-
-    # Current results
+    # Current query results
     if "current_results" not in state:
         state.current_results = None
 
+    # Current query
+    if "current_query" not in state:
+        state.current_query = ""
+
+    # LLM response
+    if "llm_response" not in state:
+        state.llm_response = None
+
+    # Raw prompt sent to LLM (for debugging)
+    if "llm_prompt" not in state:
+        state.llm_prompt = None
+
+    # API key type (zhipu or openai)
+    if "api_key_type" not in state:
+        state.api_key_type = "zhipu"
+
+
+def reset_database_state() -> None:
+    """Reset database-related state."""
+    state.current_db_id = None
+    state.pipeline = None
+    state.agent = None
+    state.query_history = []
+    state.current_results = None
+    state.current_query = ""
+    state.llm_response = None
+    state.llm_prompt = None
+
+
+def go_to_stage(stage: int) -> None:
+    """Navigate to a specific stage."""
+    state.stage = stage
+    st.rerun()
+
+
+def has_api_key() -> bool:
+    """Check if ZHIPU_API_KEY or OPENAI_API_KEY is set (env or session)."""
+    return bool(
+        os.getenv("ZHIPU_API_KEY") or
+        os.getenv("OPENAI_API_KEY") or
+        state.get("user_api_key")
+    )
+
+
+# =============================================================================
+# Pipeline Loading
+# =============================================================================
 
 @st.cache_resource
-def load_pipeline(config: dict[str, Any]) -> EnhancedRAGPipeline | RAGPipeline:
-    """Load RAG pipeline with specified configuration (cached)."""
-    use_enhanced = config.get("use_enhanced", True)
-    vector_db_path = "data/chroma_db"
-    collection_name = "policy_documents"
-    index_path = "data/rag_index.json"
+def load_pipeline_for_db(db_config: DatabaseConfig) -> RAGPipeline:
+    """Load RAG pipeline for a database configuration."""
+    db_manager = DatabaseManager()
+    db_path = db_manager.get_database_path(db_config.db_id)
 
-    if use_enhanced:
+    if db_path is None:
+        raise ValueError(f"Database {db_config.db_id} not found")
+
+    vector_db_path = str(db_path / "chroma_db")
+    collection_name = "policy_documents"
+
+    # Create pipeline based on config
+    if db_config.use_enhanced:
         pipeline = EnhancedRAGPipeline(
+            embedding_model=db_config.embedding_model,
             vector_db_path=vector_db_path,
             collection_name=collection_name,
+            chunking_strategy=ChunkingStrategy(db_config.chunking_strategy),
+            chunk_size=db_config.chunk_size,
+            chunk_overlap=db_config.chunk_overlap,
             use_cache=True,
         )
-
-        # Configure chunker if parameters changed
-        if pipeline.chunker:
-            chunk_size = config.get("chunk_size", 512)
-            chunk_overlap = config.get("chunk_overlap", 50)
-            strategy = ChunkingStrategy(config.get("chunking_strategy", "hierarchical"))
-
-            # Update chunker configuration
-            pipeline.chunker.chunk_size = chunk_size
-            pipeline.chunker.chunk_overlap = chunk_overlap
-            pipeline.chunker.strategy = strategy
     else:
         pipeline = RAGPipeline(
+            embedding_model=db_config.embedding_model,
             vector_db_path=vector_db_path,
             collection_name=collection_name,
+            chunking_strategy=ChunkingStrategy(db_config.chunking_strategy),
+            chunk_size=db_config.chunk_size,
+            chunk_overlap=db_config.chunk_overlap,
         )
 
-    # Load existing index if available
-    from pathlib import Path
-    if Path(index_path).exists():
+    # Load index if exists
+    index_path = db_path / "rag_index.json"
+    if index_path.exists():
         try:
-            pipeline.load_index(index_path)
+            pipeline.load_index(str(index_path))
         except Exception as e:
             print(f"Warning: Failed to load index: {e}")
 
     return pipeline
 
 
-@st.cache_resource
-def load_embedding_model(model_name: str) -> EmbeddingModel:
-    """Load embedding model (cached)."""
-    return EmbeddingModel(model_name=model_name)
+def load_agent_for_pipeline(_pipeline: RAGPipeline, model_name: str = "GLM_4_AIR", api_key: str = None, api_provider: str = "zhipu") -> PolicyDocumentAgent:
+    """Load policy agent for a pipeline."""
+    model_type = getattr(ModelType, model_name)
 
+    # Determine platform based on provider
+    if api_provider == "zhipu":
+        model_platform = ModelPlatformType.ZHIPU
+    elif api_provider == "openai":
+        model_platform = ModelPlatformType.OPENAI
+    else:
+        model_platform = ModelPlatformType.ZHIPU  # Default
 
-def render_sidebar() -> dict[str, Any]:
-    """Render enhanced sidebar with all hyperparameters."""
-    st.sidebar.title("⚙️ Configuration")
-
-    # Pipeline type
-    st.sidebar.subheader("Pipeline Type")
-    pipeline_type = st.sidebar.radio(
-        "Pipeline Mode",
-        ["Basic", "Enhanced"],
-        index=1 if state.config.get("use_enhanced", True) else 0,
-        help="Enhanced: query expansion, reranking, caching"
-    )
-    state.config["use_enhanced"] = (pipeline_type == "Enhanced")
-
-    # Embedding Model Selection
-    st.sidebar.subheader("🤖 Embedding Model")
-    model_options = list(EMBEDDING_MODELS.keys())
-    current_model_idx = model_options.index(state.config.get("embedding_model", "all-MiniLM-L6-v2"))
-
-    selected_model = st.sidebar.selectbox(
-        "Model",
-        model_options,
-        index=current_model_idx,
-        format_func=lambda x: EMBEDDING_MODELS[x]["name"],
-        help="Choose embedding model for vectorization"
+    return PolicyDocumentAgent(
+        rag_pipeline=_pipeline,
+        model_type=model_type,
+        model_platform=model_platform,
+        api_key=api_key,
     )
 
-    # Show model info
-    model_info = EMBEDDING_MODELS[selected_model]
-    st.sidebar.caption(f"💡 {model_info['description']}")
-    st.sidebar.caption(f"🎯 {model_info['use_case']}")
 
-    state.config["embedding_model"] = selected_model
+# =============================================================================
+# Stage 1: Database Loading/Selection
+# =============================================================================
 
-    # Chunking Configuration
-    st.sidebar.subheader("📝 Chunking Strategy")
+def render_stage_1() -> None:
+    """Render Stage 1: Database selection page."""
+    st.title("📄 Eco-Policy-Agent")
+    st.markdown("**Multi-stage Policy Document Query System**")
 
-    chunk_strategy = st.sidebar.selectbox(
-        "Strategy",
-        list(CHUNKING_STRATEGIES.keys()),
-        index=list(CHUNKING_STRATEGIES.keys()).index(
-            state.config.get("chunking_strategy", "hierarchical")
-        ),
-        format_func=lambda x: x.title(),
-        help="How documents are split into chunks"
-    )
+    st.divider()
 
-    st.sidebar.caption(CHUNKING_STRATEGIES[chunk_strategy])
-    state.config["chunking_strategy"] = chunk_strategy
+    # List available databases
+    databases = state.db_manager.list_databases()
 
-    # Chunk size
-    chunk_size = st.sidebar.slider(
-        "Chunk Size (tokens)",
-        min_value=128,
-        max_value=2048,
-        value=state.config.get("chunk_size", 512),
-        step=64,
-        help="Size of document chunks (larger = more context, slower)"
-    )
-    state.config["chunk_size"] = chunk_size
+    col1, col2 = st.columns([2, 1])
 
-    # Chunk overlap
-    chunk_overlap = st.sidebar.slider(
-        "Chunk Overlap (tokens)",
-        min_value=0,
-        max_value=256,
-        value=state.config.get("chunk_overlap", 50),
-        step=10,
-        help="Overlap between chunks (maintains context)"
-    )
-    state.config["chunk_overlap"] = chunk_overlap
+    with col1:
+        st.subheader("📚 Available Databases")
 
-    # Search parameters
-    st.sidebar.subheader("🔍 Search Parameters")
+        if databases:
+            for db in databases:
+                stats = state.db_manager.get_database_stats(db.db_id)
 
-    top_k = st.sidebar.slider(
-        "Top K Results",
-        min_value=1,
-        max_value=20,
-        value=3,
-        help="Number of chunks to retrieve"
-    )
+                with st.expander(
+                    f"**{db.name}** ({db.db_id})",
+                    expanded=False
+                ):
+                    # Show hyperparameters
+                    st.caption("**Configuration:**")
+                    st.caption(f"  • Embedding: {db.embedding_model}")
+                    st.caption(f"  • Chunking: {db.chunking_strategy}")
+                    st.caption(f"  • Chunk size: {db.chunk_size}")
+                    st.caption(f"  • Enhanced: {'Yes' if db.use_enhanced else 'No'}")
+                    if db.description:
+                        st.caption(f"  • Description: {db.description}")
 
-    alpha = st.sidebar.slider(
-        "Hybrid Alpha (Vector vs Keyword)",
-        min_value=0.0,
-        max_value=1.0,
-        value=0.5,
-        step=0.05,
-        help="0.0 = pure BM25, 1.0 = pure vector, 0.5 = balanced"
-    )
+                    # Show stats
+                    if stats:
+                        st.caption("**Statistics:**")
+                        st.caption(f"  • Created: {stats['created_at'][:10]}")
+                        st.caption(f"  • Queries: {stats['query_count']}")
+                        st.caption(f"  • Indexed: {'Yes' if stats['has_index'] else 'No'}")
 
-    # Enhanced features
-    enhanced_features = {}
-    if pipeline_type == "Enhanced":
-        st.sidebar.subheader("✨ Enhanced Features")
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        if st.button("📂 Load", key=f"load_{db.db_id}", use_container_width=True):
+                            load_database(db.db_id)
+                    with col_b:
+                        if st.button("🗑️ Delete", key=f"delete_{db.db_id}", use_container_width=True):
+                            delete_database(db.db_id)
+        else:
+            st.info("No databases found. Create a new one to get started!")
 
-        enhanced_features["use_query_expansion"] = st.sidebar.checkbox(
-            "Query Expansion",
-            value=True,
-            help="Generate query variants for better recall"
-        )
+    with col2:
+        st.subheader("➕ New Database")
+        st.markdown("Create a new database with custom hyperparameters.")
 
-        enhanced_features["use_multi_query"] = st.sidebar.checkbox(
-            "Multi-Query Retrieval",
-            value=True,
-            help="Search with multiple query variants"
-        )
+        st.markdown("**Benefits of creating a database:**")
+        st.markdown("- Separate vector store and index")
+        st.  markdown("- Custom hyperparameters")
+        st.markdown("- Independent query history")
+        st.markdown("- Persistent annotations")
 
-        enhanced_features["use_reranking"] = st.sidebar.checkbox(
-            "Result Reranking",
-            value=True,
-            help="Rerank results for better precision"
-        )
-
-        enhanced_features["use_cache"] = st.sidebar.checkbox(
-            "Semantic Cache",
-            value=True,
-            help="Cache queries for faster repeat searches"
-        )
-
-    # Rebuild button
-    st.sidebar.divider()
-    if st.sidebar.button("🔄 Rebuild Pipeline", use_container_width=True, help="Rebuild pipeline with new config"):
-        st.cache_resource.clear()
-        st.success("Pipeline rebuilt with new configuration!")
-        time.sleep(1)
-        st.rerun()
-
-    return {
-        "pipeline_type": pipeline_type,
-        "top_k": top_k,
-        "alpha": alpha,
-        "enhanced_features": enhanced_features,
-    }
+        if st.button("Create New Database", type="primary", use_container_width=True):
+            go_to_stage(2)
 
 
-def render_query_history() -> None:
-    """Render query history with detailed results."""
-    st.sidebar.subheader("📜 Query History")
-
-    if not state.query_history:
-        st.sidebar.info("No queries yet. Start by asking a question below!")
+def load_database(db_id: str) -> None:
+    """Load a database and navigate to Stage 3."""
+    db_config = state.db_manager.get_database(db_id)
+    if db_config is None:
+        st.error(f"Database {db_id} not found")
         return
 
-    # Show stats
-    st.sidebar.caption(f"Total queries: {len(state.query_history)}")
+    state.current_db_id = db_id
 
-    # Recent queries (last 10)
-    st.sidebar.caption("**Recent Queries:**")
+    # Load pipeline
+    with st.spinner(f"Loading database '{db_config.name}'..."):
+        state.pipeline = load_pipeline_for_db(db_config)
 
-    for i, entry in enumerate(reversed(state.query_history[-10:]), 1):
-        query = entry["query"]
-        timestamp = entry["timestamp"].strftime("%H:%M:%S")
-        num_results = entry["num_results"]
-        query_time = entry["query_time"]
-        config = entry.get("config", {})
+    # Don't load agent yet - it will be loaded on-demand when LLM is needed
+    state.agent = None
 
-        # Create expandable section for each query
-        with st.sidebar.expander(
-            f"{i}. {query[:40]}{'...' if len(query) > 40 else ''}",
-            expanded=False
-        ):
-            st.caption(f"⏰ {timestamp}")
-            st.caption(f"📊 {num_results} results")
-            st.caption(f"⚡ {query_time:.3f}s")
+    # Load query history
+    state.query_history = state.db_manager.get_query_history(db_id)
 
-            # Show config used
-            if config:
-                st.caption("**Configuration:**")
-                if "chunk_size" in config:
-                    st.caption(f"  • Chunk size: {config['chunk_size']}")
-                if "embedding_model" in config:
-                    st.caption(f"  • Model: {config['embedding_model']}")
-                if "chunking_strategy" in config:
-                    st.caption(f"  • Strategy: {config['chunking_strategy']}")
+    go_to_stage(3)
 
-            # Reuse query button
-            if st.button("🔄 Reuse Query", key=f"reuse_{i}", use_container_width=True):
-                state.query_input = query
+
+def delete_database(db_id: str) -> None:
+    """Delete a database after confirmation."""
+    db_config = state.db_manager.get_database(db_id)
+    if db_config is None:
+        return
+
+    if state.current_db_id == db_id:
+        st.error("Cannot delete the currently loaded database.")
+        return
+
+    # Confirmation dialog using session state
+    if f"confirm_delete_{db_id}" not in state:
+        state[f"confirm_delete_{db_id}"] = False
+
+    if not state[f"confirm_delete_{db_id}"]:
+        if st.button(f"Confirm delete '{db_config.name}'?", key=f"confirm_{db_id}"):
+            state[f"confirm_delete_{db_id}"] = True
+            st.rerun()
+    else:
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("⚠️ Yes, delete permanently", key=f"yes_{db_id}", type="primary"):
+                if state.db_manager.delete_database(db_id):
+                    st.success(f"Database '{db_config.name}' deleted!")
+                    time.sleep(1)
+                    del state[f"confirm_delete_{db_id}"]
+                    st.rerun()
+        with col2:
+            if st.button("Cancel", key=f"cancel_{db_id}"):
+                del state[f"confirm_delete_{db_id}"]
                 st.rerun()
 
-    # Clear history button
-    st.sidebar.divider()
-    if st.sidebar.button("🗑️ Clear History", use_container_width=True):
-        state.query_history = []
-        state.metrics = {
-            "total_queries": 0,
-            "total_time": 0.0,
-            "avg_time": 0.0,
-            "cache_hits": 0,
-            "cache_misses": 0,
-        }
-        st.success("History cleared!")
-        time.sleep(0.5)
-        st.rerun()
+
+# =============================================================================
+# Stage 2: Create New Database
+# =============================================================================
+
+def render_stage_2() -> None:
+    """Render Stage 2: Create new database page."""
+    st.title("➕ Create New Database")
+    st.markdown("Configure hyperparameters for your new database")
+
+    st.divider()
+
+    # Form for creating database
+    with st.form("create_database_form"):
+        st.subheader("Basic Information")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            name = st.text_input(
+                "Database Name *",
+                placeholder="e.g., Policy Documents 2024",
+                help="A descriptive name for this database"
+            )
+        with col2:
+            description = st.text_input(
+                "Description",
+                placeholder="Optional description",
+                help="Additional context about this database"
+            )
+
+        st.subheader("Embedding Model")
+        embedding_model = st.selectbox(
+            "Embedding Model",
+            options=list(EMBEDDING_MODELS.keys()),
+            format_func=lambda x: EMBEDDING_MODELS[x],
+            index=0,
+            help="Model for generating document embeddings"
+        )
+
+        st.subheader("Chunking Strategy")
+        col1, col2 = st.columns(2)
+
+        with col1:
+            chunking_strategy = st.selectbox(
+                "Strategy",
+                options=list(CHUNKING_STRATEGIES.keys()),
+                format_func=lambda x: x.title(),
+                index=0,
+                help="How documents are split into chunks"
+            )
+
+        with col2:
+            chunk_size = st.slider(
+                "Chunk Size (tokens)",
+                min_value=128,
+                max_value=2048,
+                value=512,
+                step=64,
+                help="Size of document chunks"
+            )
+
+        chunk_overlap = st.slider(
+            "Chunk Overlap (tokens)",
+            min_value=0,
+            max_value=256,
+            value=50,
+            step=10,
+            help="Overlap between chunks"
+        )
+
+        st.subheader("Features")
+        use_enhanced = st.checkbox(
+            "Use Enhanced Pipeline",
+            value=True,
+            help="Enable query expansion, reranking, and caching"
+        )
+
+        st.divider()
+
+        col1, col2 = st.columns(2)
+        with col1:
+            submitted = st.form_submit_button("Create Database", type="primary", use_container_width=True)
+        with col2:
+            cancelled = st.form_submit_button("Cancel", use_container_width=True)
+
+        if cancelled:
+            go_to_stage(1)
+
+        if submitted:
+            if not name:
+                st.error("Database name is required!")
+                return
+
+            create_database(name, description, embedding_model, chunking_strategy, chunk_size, chunk_overlap, use_enhanced)
 
 
-def render_statistics(pipeline: RAGPipeline) -> None:
-    """Render system statistics."""
-    stats = pipeline.get_stats()
+def create_database(
+    name: str,
+    description: str,
+    embedding_model: str,
+    chunking_strategy: str,
+    chunk_size: int,
+    chunk_overlap: int,
+    use_enhanced: bool,
+) -> None:
+    """Create a new database."""
+    try:
+        with st.spinner(f"Creating database '{name}'..."):
+            db_config = state.db_manager.create_database(
+                name=name,
+                embedding_model=embedding_model,
+                chunking_strategy=chunking_strategy,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                use_enhanced=use_enhanced,
+                description=description,
+            )
 
-    st.subheader("📊 System Statistics")
+        st.success(f"Database '{name}' created successfully!")
+        st.info(f"Database ID: {db_config.db_id}")
 
+        time.sleep(1)
+        load_database(db_config.db_id)
+
+    except Exception as e:
+        st.error(f"Failed to create database: {e}")
+
+
+# =============================================================================
+# Stage 3: Database Overview
+# =============================================================================
+
+def render_stage_3() -> None:
+    """Render Stage 3: Database overview page."""
+    if state.current_db_id is None:
+        go_to_stage(1)
+        return
+
+    db_config = state.db_manager.get_database(state.current_db_id)
+    if db_config is None:
+        go_to_stage(1)
+        return
+
+    stats = state.db_manager.get_database_stats(state.current_db_id)
+
+    # Header with database info
+    col1, col2 = st.columns([4, 1])
+    with col1:
+        st.title(f"📊 {db_config.name}")
+    with col2:
+        if st.button("🔙 Back", use_container_width=True):
+            reset_database_state()
+            go_to_stage(1)
+
+    st.divider()
+
+    # Statistics
     col1, col2, col3, col4 = st.columns(4)
 
     with col1:
-        st.metric(
-            "Documents",
-            stats.get("indexed_documents", 0)
-        )
+        if state.pipeline:
+            pipeline_stats = state.pipeline.get_stats()
+            st.metric("Documents", pipeline_stats.get("indexed_documents", 0))
+            vector_stats = pipeline_stats.get("vector_store", {})
+            st.metric("Chunks", vector_stats.get("count", 0))
 
     with col2:
-        vector_store_stats = stats.get("vector_store", {})
-        st.metric(
-            "Chunks",
-            vector_store_stats.get("count", 0)
-        )
+        st.metric("Queries", stats["query_count"] if stats else 0)
+        st.metric("Status", "✅ Ready" if stats and stats["has_index"] else "⚠️ No Index")
 
     with col3:
-        embedding_model_info = stats.get("embedding_model", {})
-        if isinstance(embedding_model_info, dict):
-            model_name = embedding_model_info.get("model_name", "unknown")
-        else:
-            model_name = embedding_model_info
-        display_name = model_name.split("-")[-1][:15] if "-" in model_name else model_name[:15]
-        st.metric("Model", display_name)
+        st.metric("Embedding", db_config.embedding_model[:15])
+        st.metric("Strategy", db_config.chunking_strategy.title())
 
     with col4:
-        st.metric(
-            "Queries",
-            state.metrics["total_queries"]
-        )
-
-    # Performance metrics
-    if state.metrics["total_queries"] > 0:
-        st.divider()
-        st.subheader("⚡ Performance")
-
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            avg_time = state.metrics["avg_time"]
-            st.metric("Avg Time", f"{avg_time:.3f}s")
-
-        with col2:
-            cache_hits = state.metrics.get("cache_hits", 0)
-            st.metric("Cache Hits", cache_hits)
-
-        with col3:
-            cache_misses = state.metrics.get("cache_misses", 0)
-            st.metric("Cache Misses", cache_misses)
-
-
-def render_results(results: list[dict], query: str, query_time: float) -> None:
-    """Render search results with scores and details."""
-    if not results:
-        st.info("🔍 No results found. Try rephrasing your question or changing the search parameters.")
-        return
-
-    st.subheader(f"📋 Found {len(results)} Results")
-    st.caption(f"Query time: {query_time:.3f} seconds")
-
-    # Results tabs
-    tab1, tab2 = st.tabs(["📄 Detailed Results", "📊 Score Distribution"])
-
-    with tab1:
-        for i, result in enumerate(results, 1):
-            score = result.get("score", 0.0)
-            content = result.get("content", "")
-            metadata = result.get("metadata", {})
-
-            # Result card
-            with st.expander(f"**Result {i}** - Score: {score:.4f}", expanded=(i <= 2)):
-                # Score bar
-                score_pct = min(score * 100, 100)
-                st.progress(score_pct)
-
-                # Content
-                st.text_area(
-                    "Content",
-                    content,
-                    height=150,
-                    key=f"content_{i}",
-                    label_visibility="collapsed"
-                )
-
-                # Metadata
-                if metadata:
-                    st.json(metadata)
-
-    with tab2:
-        # Score distribution chart
-        scores = [r.get("score", 0.0) for r in results]
-
-        import plotly.graph_objects as go  # type: ignore[import-not-found]
-        fig = go.Figure(data=[
-            go.Bar(
-                x=list(range(1, len(results) + 1)),
-                y=scores,
-                marker_color='lightblue',
-                marker_line_color='darkblue',
-                marker_line_width=2,
-            )
-        ])
-
-        fig.update_layout(
-            title="Result Scores Distribution",
-            xaxis_title="Result Rank",
-            yaxis_title="Similarity Score",
-            yaxis_range=[0, 1.0]
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-        # Score statistics
-        st.subheader("Score Statistics")
-        col1, col2, col3, col4 = st.columns(4)
-
-        with col1:
-            st.metric("Max", f"{max(scores):.4f}")
-        with col2:
-            st.metric("Min", f"{min(scores):.4f}")
-        with col3:
-            st.metric("Mean", f"{sum(scores)/len(scores):.4f}")
-        with col4:
-            st.metric("Median", f"{sorted(scores)[len(scores)//2]:.4f}")
-
-
-def render_export_section(results: list[dict], query: str) -> None:
-    """Render export options."""
-    if not results:
-        return
+        st.metric("Chunk Size", db_config.chunk_size)
+        st.metric("Enhanced", "Yes" if db_config.use_enhanced else "No")
 
     st.divider()
-    st.subheader("📥 Export Results")
+
+    # Indexed documents list
+    st.subheader("📄 Indexed Documents")
+    if state.pipeline and state.pipeline.indexed_docs:
+        for doc_path in sorted(state.pipeline.indexed_docs):
+            st.caption(f"  • {Path(doc_path).name}")
+    else:
+        st.info("No documents indexed yet.")
+
+    st.divider()
+
+    # Document indexing section
+    st.subheader("📥 Index Documents")
+
+    # File uploader for PDFs
+    uploaded_files = st.file_uploader(
+        "Upload PDF documents to index",
+        type=["pdf"],
+        accept_multiple_files=True,
+        help="Select one or more PDF files to add to the database"
+    )
 
     col1, col2, col3 = st.columns(3)
-
     with col1:
-        # JSON export
-        data = {
-            "query": query,
-            "timestamp": datetime.now().isoformat(),
-            "num_results": len(results),
-            "results": results,
-        }
-
-        st.download_button(
-            "📄 Download JSON",
-            data=json.dumps(data, indent=2),
-            file_name=f"results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-            mime="application/json",
-            use_container_width=True
-        )
-
+        index_button = st.button("📇 Index Uploaded Files", type="primary", use_container_width=True)
     with col2:
-        # CSV export
-        import csv
-        import io
-
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(["Rank", "Score", "Content", "Source", "Page"])
-
-        for i, result in enumerate(results, 1):
-            metadata = result.get("metadata", {})
-            writer.writerow([
-                i,
-                f"{result.get('score', 0):.4f}",
-                result.get('content', "")[:500],
-                metadata.get('source', ""),
-                metadata.get('page', ""),
-            ])
-
-        st.download_button(
-            "📊 Download CSV",
-            data=output.getvalue(),
-            file_name=f"results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-            mime="text/csv",
-            use_container_width=True
-        )
-
+        if st.button("🔄 Refresh Index", use_container_width=True):
+            # Reload the pipeline to refresh index info
+            db_config = state.db_manager.get_database(state.current_db_id)
+            state.pipeline = load_pipeline_for_db(db_config)
+            st.success("Index refreshed!")
+            time.sleep(0.5)
+            st.rerun()
     with col3:
-        # Plain text export
-        lines = [
-            f"Query: {query}",
-            f"Timestamp: {datetime.now().isoformat()}",
-            f"Results: {len(results)}",
-            "",
-            "=" * 80,
-        ]
+        pass
 
-        for i, result in enumerate(results, 1):
-            lines.append(f"\n--- Result {i} ---")
-            lines.append(f"Score: {result.get('score', 0):.4f}")
-            lines.append(f"Content:\n{result.get('content', '')}")
+    # Handle indexing
+    if index_button and uploaded_files:
+        index_uploaded_files(uploaded_files)
 
-        st.download_button(
-            "📝 Download Text",
-            data="\n".join(lines),
-            file_name=f"results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
-            mime="text/plain",
-            use_container_width=True
-        )
+    st.divider()
+
+    # Action buttons
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("🔍 Start Querying", type="primary", use_container_width=True):
+            go_to_stage(4)
+    with col2:
+        pass
 
 
-def main() -> None:
-    """Main application."""
-    # Initialize session state
-    init_session_state()
+def index_uploaded_files(uploaded_files) -> None:
+    """Index uploaded PDF files into the current database."""
+    if not uploaded_files or state.pipeline is None:
+        return
 
-    # Render sidebar
-    search_config = render_sidebar()
+    import tempfile
+    from pathlib import Path
 
-    # Main content
-    st.title("📄 Eco-Policy-Agent Enhanced")
-    st.markdown("**Ask questions about policy documents with full control over retrieval parameters**")
+    # Create a temporary directory for uploaded files
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir_path = Path(tmpdir)
+        pdf_paths = []
 
-    # Load pipeline
-    with st.spinner("Loading pipeline..."):
-        pipeline = load_pipeline(state.config)
+        # Save uploaded files to temp directory
+        with st.spinner(f"Saving {len(uploaded_files)} file(s)..."):
+            for uploaded_file in uploaded_files:
+                file_path = tmpdir_path / uploaded_file.name
+                with open(file_path, "wb") as f:
+                    f.write(uploaded_file.getbuffer())
+                pdf_paths.append(file_path)
+                st.caption(f"  • {uploaded_file.name}")
 
-    # Render statistics
-    render_statistics(pipeline)
+        # Index the documents
+        with st.spinner("Indexing documents..."):
+            try:
+                stats = state.pipeline.index_documents(
+                    pdf_paths,
+                    force_reindex=False,
+                )
+
+                # Save index metadata
+                db_path = state.db_manager.get_database_path(state.current_db_id)
+                if db_path:
+                    state.pipeline.save_index(str(db_path / "rag_index.json"))
+
+                # Show results
+                st.success(f"✅ Indexing complete!")
+                st.info(f"  • Parsed: {stats['parsed']} documents")
+                st.info(f"  • Chunks: {stats['chunked']}")
+                st.info(f"  • Embedded: {stats['embedded']} chunks")
+
+                if stats['errors']:
+                    st.warning(f"  • Errors: {len(stats['errors'])}")
+                    for error in stats['errors']:
+                        st.caption(f"    - {error}")
+
+                # Reload pipeline to update stats
+                time.sleep(1)
+                st.rerun()
+
+            except Exception as e:
+                st.error(f"❌ Indexing failed: {str(e)}")
+                import traceback
+                st.error(traceback.format_exc())
+
+
+# =============================================================================
+# Stage 4: Query Interface
+# =============================================================================
+
+def render_stage_4() -> None:
+    """Render Stage 4: Query interface."""
+    if state.current_db_id is None or state.pipeline is None:
+        go_to_stage(1)
+        return
+
+    db_config = state.db_manager.get_database(state.current_db_id)
+    if db_config is None:
+        go_to_stage(1)
+        return
+
+    # Header
+    col1, col2, col3 = st.columns([3, 1, 1])
+    with col1:
+        st.title(f"🔍 {db_config.name}")
+    with col2:
+        if st.button("📊 Overview", use_container_width=True):
+            go_to_stage(3)
+    with col3:
+        if st.button("🔙 Back", use_container_width=True):
+            reset_database_state()
+            go_to_stage(1)
+
+    st.divider()
+
+    # API Key input section
+    with st.expander("🔑 API Key Configuration", expanded=not has_api_key()):
+        st.caption("Enter your API key to enable LLM features. The key is stored only for this session.")
+
+        # Check if env vars are set
+        has_zhipu_key = bool(os.getenv("ZHIPU_API_KEY"))
+        has_openai_key = bool(os.getenv("OPENAI_API_KEY"))
+
+        if has_zhipu_key or has_openai_key:
+            if has_zhipu_key:
+                st.success("✅ Zhipu AI key detected in environment")
+            if has_openai_key:
+                st.success("✅ OpenAI key detected in environment")
+            st.caption("You can override it by entering a key below:")
+
+        # API key type selector
+        col1, col2 = st.columns([1, 2])
+        with col1:
+            api_key_type = st.selectbox(
+                "API Provider",
+                options=["zhipu", "openai"],
+                index=0 if state.api_key_type == "zhipu" else 1,
+                format_func=lambda x: "Zhipu AI (GLM)" if x == "zhipu" else "OpenAI (GPT)",
+                help="Choose your LLM provider"
+            )
+            if api_key_type != state.api_key_type:
+                state.api_key_type = api_key_type
+                state.agent = None  # Reset agent to reload with new platform
+
+        with col2:
+            placeholder = "sk-xxxxxxxxxxxxxxxxxxxxx"
+            if api_key_type == "zhipu":
+                help_text = "Get your API key from https://open.bigmodel.cn/"
+            else:
+                help_text = "Get your API key from https://platform.openai.com/"
+
+            api_key_input = st.text_input(
+                "API Key",
+                value=state.user_api_key if state.api_key_type == api_key_type else "",
+                type="password",
+                placeholder=placeholder,
+                help=help_text,
+                key=f"api_key_input_{api_key_type}"
+            )
+
+        # Update session state if changed
+        if api_key_input and api_key_input != state.user_api_key:
+            state.user_api_key = api_key_input
+            # Reset agent to force reload with new key
+            state.agent = None
+            st.success(f"API key updated for {api_key_type.upper()}! Agent will be loaded on next query.")
+            time.sleep(0.5)
+            st.rerun()
 
     st.divider()
 
     # Query interface
-    st.subheader("💬 Your Question")
+    st.subheader("💬 Query Database")
 
-    query = st.text_input(
-        "Enter your question",
-        value=state.query_input,
-        placeholder="e.g., What are the provisions for tariff elimination in Chapter 3?",
-        key="query_input_main"
+    # Query input
+    query = st.text_area(
+        "Enter your question (long prompts supported)",
+        value=state.current_query,
+        height=100,
+        placeholder="e.g., What are the provisions for tariff elimination in Chapter 3? How do these compare to the exceptions listed in Article 5?",
+        help="You can write detailed questions with context. The more specific, the better the results.",
+        key="query_input_stage4"
     )
 
-    col1, col2, col3 = st.columns([1, 1, 2])
+    col1, col2, col3, col4 = st.columns([2, 2, 1, 1])
 
     with col1:
-        submit = st.button("🔍 Search", use_container_width=True, type="primary")
+        score_threshold = st.slider(
+            "Score Threshold",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.3,
+            step=0.05,
+            help="Minimum similarity score to include in results"
+        )
 
     with col2:
-        clear = st.button("🧹 Clear", use_container_width=True)
+        top_k = st.slider(
+            "Top K Results",
+            min_value=1,
+            max_value=20,
+            value=5,
+            help="Number of results to retrieve"
+        )
 
-    # Handle clear
-    if clear:
-        state.query_input = ""
-        state.current_results = None
-        st.rerun()
+    with col3:
+        # Show models based on API provider (for LLM generation)
+        if state.api_key_type == "zhipu":
+            available_models = ZHIPU_MODELS
+        else:
+            available_models = OPENAI_MODELS
 
-    # Handle search
+        model_type = st.selectbox(
+            "LLM Model",
+            options=list(available_models.keys()),
+            format_func=lambda x: available_models[x],
+            index=0,
+            disabled=not has_api_key(),
+            help="Select model for LLM generation (requires API key)"
+        )
+
+    with col4:
+        pass
+
+    col1, col2, col3 = st.columns([1, 1, 2])
+    with col1:
+        submit = st.button("🔍 Search", type="primary", use_container_width=True)
+    with col2:
+        if st.button("🧹 Clear", use_container_width=True):
+            state.current_query = ""
+            state.current_results = None
+            state.llm_response = None
+            state.llm_prompt = None
+            st.rerun()
+
+    # Query history section
+    with st.expander("📜 Query History (click to expand)", expanded=False):
+        if state.query_history:
+            for i, record in enumerate(reversed(state.query_history[-10:]), 1):
+                col1, col2 = st.columns([4, 1])
+                with col1:
+                    st.caption(f"{i}. {record.query[:60]}{'...' if len(record.query) > 60 else ''}")
+                    st.caption(f"   ⏰ {record.timestamp[:19]} • 📊 {record.num_results} results")
+                with col2:
+                    if st.button("🔄 Replay", key=f"replay_{record.query_id}", use_container_width=True):
+                        replay_query(record)
+        else:
+            st.info("No query history yet.")
+
+    # Handle query
     if submit and query:
-        state.query_input = query
+        state.current_query = query
+        execute_query(query, top_k, score_threshold)
 
-        with st.spinner(f"Searching: '{query}'..."):
-            start_time = time.time()
+    # Display results
+    if state.current_results:
+        display_query_results()
 
-            try:
-                # Perform search
-                # Set alpha on hybrid_searcher if available
-                if hasattr(pipeline, 'hybrid_searcher') and pipeline.hybrid_searcher:
-                    pipeline.hybrid_searcher.set_alpha(search_config["alpha"])
+        # LLM generation section (only show if results exist)
+        if has_api_key():
+            st.divider()
+            st.subheader("🤖 Generate LLM Answer")
 
-                if isinstance(pipeline, EnhancedRAGPipeline):
-                    # Enhanced pipeline - map parameter names
-                    features = search_config.get("enhanced_features", {})
-                    results = pipeline.query(
-                        query,
-                        top_k=search_config["top_k"],
-                        method="hybrid",
-                        use_expansion=features.get("use_query_expansion"),
-                        use_rerank=features.get("use_reranking"),
-                    )
-                else:
-                    # Basic pipeline
-                    results = pipeline.query(
-                        query,
-                        top_k=search_config["top_k"],
-                        method="hybrid",
-                    )
+            # Show info about which results will be used
+            record = state.current_results
+            results = record.results
+            good_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is True)
+            bad_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is False)
+            will_use = len(results) - bad_count
 
-                query_time = time.time() - start_time
+            if bad_count > 0:
+                st.info(f"📊 Will use {will_use} results for LLM context ({bad_count} excluded)")
+            else:
+                st.info(f"📊 Will use {will_use} results for LLM context")
 
-                # Update metrics
-                state.metrics["total_queries"] += 1
-                state.metrics["total_time"] += query_time
-                state.metrics["avg_time"] = (
-                    state.metrics["total_time"] / state.metrics["total_queries"]
+            # Generate button
+            col1, col2 = st.columns([1, 1])
+            with col1:
+                generate = st.button("✨ Generate Answer", type="primary", use_container_width=True)
+            with col2:
+                if st.button("🧹 Clear Answer", use_container_width=True):
+                    state.llm_response = None
+                    state.llm_prompt = None
+                    st.rerun()
+
+            # Handle generate
+            if generate:
+                generate_llm_answer(model_type)
+
+    # Display LLM response
+    if state.llm_response:
+        st.divider()
+        st.subheader("🤖 LLM Answer")
+        st.markdown(state.llm_response)
+
+        # Show raw prompt in expandable section
+        with st.expander("📝 Show raw prompt sent to LLM", expanded=False):
+            st.caption("This is the exact prompt with context that was sent to the LLM:")
+            st.text_area(
+                "Raw Prompt",
+                value=state.llm_prompt,
+                height=400,
+                key="raw_prompt_display",
+                label_visibility="collapsed"
+            )
+
+
+def execute_query(
+    query: str,
+    top_k: int,
+    score_threshold: float,
+) -> None:
+    """Execute a query and store results (without LLM)."""
+    # Reset previous LLM state
+    state.llm_response = None
+    state.llm_prompt = None
+
+    with st.spinner(f"Searching: '{query[:50]}...'"):
+        start_time = time.time()
+
+        try:
+            # Query the pipeline
+            results = state.pipeline.query(
+                query,
+                top_k=top_k,
+                method="hybrid",
+            )
+
+            # Filter by score threshold
+            results = [r for r in results if r.get("score", 0) >= score_threshold]
+
+            query_time = time.time() - start_time
+
+            # Create query record
+            query_id = str(uuid.uuid4())[:8]
+            record = QueryRecord(
+                query_id=query_id,
+                query=query,
+                timestamp=datetime.now().isoformat(),
+                num_results=len(results),
+                query_time=query_time,
+                score_threshold=score_threshold,
+                results=results,
+                annotations={},
+            )
+
+            # Save to database history
+            state.db_manager.save_query_record(state.current_db_id, record)
+
+            # Update session state
+            state.query_history.append(record)
+            state.current_results = record
+
+        except Exception as e:
+            st.error(f"❌ Error during query: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
+
+
+def generate_llm_answer(model_type: str) -> None:
+    """Generate LLM answer from the current filtered results."""
+    if state.current_results is None:
+        st.error("No query results to use. Please run a query first.")
+        return
+
+    record = state.current_results
+    results = record.results
+    query = record.query
+
+    with st.spinner("Generating LLM answer..."):
+        try:
+            # Determine API provider and get API key
+            api_provider = state.get("api_key_type", "zhipu")
+
+            # Get API key from session state or environment
+            if state.get("user_api_key"):
+                api_key = state.user_api_key
+            elif api_provider == "zhipu":
+                api_key = os.getenv("ZHIPU_API_KEY") or os.getenv("OPENAI_API_KEY")
+            else:  # openai
+                api_key = os.getenv("OPENAI_API_KEY")
+
+            if not api_key:
+                raise ValueError("API key not found")
+
+            # Load agent with selected model
+            if state.agent is None or model_type != getattr(state, "_last_model", None) or api_provider != getattr(state, "_last_provider", None):
+                state.agent = load_agent_for_pipeline(state.pipeline, model_type, api_key, api_provider)
+                state._last_model = model_type
+                state._last_provider = api_provider
+
+            # Filter out results marked as "not good" for LLM context
+            results_for_llm = []
+            for result in results:
+                result_id = result.get("id", result.get("chunk_id", ""))
+                annotation = record.annotations.get(result_id)
+                # Include result if: not annotated, or marked as good
+                if annotation is None or annotation is True:
+                    results_for_llm.append(result)
+
+            # Build the prompt with context for display/debugging
+            context_parts = []
+            for i, result in enumerate(results_for_llm if results_for_llm else results, 1):
+                content = result.get("content", "")
+                metadata = result.get("metadata", {})
+                source = metadata.get("source", "Unknown")
+                section = metadata.get("section_title", "Unknown")
+                part = f"[Source {i}: {source} - {section}]\n{content}\n"
+                context_parts.append(part)
+
+            context = "\n".join(context_parts)
+            prompt = f"""Question: {query}
+
+Relevant Context from Policy Documents:
+{context}
+
+Please answer the question using only the context provided above. Follow the guidelines in your system prompt regarding citations, objectivity, and admitting when information is insufficient.
+
+Answer:"""
+
+            # Store the prompt for display
+            state.llm_prompt = prompt
+
+            if not results_for_llm:
+                # All results were marked as "not good", use original query method
+                answer = state.agent.query(
+                    query,
+                    top_k=5,
+                    max_context_length=3000,
+                )
+            else:
+                # Use filtered results
+                answer = state.agent.query_with_results(
+                    query,
+                    results_for_llm,
                 )
 
-                # Store in history
-                state.query_history.append({
-                    "query": query,
-                    "timestamp": datetime.now(),
-                    "num_results": len(results) if results else 0,
-                    "query_time": query_time,
-                    "config": state.config.copy(),
-                })
+            state.llm_response = answer
 
-                # Store current results
-                state.current_results = {
-                    "results": results,
-                    "query": query,
-                    "query_time": query_time,
-                }
+        except ValueError as e:
+            if "API key" in str(e):
+                state.llm_response = None
+                st.warning("⚠️ LLM features require an API key. Please enter your API key above or set `ZHIPU_API_KEY` or `OPENAI_API_KEY` in your `.env` file.")
+            else:
+                raise
+        except Exception as e:
+            st.error(f"❌ Error generating LLM answer: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
 
-                # Render results
-                render_results(results, query, query_time)
 
-                # Export section
-                render_export_section(results, query)
+def replay_query(record: QueryRecord) -> None:
+    """Replay a query from history."""
+    state.current_query = record.query
+    state.current_results = record
+    state.llm_response = None
+    state.llm_prompt = None
+    st.rerun()
 
-            except Exception as e:
-                st.error(f"❌ Error during search: {str(e)}")
-                import traceback
-                st.error(traceback.format_exc())
 
-    # Display previous results if available
-    elif state.current_results and not submit:
-        render_results(
-            state.current_results["results"],
-            state.current_results["query"],
-            state.current_results["query_time"]
-        )
-        render_export_section(
-            state.current_results["results"],
-            state.current_results["query"]
-        )
+def display_query_results() -> None:
+    """Display query results with annotation buttons."""
+    if state.current_results is None:
+        return
 
-    # Query history in sidebar
-    render_query_history()
+    results = state.current_results.results
+    record = state.current_results
+
+    st.divider()
+    st.subheader(f"📋 Found {len(results)} Results")
+    st.caption(f"Query time: {record.query_time:.3f}s | Threshold: {record.score_threshold}")
+
+    # Show annotation summary
+    good_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is True)
+    bad_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is False)
+    unannotated_count = len(results) - good_count - bad_count
+
+    if bad_count > 0:
+        st.info(f"📊 Annotations: {good_count} good, {bad_count} excluded from LLM, {unannotated_count} unannotated")
+    elif good_count > 0:
+        st.info(f"📊 Annotations: {good_count} marked as good, {unannotated_count} unannotated")
+    else:
+        st.caption(f"💡 Tip: Mark results as 'Good' or 'Not Good' to control which context is sent to the LLM")
+
+    if not results:
+        st.info("No results above the score threshold. Try lowering the threshold.")
+        return
+
+    for i, result in enumerate(results, 1):
+        result_id = result.get("id", result.get("chunk_id", str(i)))
+        score = result.get("score", 0.0)
+        content = result.get("content", "")
+        metadata = result.get("metadata", {})
+
+        with st.expander(
+            f"**Result {i}** - Score: {score:.4f}",
+            expanded=(i <= 2)
+        ):
+            # Annotation buttons
+            annotation = record.annotations.get(result_id)
+
+            # Show warning if result is excluded from LLM
+            if annotation is False:
+                st.warning("⚠️ This result is excluded from LLM context (marked as 'Not Good')")
+
+            col1, col2 = st.columns([1, 1])
+
+            with col1:
+                if st.button(
+                    "👍 Good",
+                    key=f"good_{result_id}",
+                    use_container_width=True,
+                    type="primary" if annotation is True else "secondary"
+                ):
+                    update_annotation(result_id, True)
+
+            with col2:
+                if st.button(
+                    "👎 Not Good",
+                    key=f"bad_{result_id}",
+                    use_container_width=True,
+                    type="primary" if annotation is False else "secondary"
+                ):
+                    update_annotation(result_id, False)
+
+            # Score bar
+            st.progress(min(score * 100, 100))
+
+            # Content
+            st.text_area(
+                "Content",
+                content,
+                height=150,
+                key=f"content_{result_id}",
+                label_visibility="collapsed"
+            )
+
+            # Metadata
+            if metadata:
+                st.json(metadata)
+
+
+def update_annotation(result_id: str, is_good: bool) -> None:
+    """Update annotation for a result."""
+    if state.current_results is None:
+        return
+
+    # Update in current record
+    state.current_results.annotations[result_id] = is_good
+
+    # Update in database
+    state.db_manager.update_annotation(
+        state.current_db_id,
+        state.current_results.query_id,
+        result_id,
+        is_good,
+    )
+
+    # Show feedback message
+    if is_good:
+        st.toast("✅ Marked as Good - will be included in LLM context")
+    else:
+        st.toast("⚠️ Marked as Not Good - will be excluded from LLM context")
+
+    st.rerun()
+
+
+# =============================================================================
+# Main Application
+# =============================================================================
+
+def main() -> None:
+    """Main application."""
+    init_session_state()
+
+    # Route to appropriate stage
+    if state.stage == 1:
+        render_stage_1()
+    elif state.stage == 2:
+        render_stage_2()
+    elif state.stage == 3:
+        render_stage_3()
+    elif state.stage == 4:
+        render_stage_4()
+    else:
+        go_to_stage(1)
 
 
 if __name__ == "__main__":
