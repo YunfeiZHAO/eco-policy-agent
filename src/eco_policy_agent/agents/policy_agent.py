@@ -166,6 +166,46 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
 
         return response.msg.content
 
+    def query_with_results(
+        self,
+        question: str,
+        results: list,
+    ) -> str:
+        """
+        Answer a question using pre-filtered results.
+
+        This allows passing custom filtered results (e.g., excluding "not good" annotations)
+        instead of retrieving new context.
+
+        Args:
+            question: User's question
+            results: Pre-filtered list of retrieval results with content and metadata
+
+        Returns:
+            Agent's response
+        """
+        # Build context from filtered results
+        context_parts = []
+        for i, result in enumerate(results, 1):
+            content = result.get("content", "")
+            metadata = result.get("metadata", {})
+            source = metadata.get("source", "Unknown")
+            section = metadata.get("section_title", "Unknown")
+
+            part = f"[Source {i}: {source} - {section}]\n{content}\n"
+            context_parts.append(part)
+
+        context = "\n".join(context_parts)
+
+        # Construct prompt with context
+        prompt = self._construct_prompt(question, context)
+
+        # Query the agent
+        print(f"Generating answer from {len(results)} filtered results...")
+        response = self.agent.step(prompt)
+
+        return response.msg.content
+
     def _construct_prompt(self, question: str, context: str) -> str:
         """
         Construct a prompt with the question and retrieved context.
