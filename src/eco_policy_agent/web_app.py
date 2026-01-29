@@ -119,9 +119,17 @@ def init_session_state() -> None:
     if "llm_prompt" not in state:
         state.llm_prompt = None
 
+    # Editable prompt for user to modify before generation
+    if "editable_prompt" not in state:
+        state.editable_prompt = None
+
     # API key type (zhipu or openai)
     if "api_key_type" not in state:
         state.api_key_type = "zhipu"
+
+    # User-provided API key (for session)
+    if "user_api_key" not in state:
+        state.user_api_key = None
 
 
 def reset_database_state() -> None:
@@ -134,6 +142,7 @@ def reset_database_state() -> None:
     state.current_query = ""
     state.llm_response = None
     state.llm_prompt = None
+    state.editable_prompt = None
 
 
 def go_to_stage(stage: int) -> None:
@@ -773,6 +782,7 @@ def render_stage_4() -> None:
             state.current_results = None
             state.llm_response = None
             state.llm_prompt = None
+            state.editable_prompt = None
             st.rerun()
 
     # Query history section
@@ -815,6 +825,25 @@ def render_stage_4() -> None:
             else:
                 st.info(f"📊 Will use {will_use} results for LLM context")
 
+            # Build the prompt if not already built
+            if state.editable_prompt is None and state.llm_response is None:
+                state.editable_prompt = build_llm_prompt(record, results)
+
+            # Show editable prompt preview
+            st.markdown("**📝 Preview and Edit the Query to LLM:**")
+            st.caption("You can edit the prompt below before sending it to the LLM. The prompt includes your query and the retrieved context.")
+            edited_prompt = st.text_area(
+                "Edit the prompt that will be sent to LLM",
+                value=state.editable_prompt if state.editable_prompt else "",
+                height=300,
+                key="editable_prompt_input",
+                help="This prompt includes your question and the retrieved document context. Feel free to modify it before sending to the LLM."
+            )
+
+            # Update the editable prompt if user changes it
+            if edited_prompt != state.editable_prompt:
+                state.editable_prompt = edited_prompt
+
             # Generate button
             col1, col2 = st.columns([1, 1])
             with col1:
@@ -823,11 +852,12 @@ def render_stage_4() -> None:
                 if st.button("🧹 Clear Answer", use_container_width=True):
                     state.llm_response = None
                     state.llm_prompt = None
+                    state.editable_prompt = None
                     st.rerun()
 
             # Handle generate
             if generate:
-                generate_llm_answer(model_type)
+                generate_llm_answer(model_type, state.editable_prompt)
 
     # Display LLM response
     if state.llm_response:
@@ -856,24 +886,22 @@ def execute_query(
     # Reset previous LLM state
     state.llm_response = None
     state.llm_prompt = None
+    state.editable_prompt = None
 
     with st.spinner(f"Searching: '{query[:50]}...'"):
         start_time = time.time()
 
         try:
-            # Query the pipeline
+            # Query the pipeline (no filtering during search)
             results = state.pipeline.query(
                 query,
                 top_k=top_k,
                 method="hybrid",
             )
 
-            # Filter by score threshold
-            results = [r for r in results if r.get("score", 0) >= score_threshold]
-
             query_time = time.time() - start_time
 
-            # Create query record
+            # Create query record with all results (threshold is for display/filtering only)
             query_id = str(uuid.uuid4())[:8]
             record = QueryRecord(
                 query_id=query_id,
@@ -899,15 +927,15 @@ def execute_query(
             st.error(traceback.format_exc())
 
 
-def generate_llm_answer(model_type: str) -> None:
-    """Generate LLM answer from the current filtered results."""
+def generate_llm_answer(model_type: str, custom_prompt: str = None) -> None:
+    """Generate LLM answer from the current filtered results using a custom prompt."""
     if state.current_results is None:
         st.error("No query results to use. Please run a query first.")
         return
 
-    record = state.current_results
-    results = record.results
-    query = record.query
+    if not custom_prompt:
+        st.error("No prompt provided. Please enter a prompt first.")
+        return
 
     with st.spinner("Generating LLM answer..."):
         try:
@@ -931,51 +959,12 @@ def generate_llm_answer(model_type: str) -> None:
                 state._last_model = model_type
                 state._last_provider = api_provider
 
-            # Filter out results marked as "not good" for LLM context
-            results_for_llm = []
-            for result in results:
-                result_id = result.get("id", result.get("chunk_id", ""))
-                annotation = record.annotations.get(result_id)
-                # Include result if: not annotated, or marked as good
-                if annotation is None or annotation is True:
-                    results_for_llm.append(result)
-
-            # Build the prompt with context for display/debugging
-            context_parts = []
-            for i, result in enumerate(results_for_llm if results_for_llm else results, 1):
-                content = result.get("content", "")
-                metadata = result.get("metadata", {})
-                source = metadata.get("source", "Unknown")
-                section = metadata.get("section_title", "Unknown")
-                part = f"[Source {i}: {source} - {section}]\n{content}\n"
-                context_parts.append(part)
-
-            context = "\n".join(context_parts)
-            prompt = f"""Question: {query}
-
-Relevant Context from Policy Documents:
-{context}
-
-Please answer the question using only the context provided above. Follow the guidelines in your system prompt regarding citations, objectivity, and admitting when information is insufficient.
-
-Answer:"""
-
             # Store the prompt for display
-            state.llm_prompt = prompt
+            state.llm_prompt = custom_prompt
 
-            if not results_for_llm:
-                # All results were marked as "not good", use original query method
-                answer = state.agent.query(
-                    query,
-                    top_k=5,
-                    max_context_length=3000,
-                )
-            else:
-                # Use filtered results
-                answer = state.agent.query_with_results(
-                    query,
-                    results_for_llm,
-                )
+            # Use the custom prompt directly with the agent
+            response = state.agent.agent.step(custom_prompt)
+            answer = response.msg.content
 
             state.llm_response = answer
 
@@ -991,12 +980,49 @@ Answer:"""
             st.error(traceback.format_exc())
 
 
+def build_llm_prompt(record: QueryRecord, results: list) -> str:
+    """Build the LLM prompt from query results."""
+    query = record.query
+
+    # Filter out results marked as "not good" for LLM context
+    results_for_llm = []
+    for result in results:
+        result_id = result.get("id", result.get("chunk_id", ""))
+        annotation = record.annotations.get(result_id)
+        # Include result if: not annotated, or marked as good
+        if annotation is None or annotation is True:
+            results_for_llm.append(result)
+
+    # Build the prompt with context
+    context_parts = []
+    for i, result in enumerate(results_for_llm if results_for_llm else results, 1):
+        content = result.get("content", "")
+        metadata = result.get("metadata", {})
+        source = metadata.get("source", "Unknown")
+        section = metadata.get("section_title", "Unknown")
+        part = f"[Source {i}: {source} - {section}]\n{content}\n"
+        context_parts.append(part)
+
+    context = "\n".join(context_parts)
+    prompt = f"""Question: {query}
+
+Relevant Context from Policy Documents:
+{context}
+
+Please answer the question using only the context provided above. Follow the guidelines in your system prompt regarding citations, objectivity, and admitting when information is insufficient.
+
+Answer:"""
+
+    return prompt
+
+
 def replay_query(record: QueryRecord) -> None:
     """Replay a query from history."""
     state.current_query = record.query
     state.current_results = record
     state.llm_response = None
     state.llm_prompt = None
+    state.editable_prompt = None
     st.rerun()
 
 
@@ -1017,6 +1043,11 @@ def display_query_results() -> None:
     bad_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is False)
     unannotated_count = len(results) - good_count - bad_count
 
+    # Show threshold summary
+    below_threshold_count = sum(1 for r in results if r.get("score", 0) < record.score_threshold)
+    if below_threshold_count > 0:
+        st.info(f"📊 Score: {len(results) - below_threshold_count} results at or above threshold ({below_threshold_count} below)")
+
     if bad_count > 0:
         st.info(f"📊 Annotations: {good_count} good, {bad_count} excluded from LLM, {unannotated_count} unannotated")
     elif good_count > 0:
@@ -1025,7 +1056,7 @@ def display_query_results() -> None:
         st.caption(f"💡 Tip: Mark results as 'Good' or 'Not Good' to control which context is sent to the LLM")
 
     if not results:
-        st.info("No results above the score threshold. Try lowering the threshold.")
+        st.info("No results found. Try a different query.")
         return
 
     for i, result in enumerate(results, 1):
@@ -1034,10 +1065,17 @@ def display_query_results() -> None:
         content = result.get("content", "")
         metadata = result.get("metadata", {})
 
+        # Check if result is below threshold
+        is_below_threshold = score < record.score_threshold
+
         with st.expander(
-            f"**Result {i}** - Score: {score:.4f}",
+            f"**Result {i}** - Score: {score:.4f} {'⚠️ Below Threshold' if is_below_threshold else '✓'}",
             expanded=(i <= 2)
         ):
+            # Show warning if below threshold
+            if is_below_threshold:
+                st.warning(f"⚠️ This result is below the threshold ({record.score_threshold:.2f})")
+
             # Annotation buttons
             annotation = record.annotations.get(result_id)
 
