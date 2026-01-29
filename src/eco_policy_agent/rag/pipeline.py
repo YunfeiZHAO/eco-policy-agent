@@ -294,6 +294,34 @@ class RAGPipeline:
         self.indexed_docs = set(metadata["indexed_docs"])
         self.hybrid_alpha = metadata.get("hybrid_alpha", 0.5)
 
+        # Rebuild BM25 index from vector store
+        print("Rebuilding BM25 index from vector store...")
+        try:
+            results = self.vector_store.collection.get(include=["documents", "metadatas"])
+            print(f"  Retrieved {len(results.get('ids', []))} documents from vector store")
+
+            if results["ids"]:
+                bm25_docs = []
+                for doc_id, document, metadatas in zip(
+                    results["ids"],
+                    results["documents"],
+                    results["metadatas"]
+                ):
+                    bm25_docs.append({
+                        "id": doc_id,
+                        "content": document,
+                        "metadata": metadatas,
+                    })
+
+                self.bm25_search.index_documents(bm25_docs)
+                print(f"  Rebuilt BM25 index with {len(bm25_docs)} documents")
+            else:
+                print("  WARNING: No documents found in vector store")
+        except Exception as e:
+            print(f"  ERROR: Failed to rebuild BM25 index: {e}")
+            import traceback
+            traceback.print_exc()
+
         # Reinitialize hybrid searcher
         self.hybrid_searcher = HybridSearcher(
             vector_store=self.vector_store,
@@ -303,3 +331,5 @@ class RAGPipeline:
 
         print(f"Index metadata loaded from {path}")
         print(f"  Indexed documents: {len(self.indexed_docs)}")
+        print(f"  Hybrid searcher initialized: {self.hybrid_searcher is not None}")
+        print(f"  BM25 index ready: {self.bm25_search.bm25 is not None}")
