@@ -723,6 +723,10 @@ def render_stage_4() -> None:
     # Query interface
     st.subheader("💬 Query Database")
 
+    # Show replayed query info if applicable
+    if state.current_query and state.current_results:
+        st.info(f"📝 **Current Query:** {state.current_query}")
+
     # Query input
     query = st.text_area(
         "Enter your question (long prompts supported)",
@@ -968,6 +972,15 @@ def generate_llm_answer(model_type: str, custom_prompt: str = None) -> None:
 
             state.llm_response = answer
 
+            # Save the LLM response to the database record
+            if state.current_results:
+                state.current_results.llm_response = answer
+                state.db_manager.update_llm_response(
+                    state.current_db_id,
+                    state.current_results.query_id,
+                    answer
+                )
+
         except ValueError as e:
             if "API key" in str(e):
                 state.llm_response = None
@@ -1020,9 +1033,11 @@ def replay_query(record: QueryRecord) -> None:
     """Replay a query from history."""
     state.current_query = record.query
     state.current_results = record
-    state.llm_response = None
+    # Restore LLM response if it exists
+    state.llm_response = record.llm_response
     state.llm_prompt = None
-    state.editable_prompt = None
+    # Rebuild the editable prompt for the replayed query
+    state.editable_prompt = build_llm_prompt(record, record.results)
     st.rerun()
 
 
