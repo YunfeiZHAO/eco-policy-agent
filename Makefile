@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-web test lint format clean build run run-web run-api benchmark docker-build docker-run docs setup check-env quickstart dev-mode backup backup-restore backup-list backup-cleanup perf-test analytics health
+.PHONY: help install install-dev install-web test lint format clean build run run-web run-web-enhanced run-api benchmark docker-build docker-run docs setup check-env quickstart dev-mode backup backup-restore backup-list backup-cleanup perf-test analytics health
 
 # Default target
 help:
@@ -21,7 +21,8 @@ help:
 	@echo "Running:"
 	@echo "  make build         - Build the project"
 	@echo "  make run           - Run CLI (interactive mode)"
-	@echo "  make run-web       - Run web UI"
+	@echo "  make run-web       - Run web UI (original)"
+	@echo "  make run-web-enhanced - Run enhanced web UI with hyperparameters"
 	@echo "  make run-api       - Run REST API server"
 	@echo "  make benchmark     - Run performance benchmarks"
 	@echo ""
@@ -106,6 +107,9 @@ run:
 
 run-web:
 	uv run eco-policy-agent-web
+
+run-web-enhanced:
+	uv run eco-policy-agent-web-enhanced
 
 run-api:
 	uv run eco-policy-agent-api

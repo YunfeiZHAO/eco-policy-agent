@@ -62,6 +62,7 @@ all = [
 [project.scripts]
 eco-policy-agent = "eco_policy_agent:main"
 eco-policy-agent-web = "eco_policy_agent.web_app:main"
+eco-policy-agent-web-enhanced = "eco_policy_agent.enhanced_web_app:main"
 eco-policy-agent-api = "eco_policy_agent.api.app:main"
 eco-policy-agent-index = "eco_policy_agent.cli:index_command"
 eco-policy-agent-query = "eco_policy_agent.cli:query_command"
