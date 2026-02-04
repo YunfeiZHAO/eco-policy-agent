@@ -78,6 +78,14 @@ uv sync
 export OPENAI_API_KEY="your-api-key-here"
 ```
 
+### Run streamlit
+
+```bash
+uv run streamlit run src/eco_policy_agent/web_app.py
+```
+
+and it will open and load a local version.
+
 ## Quick Start
 
 ### 1. Index Documents
