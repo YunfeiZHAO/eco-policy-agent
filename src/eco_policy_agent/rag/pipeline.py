@@ -184,7 +184,7 @@ class RAGPipeline:
             method: Search method ('hybrid', 'vector', 'bm25')
 
         Returns:
-            List of relevant document chunks with metadata
+            List of relevant document chunks with metadata (scores converted to similarity: 1 - distance)
         """
         if not self.hybrid_searcher:
             raise ValueError(

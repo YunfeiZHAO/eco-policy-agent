@@ -326,7 +326,7 @@ class MultiQueryRetriever:
 
                     query_results[doc_id]["queries"].append(expanded_query)
                     query_results[doc_id]["scores"].append(
-                        result.get("score", result.get("combined_score", 0))
+                        1 - result.get("score", result.get("combined_score", 0))
                     )
 
             except Exception as e:

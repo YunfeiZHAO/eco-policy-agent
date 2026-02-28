@@ -124,7 +124,7 @@ class EnhancedRAGPipeline(RAGPipeline):
             use_rerank: Override default reranking setting
 
         Returns:
-            List of retrieved and reranked documents
+            List of retrieved and reranked documents (scores converted to similarity: 1 - distance)
         """
         # Check cache first
         if self.cache:

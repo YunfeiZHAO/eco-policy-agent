@@ -151,7 +151,7 @@ class VectorStore:
                 "id": results["ids"][0][i],
                 "content": results["documents"][0][i],
                 "metadata": results["metadatas"][0][i],
-                "score": results["distances"][0][i],
+                "score": 1 - results["distances"][0][i],
             })
 
         return formatted_results

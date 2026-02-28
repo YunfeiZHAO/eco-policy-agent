@@ -19,6 +19,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import streamlit as st
 from streamlit import session_state as state
@@ -89,7 +90,11 @@ def init_session_state() -> None:
 
     # Current database
     if "current_db_id" not in state:
+        # Try to load last used database ID from session file
         state.current_db_id = None
+        last_db_id = load_last_database_id()
+        if last_db_id:
+            state.current_db_id = last_db_id
 
     # Pipeline (loaded when database is selected)
     if "pipeline" not in state:
@@ -130,6 +135,24 @@ def init_session_state() -> None:
     # User-provided API key (for session)
     if "user_api_key" not in state:
         state.user_api_key = None
+
+
+def load_last_database_id() -> Optional[str]:
+    """Load the last used database ID from a session file."""
+    session_file = Path("data/.last_database")
+    if session_file.exists():
+        try:
+            return session_file.read_text().strip()
+        except Exception:
+            pass
+    return None
+
+
+def save_last_database_id(db_id: str) -> None:
+    """Save the current database ID to a session file."""
+    session_file = Path("data/.last_database")
+    session_file.parent.mkdir(parents=True, exist_ok=True)
+    session_file.write_text(db_id)
 
 
 def reset_database_state() -> None:
@@ -303,6 +326,9 @@ def load_database(db_id: str) -> None:
         return
 
     state.current_db_id = db_id
+
+    # Save last used database ID
+    save_last_database_id(db_id)
 
     # Load pipeline
     with st.spinner(f"Loading database '{db_config.name}'..."):
@@ -896,7 +922,7 @@ def execute_query(
         start_time = time.time()
 
         try:
-            # Query the pipeline (no filtering during search)
+            # Query the pipeline (returns all results with converted similarity scores)
             results = state.pipeline.query(
                 query,
                 top_k=top_k,
@@ -905,7 +931,7 @@ def execute_query(
 
             query_time = time.time() - start_time
 
-            # Create query record with all results (threshold is for display/filtering only)
+            # Create query record with all results
             query_id = str(uuid.uuid4())[:8]
             record = QueryRecord(
                 query_id=query_id,
@@ -1059,7 +1085,11 @@ def display_query_results() -> None:
     unannotated_count = len(results) - good_count - bad_count
 
     # Show threshold summary
-    below_threshold_count = sum(1 for r in results if r.get("score", 0) < record.score_threshold)
+    def get_result_score(r):
+        """Get the score from a result (combined_score, score, or rerank_score)."""
+        return r.get("combined_score", r.get("score", r.get("rerank_score", 0)))
+
+    below_threshold_count = sum(1 for r in results if get_result_score(r) < record.score_threshold)
     if below_threshold_count > 0:
         st.info(f"📊 Score: {len(results) - below_threshold_count} results at or above threshold ({below_threshold_count} below)")
 
@@ -1076,7 +1106,8 @@ def display_query_results() -> None:
 
     for i, result in enumerate(results, 1):
         result_id = result.get("id", result.get("chunk_id", str(i)))
-        score = result.get("score", 0.0)
+        # Use combined_score for hybrid search, score for vector/BM25
+        score = result.get("combined_score", result.get("score", result.get("rerank_score", 0.0)))
         content = result.get("content", "")
         metadata = result.get("metadata", {})
 
@@ -1118,8 +1149,9 @@ def display_query_results() -> None:
                 ):
                     update_annotation(result_id, False)
 
-            # Score bar
-            st.progress(min(score * 100, 100))
+            # Score bar (clamp score between 0 and 1 for display)
+            normalized_score = max(0.0, min(1.0, score))
+            st.progress(normalized_score)
 
             # Content
             st.text_area(
@@ -1167,6 +1199,19 @@ def update_annotation(result_id: str, is_good: bool) -> None:
 def main() -> None:
     """Main application."""
     init_session_state()
+
+    # Auto-load database if last used database exists
+    if state.current_db_id and state.pipeline is None:
+        db_config = state.db_manager.get_database(state.current_db_id)
+        if db_config:
+            # Database still exists, auto-load it and go to query page
+            with st.spinner(f"Loading last used database '{db_config.name}'..."):
+                state.pipeline = load_pipeline_for_db(db_config)
+                state.query_history = state.db_manager.get_query_history(state.current_db_id)
+            go_to_stage(4)  # Go directly to query page
+        else:
+            # Database no longer exists, clear the ID
+            state.current_db_id = None
 
     # Route to appropriate stage
     if state.stage == 1:
