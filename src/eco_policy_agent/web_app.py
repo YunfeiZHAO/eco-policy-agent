@@ -729,6 +729,14 @@ def render_stage_4() -> None:
         )
 
     with col3:
+        hybrid_alpha = st.slider(
+            "Hybrid Alpha (Vector Weight)",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.5,
+            step=0.1,
+            help="Weight for vector search (0=BM25 only, 1=Vector only, 0.5=equal weight)"
+        )
         bypass_cache = st.checkbox(
             "Bypass cache",
             value=False,
@@ -764,7 +772,7 @@ def render_stage_4() -> None:
     # Handle query
     if submit and query:
         state.current_query = query
-        execute_query(query, top_k, score_threshold, bypass_cache)
+        execute_query(query, top_k, score_threshold, bypass_cache, hybrid_alpha)
 
     # Display results
     if state.current_results:
@@ -915,6 +923,7 @@ def execute_query(
     top_k: int,
     score_threshold: float,
     bypass_cache: bool = False,
+    hybrid_alpha: float = 0.5,
 ) -> None:
     """Execute a query and store results (without LLM)."""
     # Reset previous LLM state
@@ -922,16 +931,27 @@ def execute_query(
     state.llm_prompt = None
     state.editable_prompt = None
 
+    # Store the hybrid alpha value in session state
+    state.current_hybrid_alpha = hybrid_alpha
+
     with st.spinner(f"Searching: '{query[:50]}...'"):
         start_time = time.time()
 
         try:
+            # Set the hybrid alpha value on the pipeline
+            if hasattr(state.pipeline, 'hybrid_alpha'):
+                state.pipeline.hybrid_alpha = hybrid_alpha
+                # Re-initialize hybrid searcher with new alpha
+                if state.pipeline.hybrid_searcher:
+                    state.pipeline.hybrid_searcher.alpha = hybrid_alpha
+
             # Query the pipeline (returns all results with converted similarity scores)
             results = state.pipeline.query(
                 query,
                 top_k=top_k,
                 method="hybrid",
                 bypass_cache=bypass_cache,
+                hybrid_alpha=hybrid_alpha,
             )
 
             query_time = time.time() - start_time
@@ -1082,7 +1102,9 @@ def display_query_results() -> None:
 
     st.divider()
     st.subheader(f"📋 Found {len(results)} Results")
-    st.caption(f"Query time: {record.query_time:.3f}s | Threshold: {record.score_threshold}")
+    # Get the current hybrid alpha from session state (default 0.5)
+    current_alpha = getattr(state, 'current_hybrid_alpha', 0.5)
+    st.caption(f"Query time: {record.query_time:.3f}s | Threshold: {record.score_threshold} | Hybrid Alpha: {current_alpha:.1f} (Vector: {current_alpha*100:.0f}%, BM25: {(1-current_alpha)*100:.0f}%)")
 
     # Show annotation summary
     good_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is True)

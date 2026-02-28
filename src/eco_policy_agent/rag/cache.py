@@ -62,7 +62,7 @@ class ResultCache:
         # Load existing metadata
         self.metadata = self._load_metadata()
 
-    def get(self, query: str, method: str = "hybrid", top_k: int = 5) -> Optional[List[Dict[str, Any]]]:
+    def get(self, query: str, method: str = "hybrid", top_k: int = 5, hybrid_alpha: float = 0.5) -> Optional[List[Dict[str, Any]]]:
         """
         Retrieve cached results for a query.
 
@@ -70,11 +70,12 @@ class ResultCache:
             query: Query string
             method: Search method used
             top_k: Number of results to return
+            hybrid_alpha: Weight for vector search in hybrid method (0-1)
 
         Returns:
             Cached results or None if not found/expired
         """
-        cache_key = self._generate_cache_key(query, method, top_k)
+        cache_key = self._generate_cache_key(query, method, top_k, hybrid_alpha)
 
         if cache_key not in self.metadata:
             self.stats["misses"] += 1
@@ -116,6 +117,7 @@ class ResultCache:
         results: List[Dict[str, Any]],
         method: str = "hybrid",
         top_k: int = 5,
+        hybrid_alpha: float = 0.5,
     ) -> None:
         """
         Cache results for a query.
@@ -125,12 +127,13 @@ class ResultCache:
             results: Results to cache
             method: Search method used
             top_k: Number of results to return
+            hybrid_alpha: Weight for vector search in hybrid method (0-1)
         """
         # Enforce max size by evicting oldest entries
         if len(self.metadata) >= self.max_size:
             self._evict_oldest()
 
-        cache_key = self._generate_cache_key(query, method, top_k)
+        cache_key = self._generate_cache_key(query, method, top_k, hybrid_alpha)
 
         # Save results to disk
         cache_file = self.cache_dir / f"{cache_key}.pkl"
@@ -207,9 +210,9 @@ class ResultCache:
             "max_size": self.max_size,
         }
 
-    def _generate_cache_key(self, query: str, method: str, top_k: int = 5) -> str:
-        """Generate a cache key from query, method and top_k."""
-        content = f"{method}:{top_k}:{query.lower().strip()}"
+    def _generate_cache_key(self, query: str, method: str, top_k: int = 5, hybrid_alpha: float = 0.5) -> str:
+        """Generate a cache key from query, method, top_k and hybrid_alpha."""
+        content = f"{method}:{top_k}:{hybrid_alpha}:{query.lower().strip()}"
         return hashlib.md5(content.encode()).hexdigest()
 
     def _is_expired(self, entry: Dict) -> bool:
@@ -300,7 +303,7 @@ class SemanticCache(ResultCache):
         # Lazy load embedding model
         self.embedding_model = None
 
-    def get(self, query: str, method: str = "hybrid", top_k: int = 5) -> Optional[List[Dict[str, Any]]]:
+    def get(self, query: str, method: str = "hybrid", top_k: int = 5, hybrid_alpha: float = 0.5) -> Optional[List[Dict[str, Any]]]:
         """
         Retrieve cached results using semantic matching.
 
@@ -308,6 +311,7 @@ class SemanticCache(ResultCache):
             query: Query string
             method: Search method
             top_k: Number of results to return
+            hybrid_alpha: Weight for vector search in hybrid method (0-1)
 
         Returns:
             Cached results from semantically similar query
@@ -328,6 +332,9 @@ class SemanticCache(ResultCache):
                 continue
 
             if entry.get("top_k", 5) != top_k:
+                continue
+
+            if entry.get("hybrid_alpha", 0.5) != hybrid_alpha:
                 continue
 
             if self._is_expired(entry):
@@ -375,6 +382,7 @@ class SemanticCache(ResultCache):
         results: List[Dict[str, Any]],
         method: str = "hybrid",
         top_k: int = 5,
+        hybrid_alpha: float = 0.5,
     ) -> None:
         """
         Cache results with query embedding.
@@ -384,6 +392,7 @@ class SemanticCache(ResultCache):
             results: Results to cache
             method: Search method
             top_k: Number of results to return
+            hybrid_alpha: Weight for vector search in hybrid method (0-1)
         """
         # Generate query embedding for semantic matching
         if self.embedding_model is None:
@@ -393,13 +402,14 @@ class SemanticCache(ResultCache):
         query_emb = self.embedding_model.embed(query).tolist()
 
         # Call parent set
-        super().set(query, results, method, top_k)
+        super().set(query, results, method, top_k, hybrid_alpha)
 
-        # Add embedding to metadata
-        cache_key = self._generate_cache_key(query, method, top_k)
+        # Add embedding and alpha to metadata
+        cache_key = self._generate_cache_key(query, method, top_k, hybrid_alpha)
         if cache_key in self.metadata:
             self.metadata[cache_key]["embedding"] = query_emb
             self.metadata[cache_key]["top_k"] = top_k
+            self.metadata[cache_key]["hybrid_alpha"] = hybrid_alpha
             self._save_metadata()
 
     def _cosine_similarity(self, vec1, vec2) -> float:

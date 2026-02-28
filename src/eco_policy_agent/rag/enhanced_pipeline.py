@@ -113,6 +113,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_expansion: Optional[bool] = None,
         use_rerank: Optional[bool] = None,
         bypass_cache: bool = False,
+        hybrid_alpha: float = 0.5,
     ) -> List[Dict[str, Any]]:
         """
         Enhanced query with expansion, reranking, and caching.
@@ -124,13 +125,14 @@ class EnhancedRAGPipeline(RAGPipeline):
             use_expansion: Override default query expansion setting
             use_rerank: Override default reranking setting
             bypass_cache: Skip cache lookup and storage
+            hybrid_alpha: Weight for vector search in hybrid method (0-1)
 
         Returns:
             List of retrieved and reranked documents (scores converted to similarity: 1 - distance)
         """
         # Check cache first (unless bypassed)
         if self.cache and not bypass_cache:
-            cached_results = self.cache.get(query_text, method, top_k)
+            cached_results = self.cache.get(query_text, method, top_k, hybrid_alpha)
             if cached_results is not None:
                 # Return cached results (respect top_k)
                 print("📦 Cache hit!")
@@ -208,7 +210,7 @@ class EnhancedRAGPipeline(RAGPipeline):
 
         # Cache results (unless bypassed)
         if self.cache and results and not bypass_cache:
-            self.cache.set(query_text, results, method, top_k)
+            self.cache.set(query_text, results, method, top_k, hybrid_alpha)
             print("💾 Cached results")
 
         return results
