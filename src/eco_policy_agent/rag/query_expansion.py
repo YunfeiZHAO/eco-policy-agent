@@ -325,8 +325,9 @@ class MultiQueryRetriever:
                         }
 
                     query_results[doc_id]["queries"].append(expanded_query)
+                    # Scores are already similarity (higher = better)
                     query_results[doc_id]["scores"].append(
-                        1 - result.get("score", result.get("combined_score", 0))
+                        result.get("combined_score", result.get("score", 0))
                     )
 
             except Exception as e:

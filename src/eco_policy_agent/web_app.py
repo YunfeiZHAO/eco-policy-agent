@@ -690,62 +690,6 @@ def render_stage_4() -> None:
 
     st.divider()
 
-    # API Key input section
-    with st.expander("🔑 API Key Configuration", expanded=not has_api_key()):
-        st.caption("Enter your API key to enable LLM features. The key is stored only for this session.")
-
-        # Check if env vars are set
-        has_zhipu_key = bool(os.getenv("ZHIPU_API_KEY"))
-        has_openai_key = bool(os.getenv("OPENAI_API_KEY"))
-
-        if has_zhipu_key or has_openai_key:
-            if has_zhipu_key:
-                st.success("✅ Zhipu AI key detected in environment")
-            if has_openai_key:
-                st.success("✅ OpenAI key detected in environment")
-            st.caption("You can override it by entering a key below:")
-
-        # API key type selector
-        col1, col2 = st.columns([1, 2])
-        with col1:
-            api_key_type = st.selectbox(
-                "API Provider",
-                options=["zhipu", "openai"],
-                index=0 if state.api_key_type == "zhipu" else 1,
-                format_func=lambda x: "Zhipu AI (GLM)" if x == "zhipu" else "OpenAI (GPT)",
-                help="Choose your LLM provider"
-            )
-            if api_key_type != state.api_key_type:
-                state.api_key_type = api_key_type
-                state.agent = None  # Reset agent to reload with new platform
-
-        with col2:
-            placeholder = "sk-xxxxxxxxxxxxxxxxxxxxx"
-            if api_key_type == "zhipu":
-                help_text = "Get your API key from https://open.bigmodel.cn/"
-            else:
-                help_text = "Get your API key from https://platform.openai.com/"
-
-            api_key_input = st.text_input(
-                "API Key",
-                value=state.user_api_key if state.api_key_type == api_key_type else "",
-                type="password",
-                placeholder=placeholder,
-                help=help_text,
-                key=f"api_key_input_{api_key_type}"
-            )
-
-        # Update session state if changed
-        if api_key_input and api_key_input != state.user_api_key:
-            state.user_api_key = api_key_input
-            # Reset agent to force reload with new key
-            state.agent = None
-            st.success(f"API key updated for {api_key_type.upper()}! Agent will be loaded on next query.")
-            time.sleep(0.5)
-            st.rerun()
-
-    st.divider()
-
     # Query interface
     st.subheader("💬 Query Database")
 
@@ -763,7 +707,7 @@ def render_stage_4() -> None:
         key="query_input_stage4"
     )
 
-    col1, col2, col3, col4 = st.columns([2, 2, 1, 1])
+    col1, col2, col3 = st.columns([1, 1, 1])
 
     with col1:
         score_threshold = st.slider(
@@ -785,23 +729,11 @@ def render_stage_4() -> None:
         )
 
     with col3:
-        # Show models based on API provider (for LLM generation)
-        if state.api_key_type == "zhipu":
-            available_models = ZHIPU_MODELS
-        else:
-            available_models = OPENAI_MODELS
-
-        model_type = st.selectbox(
-            "LLM Model",
-            options=list(available_models.keys()),
-            format_func=lambda x: available_models[x],
-            index=0,
-            disabled=not has_api_key(),
-            help="Select model for LLM generation (requires API key)"
+        bypass_cache = st.checkbox(
+            "Bypass cache",
+            value=False,
+            help="Skip cache and execute fresh query"
         )
-
-    with col4:
-        pass
 
     col1, col2, col3 = st.columns([1, 1, 2])
     with col1:
@@ -832,11 +764,67 @@ def render_stage_4() -> None:
     # Handle query
     if submit and query:
         state.current_query = query
-        execute_query(query, top_k, score_threshold)
+        execute_query(query, top_k, score_threshold, bypass_cache)
 
     # Display results
     if state.current_results:
         display_query_results()
+
+        st.divider()
+
+        # API Key input section
+        with st.expander("🔑 API Key Configuration", expanded=not has_api_key()):
+            st.caption("Enter your API key to enable LLM features. The key is stored only for this session.")
+
+            # Check if env vars are set
+            has_zhipu_key = bool(os.getenv("ZHIPU_API_KEY"))
+            has_openai_key = bool(os.getenv("OPENAI_API_KEY"))
+
+            if has_zhipu_key or has_openai_key:
+                if has_zhipu_key:
+                    st.success("✅ Zhipu AI key detected in environment")
+                if has_openai_key:
+                    st.success("✅ OpenAI key detected in environment")
+                st.caption("You can override it by entering a key below:")
+
+            # API key type selector
+            col1, col2 = st.columns([1, 2])
+            with col1:
+                api_key_type = st.selectbox(
+                    "API Provider",
+                    options=["zhipu", "openai"],
+                    index=0 if state.api_key_type == "zhipu" else 1,
+                    format_func=lambda x: "Zhipu AI (GLM)" if x == "zhipu" else "OpenAI (GPT)",
+                    help="Choose your LLM provider"
+                )
+                if api_key_type != state.api_key_type:
+                    state.api_key_type = api_key_type
+                    state.agent = None  # Reset agent to reload with new platform
+
+            with col2:
+                placeholder = "sk-xxxxxxxxxxxxxxxxxxxxx"
+                if api_key_type == "zhipu":
+                    help_text = "Get your API key from https://open.bigmodel.cn/"
+                else:
+                    help_text = "Get your API key from https://platform.openai.com/"
+
+                api_key_input = st.text_input(
+                    "API Key",
+                    value=state.user_api_key if state.api_key_type == api_key_type else "",
+                    type="password",
+                    placeholder=placeholder,
+                    help=help_text,
+                    key=f"api_key_input_{api_key_type}"
+                )
+
+        # Update session state if changed
+        if api_key_input and api_key_input != state.user_api_key:
+            state.user_api_key = api_key_input
+            # Reset agent to force reload with new key
+            state.agent = None
+            st.success(f"API key updated for {api_key_type.upper()}! Agent will be loaded on next query.")
+            time.sleep(0.5)
+            st.rerun()
 
         # LLM generation section (only show if results exist)
         if has_api_key():
@@ -868,6 +856,21 @@ def render_stage_4() -> None:
                 height=300,
                 key="editable_prompt_input",
                 help="This prompt includes your question and the retrieved document context. Feel free to modify it before sending to the LLM."
+            )
+
+            # Show models based on API provider (for LLM generation)
+            if state.api_key_type == "zhipu":
+                available_models = ZHIPU_MODELS
+            else:
+                available_models = OPENAI_MODELS
+
+            model_type = st.selectbox(
+                "LLM Model",
+                options=list(available_models.keys()),
+                format_func=lambda x: available_models[x],
+                index=0,
+                disabled=not has_api_key(),
+                help="Select model for LLM generation (requires API key)"
             )
 
             # Update the editable prompt if user changes it
@@ -911,6 +914,7 @@ def execute_query(
     query: str,
     top_k: int,
     score_threshold: float,
+    bypass_cache: bool = False,
 ) -> None:
     """Execute a query and store results (without LLM)."""
     # Reset previous LLM state
@@ -927,6 +931,7 @@ def execute_query(
                 query,
                 top_k=top_k,
                 method="hybrid",
+                bypass_cache=bypass_cache,
             )
 
             query_time = time.time() - start_time
@@ -1149,9 +1154,27 @@ def display_query_results() -> None:
                 ):
                     update_annotation(result_id, False)
 
-            # Score bar (clamp score between 0 and 1 for display)
+            # Score bar with color indication
             normalized_score = max(0.0, min(1.0, score))
             st.progress(normalized_score)
+            if is_below_threshold:
+                st.caption("🔴 Score below threshold")
+
+            # Display detailed scores if available
+            score_details = []
+            if "combined_score" in result:
+                score_details.append(f"Combined: {result['combined_score']:.4f}")
+            if "vector_score" in result:
+                score_details.append(f"Vector: {result['vector_score']:.4f}")
+            if "bm25_score" in result:
+                score_details.append(f"BM25: {result['bm25_score']:.4f}")
+            if "rerank_score" in result:
+                score_details.append(f"Rerank: {result['rerank_score']:.4f}")
+            if "score" in result and "combined_score" not in result:
+                score_details.append(f"Score: {result['score']:.4f}")
+
+            if score_details:
+                st.caption("📊 Scores: " + " | ".join(score_details))
 
             # Content
             st.text_area(

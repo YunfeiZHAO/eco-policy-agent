@@ -112,6 +112,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         method: str = "hybrid",
         use_expansion: Optional[bool] = None,
         use_rerank: Optional[bool] = None,
+        bypass_cache: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Enhanced query with expansion, reranking, and caching.
@@ -122,13 +123,14 @@ class EnhancedRAGPipeline(RAGPipeline):
             method: Search method ('hybrid', 'vector', 'bm25')
             use_expansion: Override default query expansion setting
             use_rerank: Override default reranking setting
+            bypass_cache: Skip cache lookup and storage
 
         Returns:
             List of retrieved and reranked documents (scores converted to similarity: 1 - distance)
         """
-        # Check cache first
-        if self.cache:
-            cached_results = self.cache.get(query_text, method)
+        # Check cache first (unless bypassed)
+        if self.cache and not bypass_cache:
+            cached_results = self.cache.get(query_text, method, top_k)
             if cached_results is not None:
                 # Return cached results (respect top_k)
                 print("📦 Cache hit!")
@@ -178,6 +180,11 @@ class EnhancedRAGPipeline(RAGPipeline):
                     seen_ids.add(result_id)
                     unique_results.append(result)
 
+            # Sort by score (combined_score, score, or rerank_score) after deduplication
+            def get_score(r):
+                return r.get("combined_score", r.get("score", r.get("rerank_score", 0)))
+            unique_results.sort(key=get_score, reverse=True)
+
             results = unique_results[:top_k * 2]
 
         else:
@@ -199,9 +206,9 @@ class EnhancedRAGPipeline(RAGPipeline):
             # Just limit to top_k
             results = results[:top_k]
 
-        # Cache results
-        if self.cache and results:
-            self.cache.set(query_text, results, method)
+        # Cache results (unless bypassed)
+        if self.cache and results and not bypass_cache:
+            self.cache.set(query_text, results, method, top_k)
             print("💾 Cached results")
 
         return results
