@@ -138,7 +138,7 @@ class BM25Search:
                     "id": self.documents[idx]["id"],
                     "content": self.documents[idx]["content"],
                     "metadata": self.documents[idx].get("metadata", {}),
-                    "score": float(scores[idx]),
+                    "score": float(scores[idx]),  # BM25 scores: higher is better
                 })
 
         return results

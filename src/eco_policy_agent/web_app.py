@@ -19,6 +19,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import streamlit as st
 from streamlit import session_state as state
@@ -89,7 +90,11 @@ def init_session_state() -> None:
 
     # Current database
     if "current_db_id" not in state:
+        # Try to load last used database ID from session file
         state.current_db_id = None
+        last_db_id = load_last_database_id()
+        if last_db_id:
+            state.current_db_id = last_db_id
 
     # Pipeline (loaded when database is selected)
     if "pipeline" not in state:
@@ -130,6 +135,24 @@ def init_session_state() -> None:
     # User-provided API key (for session)
     if "user_api_key" not in state:
         state.user_api_key = None
+
+
+def load_last_database_id() -> Optional[str]:
+    """Load the last used database ID from a session file."""
+    session_file = Path("data/.last_database")
+    if session_file.exists():
+        try:
+            return session_file.read_text().strip()
+        except Exception:
+            pass
+    return None
+
+
+def save_last_database_id(db_id: str) -> None:
+    """Save the current database ID to a session file."""
+    session_file = Path("data/.last_database")
+    session_file.parent.mkdir(parents=True, exist_ok=True)
+    session_file.write_text(db_id)
 
 
 def reset_database_state() -> None:
@@ -303,6 +326,9 @@ def load_database(db_id: str) -> None:
         return
 
     state.current_db_id = db_id
+
+    # Save last used database ID
+    save_last_database_id(db_id)
 
     # Load pipeline
     with st.spinner(f"Loading database '{db_config.name}'..."):
@@ -664,62 +690,6 @@ def render_stage_4() -> None:
 
     st.divider()
 
-    # API Key input section
-    with st.expander("🔑 API Key Configuration", expanded=not has_api_key()):
-        st.caption("Enter your API key to enable LLM features. The key is stored only for this session.")
-
-        # Check if env vars are set
-        has_zhipu_key = bool(os.getenv("ZHIPU_API_KEY"))
-        has_openai_key = bool(os.getenv("OPENAI_API_KEY"))
-
-        if has_zhipu_key or has_openai_key:
-            if has_zhipu_key:
-                st.success("✅ Zhipu AI key detected in environment")
-            if has_openai_key:
-                st.success("✅ OpenAI key detected in environment")
-            st.caption("You can override it by entering a key below:")
-
-        # API key type selector
-        col1, col2 = st.columns([1, 2])
-        with col1:
-            api_key_type = st.selectbox(
-                "API Provider",
-                options=["zhipu", "openai"],
-                index=0 if state.api_key_type == "zhipu" else 1,
-                format_func=lambda x: "Zhipu AI (GLM)" if x == "zhipu" else "OpenAI (GPT)",
-                help="Choose your LLM provider"
-            )
-            if api_key_type != state.api_key_type:
-                state.api_key_type = api_key_type
-                state.agent = None  # Reset agent to reload with new platform
-
-        with col2:
-            placeholder = "sk-xxxxxxxxxxxxxxxxxxxxx"
-            if api_key_type == "zhipu":
-                help_text = "Get your API key from https://open.bigmodel.cn/"
-            else:
-                help_text = "Get your API key from https://platform.openai.com/"
-
-            api_key_input = st.text_input(
-                "API Key",
-                value=state.user_api_key if state.api_key_type == api_key_type else "",
-                type="password",
-                placeholder=placeholder,
-                help=help_text,
-                key=f"api_key_input_{api_key_type}"
-            )
-
-        # Update session state if changed
-        if api_key_input and api_key_input != state.user_api_key:
-            state.user_api_key = api_key_input
-            # Reset agent to force reload with new key
-            state.agent = None
-            st.success(f"API key updated for {api_key_type.upper()}! Agent will be loaded on next query.")
-            time.sleep(0.5)
-            st.rerun()
-
-    st.divider()
-
     # Query interface
     st.subheader("💬 Query Database")
 
@@ -737,7 +707,7 @@ def render_stage_4() -> None:
         key="query_input_stage4"
     )
 
-    col1, col2, col3, col4 = st.columns([2, 2, 1, 1])
+    col1, col2, col3 = st.columns([1, 1, 1])
 
     with col1:
         score_threshold = st.slider(
@@ -759,23 +729,19 @@ def render_stage_4() -> None:
         )
 
     with col3:
-        # Show models based on API provider (for LLM generation)
-        if state.api_key_type == "zhipu":
-            available_models = ZHIPU_MODELS
-        else:
-            available_models = OPENAI_MODELS
-
-        model_type = st.selectbox(
-            "LLM Model",
-            options=list(available_models.keys()),
-            format_func=lambda x: available_models[x],
-            index=0,
-            disabled=not has_api_key(),
-            help="Select model for LLM generation (requires API key)"
+        hybrid_alpha = st.slider(
+            "Hybrid Alpha (Vector Weight)",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.5,
+            step=0.1,
+            help="Weight for vector search (0=BM25 only, 1=Vector only, 0.5=equal weight)"
         )
-
-    with col4:
-        pass
+        bypass_cache = st.checkbox(
+            "Bypass cache",
+            value=False,
+            help="Skip cache and execute fresh query"
+        )
 
     col1, col2, col3 = st.columns([1, 1, 2])
     with col1:
@@ -806,11 +772,67 @@ def render_stage_4() -> None:
     # Handle query
     if submit and query:
         state.current_query = query
-        execute_query(query, top_k, score_threshold)
+        execute_query(query, top_k, score_threshold, bypass_cache, hybrid_alpha)
 
     # Display results
     if state.current_results:
         display_query_results()
+
+        st.divider()
+
+        # API Key input section
+        with st.expander("🔑 API Key Configuration", expanded=not has_api_key()):
+            st.caption("Enter your API key to enable LLM features. The key is stored only for this session.")
+
+            # Check if env vars are set
+            has_zhipu_key = bool(os.getenv("ZHIPU_API_KEY"))
+            has_openai_key = bool(os.getenv("OPENAI_API_KEY"))
+
+            if has_zhipu_key or has_openai_key:
+                if has_zhipu_key:
+                    st.success("✅ Zhipu AI key detected in environment")
+                if has_openai_key:
+                    st.success("✅ OpenAI key detected in environment")
+                st.caption("You can override it by entering a key below:")
+
+            # API key type selector
+            col1, col2 = st.columns([1, 2])
+            with col1:
+                api_key_type = st.selectbox(
+                    "API Provider",
+                    options=["zhipu", "openai"],
+                    index=0 if state.api_key_type == "zhipu" else 1,
+                    format_func=lambda x: "Zhipu AI (GLM)" if x == "zhipu" else "OpenAI (GPT)",
+                    help="Choose your LLM provider"
+                )
+                if api_key_type != state.api_key_type:
+                    state.api_key_type = api_key_type
+                    state.agent = None  # Reset agent to reload with new platform
+
+            with col2:
+                placeholder = "sk-xxxxxxxxxxxxxxxxxxxxx"
+                if api_key_type == "zhipu":
+                    help_text = "Get your API key from https://open.bigmodel.cn/"
+                else:
+                    help_text = "Get your API key from https://platform.openai.com/"
+
+                api_key_input = st.text_input(
+                    "API Key",
+                    value=state.user_api_key if state.api_key_type == api_key_type else "",
+                    type="password",
+                    placeholder=placeholder,
+                    help=help_text,
+                    key=f"api_key_input_{api_key_type}"
+                )
+
+        # Update session state if changed
+        if api_key_input and api_key_input != state.user_api_key:
+            state.user_api_key = api_key_input
+            # Reset agent to force reload with new key
+            state.agent = None
+            st.success(f"API key updated for {api_key_type.upper()}! Agent will be loaded on next query.")
+            time.sleep(0.5)
+            st.rerun()
 
         # LLM generation section (only show if results exist)
         if has_api_key():
@@ -842,6 +864,21 @@ def render_stage_4() -> None:
                 height=300,
                 key="editable_prompt_input",
                 help="This prompt includes your question and the retrieved document context. Feel free to modify it before sending to the LLM."
+            )
+
+            # Show models based on API provider (for LLM generation)
+            if state.api_key_type == "zhipu":
+                available_models = ZHIPU_MODELS
+            else:
+                available_models = OPENAI_MODELS
+
+            model_type = st.selectbox(
+                "LLM Model",
+                options=list(available_models.keys()),
+                format_func=lambda x: available_models[x],
+                index=0,
+                disabled=not has_api_key(),
+                help="Select model for LLM generation (requires API key)"
             )
 
             # Update the editable prompt if user changes it
@@ -885,6 +922,8 @@ def execute_query(
     query: str,
     top_k: int,
     score_threshold: float,
+    bypass_cache: bool = False,
+    hybrid_alpha: float = 0.5,
 ) -> None:
     """Execute a query and store results (without LLM)."""
     # Reset previous LLM state
@@ -892,20 +931,32 @@ def execute_query(
     state.llm_prompt = None
     state.editable_prompt = None
 
+    # Store the hybrid alpha value in session state
+    state.current_hybrid_alpha = hybrid_alpha
+
     with st.spinner(f"Searching: '{query[:50]}...'"):
         start_time = time.time()
 
         try:
-            # Query the pipeline (no filtering during search)
+            # Set the hybrid alpha value on the pipeline
+            if hasattr(state.pipeline, 'hybrid_alpha'):
+                state.pipeline.hybrid_alpha = hybrid_alpha
+                # Re-initialize hybrid searcher with new alpha
+                if state.pipeline.hybrid_searcher:
+                    state.pipeline.hybrid_searcher.alpha = hybrid_alpha
+
+            # Query the pipeline (returns all results with converted similarity scores)
             results = state.pipeline.query(
                 query,
                 top_k=top_k,
                 method="hybrid",
+                bypass_cache=bypass_cache,
+                hybrid_alpha=hybrid_alpha,
             )
 
             query_time = time.time() - start_time
 
-            # Create query record with all results (threshold is for display/filtering only)
+            # Create query record with all results
             query_id = str(uuid.uuid4())[:8]
             record = QueryRecord(
                 query_id=query_id,
@@ -1051,7 +1102,9 @@ def display_query_results() -> None:
 
     st.divider()
     st.subheader(f"📋 Found {len(results)} Results")
-    st.caption(f"Query time: {record.query_time:.3f}s | Threshold: {record.score_threshold}")
+    # Get the current hybrid alpha from session state (default 0.5)
+    current_alpha = getattr(state, 'current_hybrid_alpha', 0.5)
+    st.caption(f"Query time: {record.query_time:.3f}s | Threshold: {record.score_threshold} | Hybrid Alpha: {current_alpha:.1f} (Vector: {current_alpha*100:.0f}%, BM25: {(1-current_alpha)*100:.0f}%)")
 
     # Show annotation summary
     good_count = sum(1 for r in results if record.annotations.get(r.get("id", r.get("chunk_id", ""))) is True)
@@ -1059,7 +1112,11 @@ def display_query_results() -> None:
     unannotated_count = len(results) - good_count - bad_count
 
     # Show threshold summary
-    below_threshold_count = sum(1 for r in results if r.get("score", 0) < record.score_threshold)
+    def get_result_score(r):
+        """Get the score from a result (combined_score, score, or rerank_score)."""
+        return r.get("combined_score", r.get("score", r.get("rerank_score", 0)))
+
+    below_threshold_count = sum(1 for r in results if get_result_score(r) < record.score_threshold)
     if below_threshold_count > 0:
         st.info(f"📊 Score: {len(results) - below_threshold_count} results at or above threshold ({below_threshold_count} below)")
 
@@ -1076,7 +1133,8 @@ def display_query_results() -> None:
 
     for i, result in enumerate(results, 1):
         result_id = result.get("id", result.get("chunk_id", str(i)))
-        score = result.get("score", 0.0)
+        # Use combined_score for hybrid search, score for vector/BM25
+        score = result.get("combined_score", result.get("score", result.get("rerank_score", 0.0)))
         content = result.get("content", "")
         metadata = result.get("metadata", {})
 
@@ -1118,8 +1176,27 @@ def display_query_results() -> None:
                 ):
                     update_annotation(result_id, False)
 
-            # Score bar
-            st.progress(min(score * 100, 100))
+            # Score bar with color indication
+            normalized_score = max(0.0, min(1.0, score))
+            st.progress(normalized_score)
+            if is_below_threshold:
+                st.caption("🔴 Score below threshold")
+
+            # Display detailed scores if available
+            score_details = []
+            if "combined_score" in result:
+                score_details.append(f"Combined: {result['combined_score']:.4f}")
+            if "vector_score" in result:
+                score_details.append(f"Vector: {result['vector_score']:.4f}")
+            if "bm25_score" in result:
+                score_details.append(f"BM25: {result['bm25_score']:.4f}")
+            if "rerank_score" in result:
+                score_details.append(f"Rerank: {result['rerank_score']:.4f}")
+            if "score" in result and "combined_score" not in result:
+                score_details.append(f"Score: {result['score']:.4f}")
+
+            if score_details:
+                st.caption("📊 Scores: " + " | ".join(score_details))
 
             # Content
             st.text_area(
@@ -1167,6 +1244,19 @@ def update_annotation(result_id: str, is_good: bool) -> None:
 def main() -> None:
     """Main application."""
     init_session_state()
+
+    # Auto-load database if last used database exists
+    if state.current_db_id and state.pipeline is None:
+        db_config = state.db_manager.get_database(state.current_db_id)
+        if db_config:
+            # Database still exists, auto-load it and go to query page
+            with st.spinner(f"Loading last used database '{db_config.name}'..."):
+                state.pipeline = load_pipeline_for_db(db_config)
+                state.query_history = state.db_manager.get_query_history(state.current_db_id)
+            go_to_stage(4)  # Go directly to query page
+        else:
+            # Database no longer exists, clear the ID
+            state.current_db_id = None
 
     # Route to appropriate stage
     if state.stage == 1:
