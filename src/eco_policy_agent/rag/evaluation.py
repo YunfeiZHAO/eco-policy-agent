@@ -5,7 +5,7 @@ This module provides comprehensive metrics for evaluating retrieval
 quality, system performance, and user satisfaction.
 """
 
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional, Tuple, Set
 import time
 import numpy as np
 from dataclasses import dataclass

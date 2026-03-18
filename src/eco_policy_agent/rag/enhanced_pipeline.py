@@ -1,41 +1,49 @@
 """
-Enhanced RAG pipeline with query expansion, reranking, and caching.
+Enhanced RAG pipeline with query expansion, reranking, and response caching.
 
-This module extends the base RAG pipeline with advanced features for
-improved retrieval quality and performance.
+::
+
+    pipeline = EnhancedRAGPipeline(...)
+
+    # str - List[Document]  (expansion - retrieval - reranking - cache)
+    chain = pipeline.retrieval_chain(method="hybrid", top_k=5)
+
+    # str - str  (full RAG with any LangChain LLM)
+    rag = pipeline.build_rag_chain(llm)
+    answer = rag.invoke("What are the digital trade provisions?")
 """
 
-from pathlib import Path
-from typing import List, Dict, Any, Optional
-import json
+from __future__ import annotations
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.rag.query_expansion import QueryExpander, MultiQueryRetriever
-from eco_policy_agent.rag.reranker import (
-    HybridScoreReranker,
-    DiversityReranker,
-    CombinedReranker,
-    AdaptiveReranker,
+from typing import Any, Dict, List, Optional
+
+from langchain_classic.retrievers import ContextualCompressionRetriever
+from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import (
+    Runnable,
+    RunnableLambda,
+    RunnableParallel,
+    RunnablePassthrough,
+    chain,
 )
+
 from eco_policy_agent.rag.cache import ResultCache, SemanticCache
+from eco_policy_agent.rag.pipeline import RAGPipeline, _DEFAULT_RAG_PROMPT, _format_docs
+from eco_policy_agent.rag.query_expansion import MultiQueryRetriever, QueryExpander
+from eco_policy_agent.rag.reranker import (
+    AdaptiveReranker,
+    CombinedReranker,
+    DiversityReranker,
+    HybridScoreReranker,
+)
 
 
 class EnhancedRAGPipeline(RAGPipeline):
-    """
-    Enhanced RAG pipeline with advanced retrieval features.
+    """RAGPipeline extended with query expansion, reranking, and result caching.
 
-    New Features:
-    1. Query expansion: Improve recall with expanded queries
-    2. Multi-query retrieval: Aggregate results from multiple query variants
-    3. Result reranking: Improve precision with reranking
-    4. Query caching: Speed up repeated queries
-    5. Adaptive strategy: Select best approach based on query
-
-    Rationale:
-    - Base pipeline works well for simple queries
-    - Complex queries need more sophisticated techniques
-    - Performance optimizations for production use
-    - Maintains backward compatibility with base pipeline
+    All three features are optional and can be toggled per-query.
     """
 
     def __init__(
@@ -44,66 +52,143 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_query_expansion: bool = True,
         use_multi_query: bool = False,
         use_reranking: bool = True,
-        reranking_strategy: str = "adaptive",  # "hybrid", "diversity", "combined", "adaptive"
+        reranking_strategy: str = "adaptive",
         use_cache: bool = True,
-        cache_type: str = "semantic",  # "exact" or "semantic"
+        cache_type: str = "semantic",
         cache_ttl_hours: int = 24,
-        **kwargs
-    ):
-        """
-        Initialize enhanced RAG pipeline.
-
-        Args:
-            *args: Args to pass to base RAGPipeline
-            use_query_expansion: Enable query expansion
-            use_multi_query: Enable multi-query retrieval
-            use_reranking: Enable result reranking
-            reranking_strategy: Reranking strategy to use
-            use_cache: Enable query result caching
-            cache_type: Type of cache ("exact" or "semantic")
-            cache_ttl_hours: Cache time-to-live in hours
-            **kwargs: Kwargs to pass to base RAGPipeline
-        """
+        top_k: int = 5,
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
 
-        # Feature flags
         self.use_query_expansion = use_query_expansion
         self.use_multi_query = use_multi_query
         self.use_reranking = use_reranking
         self.use_cache = use_cache
-
-        # Initialize query expansion
-        if self.use_query_expansion:
-            self.query_expander = QueryExpander()
-
-        # Initialize multi-query retriever
-        if self.use_multi_query:
-            self.multi_query_retriever = MultiQueryRetriever(
-                query_expander=self.query_expander if self.use_query_expansion else None
-            )
-
-        # Initialize reranker
-        if self.use_reranking:
-            if reranking_strategy == "hybrid":
-                self.reranker = HybridScoreReranker()
-            elif reranking_strategy == "diversity":
-                self.reranker = DiversityReranker()
-            elif reranking_strategy == "combined":
-                self.reranker = CombinedReranker()
-            else:  # adaptive
-                self.reranker = AdaptiveReranker()
-
-        # Initialize cache
-        if self.use_cache:
-            if cache_type == "semantic":
-                self.cache = SemanticCache(ttl_hours=cache_ttl_hours)
-            else:
-                self.cache = ResultCache(ttl_hours=cache_ttl_hours)
-        else:
-            self.cache = None
-
         self.reranking_strategy = reranking_strategy
         self.cache_type = cache_type
+        self._default_top_k = top_k
+
+        _reranker_map = {
+            "hybrid": HybridScoreReranker,
+            "diversity": DiversityReranker,
+            "combined": CombinedReranker,
+            "adaptive": AdaptiveReranker,
+        }
+
+        self._query_expander = QueryExpander()
+        self._multi_query_retriever = MultiQueryRetriever(self._query_expander)
+        self._reranker = _reranker_map.get(reranking_strategy, AdaptiveReranker)(top_k=top_k)
+
+        self._cache: Optional[ResultCache] = (
+            (SemanticCache(ttl_hours=cache_ttl_hours)
+             if cache_type == "semantic"
+             else ResultCache(ttl_hours=cache_ttl_hours))
+            if use_cache else None
+        )
+
+    def retrieval_chain(self, method: str = "hybrid", top_k: int | None = None) -> Runnable:
+        """LCEL Runnable: str - List[Document].
+
+        Transparently applies: cache read - query expansion / multi-query -
+        retrieval - reranking - cache write.
+        """
+        _top_k = top_k or self._default_top_k
+
+        if self.use_reranking:
+            self._ensure_retrievers()
+            self._reranker.top_k = _top_k
+            compress_retriever = ContextualCompressionRetriever(
+                base_compressor=self._reranker,
+                base_retriever=self.as_langchain_retriever(method),
+            )
+        else:
+            compress_retriever = None
+
+        # Capture refs so the @chain closure is self-contained
+        pipeline = self
+        cache = self._cache
+
+        @chain
+        def enhanced_retrieve(query: str) -> List[Document]:
+            # 1. Cache read (early return)
+            if cache:
+                cached = cache.get(query, method)
+                if cached is not None:
+                    print("[cache hit]")
+                    return pipeline._results_to_docs(cached[:_top_k])
+
+            # 2. Retrieve with optional expansion
+            base_ret = pipeline.as_langchain_retriever(method)
+            if pipeline.use_multi_query:
+                def _fn(q, n): return pipeline._docs_to_results(base_ret.invoke(q), n)
+                raw = pipeline._multi_query_retriever.retrieve(
+                    query, _fn, num_queries=3, top_k_per_query=_top_k * 2)
+                docs = pipeline._results_to_docs(raw[:_top_k * 2])
+            elif pipeline.use_query_expansion:
+                expanded = pipeline._query_expander.expand_query(query, max_expansions=3)
+                print(f"[query expansion] {len(expanded)} variants")
+                seen: set = set()
+                docs = []
+                for eq in expanded:
+                    for d in base_ret.invoke(eq):
+                        cid = d.metadata.get("chunk_id", d.page_content[:50])
+                        if cid not in seen:
+                            seen.add(cid); docs.append(d)
+                docs = docs[:_top_k * 2]
+            else:
+                docs = base_ret.invoke(query)[:_top_k * 2]
+
+            # 3. Rerank
+            if pipeline.use_reranking:
+                docs = compress_retriever.invoke(query)[:_top_k]
+            else:
+                docs = docs[:_top_k]
+
+            # 4. Cache write
+            if cache:
+                cache.set(query, pipeline._docs_to_results(docs, _top_k), method)
+
+            return docs
+
+        return enhanced_retrieve
+
+    def context_chain(
+        self, method: str = "hybrid", top_k: int = 5, max_length: int = 2000
+    ) -> Runnable:
+        """LCEL chain: str → formatted context string (uses enhanced retrieval)."""
+        return self.retrieval_chain(method=method, top_k=top_k) | RunnableLambda(
+            lambda docs: _format_docs(docs, max_length), name="FormatContext"
+        )
+
+    def build_rag_chain(
+        self,
+        llm: Runnable,
+        method: str = "hybrid",
+        top_k: int = 5,
+        prompt: Optional[ChatPromptTemplate] = None,
+        max_context_length: int = 4000,
+    ) -> Runnable:
+        """str - str using enhanced retrieval + LLM.
+
+        ::
+
+            chain = pipeline.build_rag_chain(ChatOpenAI(model="gpt-4o"))
+            answer = chain.invoke("question")
+        """
+        _fmt = RunnableLambda(
+            lambda docs: _format_docs(docs[:top_k], max_context_length),
+            name="FormatContext",
+        )
+        return (
+            RunnableParallel(
+                context=self.retrieval_chain(method=method, top_k=top_k) | _fmt,
+                question=RunnablePassthrough(),
+            )
+            | (prompt or _DEFAULT_RAG_PROMPT)
+            | llm
+            | StrOutputParser()
+        )
 
     def query(
         self,
@@ -113,264 +198,113 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_expansion: Optional[bool] = None,
         use_rerank: Optional[bool] = None,
     ) -> List[Dict[str, Any]]:
-        """
-        Enhanced query with expansion, reranking, and caching.
+        saved_exp, saved_rrk = self.use_query_expansion, self.use_reranking
+        if use_expansion is not None:
+            self.use_query_expansion = use_expansion
+            self.use_multi_query = use_expansion and self.use_multi_query
+        if use_rerank is not None:
+            self.use_reranking = use_rerank
+        try:
+            docs = self.retrieval_chain(method=method, top_k=top_k).invoke(query_text)
+        finally:
+            self.use_query_expansion, self.use_reranking = saved_exp, saved_rrk
+        return self._docs_to_results(docs, top_k)
 
-        Args:
-            query_text: Query string
-            top_k: Number of results to return
-            method: Search method ('hybrid', 'vector', 'bm25')
-            use_expansion: Override default query expansion setting
-            use_rerank: Override default reranking setting
-
-        Returns:
-            List of retrieved and reranked documents
-        """
-        # Check cache first
-        if self.cache:
-            cached_results = self.cache.get(query_text, method)
-            if cached_results is not None:
-                # Return cached results (respect top_k)
-                print("📦 Cache hit!")
-                return cached_results[:top_k]
-
-        # Apply multi-query retrieval if enabled
-        if self.use_multi_query and use_expansion is not False:
-            print(f"🔍 Multi-query retrieval for: {query_text}")
-
-            # Define retrieval function
-            def retrieval_func(q, n_results):
-                return super().query(q, top_k=n_results, method=method)
-
-            # Retrieve with multiple query variants
-            results = self.multi_query_retriever.retrieve(
-                query_text,
-                retrieval_func,
-                num_queries=3,
-                top_k_per_query=top_k * 2,
-            )
-
-            # Limit results
-            results = results[:top_k * 2]
-
-        elif self.use_query_expansion and use_expansion is not False:
-            # Expand query and retrieve with best variant
-            expanded_queries = self.query_expander.expand_query(
-                query_text,
-                method="combined",
-                max_expansions=3,
-            )
-
-            print(f"🔍 Query expansion: {len(expanded_queries)} variants")
-
-            # Try each variant, use best results
-            all_results = []
-            for expanded_query in expanded_queries:
-                variant_results = super().query(expanded_query, top_k=top_k * 2, method=method)
-                all_results.extend(variant_results)
-
-            # Deduplicate by ID
-            seen_ids = set()
-            unique_results = []
-            for result in all_results:
-                result_id = result.get("id", result.get("chunk_id"))
-                if result_id and result_id not in seen_ids:
-                    seen_ids.add(result_id)
-                    unique_results.append(result)
-
-            results = unique_results[:top_k * 2]
-
-        else:
-            # Standard retrieval
-            results = super().query(query_text, top_k=top_k * 2, method=method)
-
-        # Apply reranking if enabled
-        if self.use_reranking and use_rerank is not False:
-            print(f"🔄 Reranking {len(results)} results (strategy: {self.reranking_strategy})")
-            results = self.reranker.rerank(query_text, results, top_k=top_k)
-
-            # Add rerank metadata
-            for i, result in enumerate(results, 1):
-                result["rerank_position"] = i
-                if "rerank_score" not in result:
-                    result["rerank_score"] = result.get("score", result.get("combined_score", 0))
-
-        else:
-            # Just limit to top_k
-            results = results[:top_k]
-
-        # Cache results
-        if self.cache and results:
-            self.cache.set(query_text, results, method)
-            print("💾 Cached results")
-
-        return results
+    # ── Explanation / comparison helpers ──────────────────────────────────────
 
     def query_with_explanation(
-        self,
-        query_text: str,
-        top_k: int = 3,
-        method: str = "hybrid",
+        self, query_text: str, top_k: int = 3, method: str = "hybrid"
     ) -> Dict[str, Any]:
-        """
-        Query with detailed explanation of the retrieval process.
-
-        Useful for understanding how features affect results.
-
-        Args:
-            query_text: Query string
-            top_k: Number of results
-            method: Search method
-
-        Returns:
-            Dictionary with results and explanations
-        """
-        explanation = {
+        info: Dict[str, Any] = {
             "query": query_text,
             "method": method,
             "features_used": [],
-            "results": [],
         }
-
-        # Query expansion
         if self.use_query_expansion:
-            expanded = self.query_expander.expand_query(query_text, method="combined")
-            explanation["features_used"].append("query_expansion")
-            explanation["expanded_queries"] = expanded
-            explanation["num_expanded"] = len(expanded) - 1
+            expanded = self._query_expander.expand_query(query_text)
+            info["features_used"].append("query_expansion")
+            info["expanded_queries"] = expanded
+            info["num_expanded"] = len(expanded) - 1
+        if self.use_reranking:
+            info["features_used"].append("reranking")
+        if self._cache:
+            info["features_used"].append("caching")
 
-        # Get results
         results = self.query(query_text, top_k=top_k, method=method)
-
-        # Add details for each result
-        for i, result in enumerate(results, 1):
-            result_info = {
+        info["results"] = [
+            {
                 "rank": i,
-                "id": result.get("id", result.get("chunk_id", "unknown")),
-                "score": result.get("rerank_score", result.get("score", result.get("combined_score", 0))),
-                "section": result.get("metadata", {}).get("section_title", "Unknown"),
+                "id": r.get("id", "unknown"),
+                "score": r.get("rerank_score", r.get("score", 0)),
+                "section": r.get("metadata", {}).get("section_title", "Unknown"),
             }
-
-            # Add rerank details if available
-            if "rerank_score" in result:
-                explanation["features_used"].append("reranking")
-                result_info["rerank_details"] = {
-                    "original_score": result.get("original_score", "N/A"),
-                    "coverage_score": result.get("coverage_score", "N/A"),
-                    "length_score": result.get("length_score", "N/A"),
-                }
-
-            # Add multi-query details if available
-            if "num_queries_found" in result:
-                explanation["features_used"].append("multi_query")
-                result_info["multi_query_details"] = {
-                    "num_queries_found": result["num_queries_found"],
-                    "matching_queries": result.get("matching_queries", []),
-                }
-
-            # Add cache info if applicable
-            if self.cache:
-                explanation["features_used"].append("caching")
-
-            explanation["results"].append(result_info)
-
-        return explanation
-
-    def compare_strategies(
-        self,
-        query: str,
-        top_k: int = 5,
-    ) -> Dict[str, Any]:
-        """
-        Compare different retrieval strategies.
-
-        Tests combinations of features to show their impact.
-
-        Args:
-            query: Query string
-            top_k: Number of results
-
-        Returns:
-            Comparison of different strategies
-        """
-        comparison = {
-            "query": query,
-            "strategies": {},
-        }
-
-        # Save current settings
-        original_expansion = self.use_query_expansion
-        original_rerank = self.use_reranking
-        original_multi = self.use_multi_query
-
-        # Test different combinations
-        strategies = [
-            ("baseline", {"use_query_expansion": False, "use_multi_query": False, "use_reranking": False}),
-            ("expansion_only", {"use_query_expansion": True, "use_multi_query": False, "use_reranking": False}),
-            ("rerank_only", {"use_query_expansion": False, "use_multi_query": False, "use_reranking": True}),
-            ("expansion_rerank", {"use_query_expansion": True, "use_multi_query": False, "use_reranking": True}),
-            ("multi_query_rerank", {"use_query_expansion": True, "use_multi_query": True, "use_reranking": True}),
+            for i, r in enumerate(results, 1)
         ]
+        return info
 
-        for strategy_name, settings in strategies:
-            # Apply settings
-            self.use_query_expansion = settings["use_query_expansion"]
-            self.use_multi_query = settings["use_multi_query"]
-            self.use_reranking = settings["use_reranking"]
-
-            # Clear cache to ensure fair comparison
-            if self.cache:
-                self.cache.clear()
-
-            # Get results
-            results = self.query(query, top_k=top_k)
-
-            # Analyze results
-            comparison["strategies"][strategy_name] = {
+    def compare_strategies(self, query: str, top_k: int = 5) -> Dict[str, Any]:
+        comparison: Dict[str, Any] = {"query": query, "strategies": {}}
+        strategies = [
+            ("baseline", False, False, False),
+            ("expansion_only", True, False, False),
+            ("rerank_only", False, False, True),
+            ("expansion_rerank", True, False, True),
+            ("multi_query_rerank", True, True, True),
+        ]
+        for name, exp, multi, rrk in strategies:
+            saved = (self.use_query_expansion, self.use_multi_query, self.use_reranking)
+            self.use_query_expansion, self.use_multi_query, self.use_reranking = exp, multi, rrk
+            if self._cache:
+                self._cache.clear()
+            try:
+                results = self.query(query, top_k=top_k)
+            finally:
+                self.use_query_expansion, self.use_multi_query, self.use_reranking = saved
+            comparison["strategies"][name] = {
                 "num_results": len(results),
-                "top_ids": [r.get("id", r.get("chunk_id", "unknown")) for r in results[:3]],
-                "avg_score": sum(
-                    r.get("rerank_score", r.get("score", r.get("combined_score", 0)))
-                    for r in results
-                ) / len(results) if results else 0,
+                "top_ids": [r.get("id", "unknown") for r in results[:3]],
+                "avg_score": (
+                    sum(r.get("rerank_score", r.get("score", 0)) for r in results) / len(results)
+                    if results else 0
+                ),
             }
-
-        # Restore original settings
-        self.use_query_expansion = original_expansion
-        self.use_multi_query = original_multi
-        self.use_reranking = original_rerank
-
         return comparison
 
-    def get_enhanced_stats(self) -> Dict[str, Any]:
-        """
-        Get enhanced statistics including feature usage.
-
-        Returns:
-            Dictionary with system statistics
-        """
-        stats = super().get_stats()
-
-        # Add feature flags
-        stats["features"] = {
-            "query_expansion": self.use_query_expansion,
-            "multi_query_retrieval": self.use_multi_query,
-            "reranking": self.use_reranking,
-            "reranking_strategy": self.reranking_strategy if self.use_reranking else None,
-            "caching": self.use_cache,
-            "cache_type": self.cache_type if self.use_cache else None,
-        }
-
-        # Add cache stats
-        if self.cache:
-            stats["cache"] = self.cache.get_stats()
-
-        return stats
-
     def clear_cache(self) -> None:
-        """Clear the query cache."""
-        if self.cache:
-            self.cache.clear()
+        if self._cache:
+            self._cache.clear()
             print("Cache cleared")
         else:
             print("Caching not enabled")
+
+    # ── Stats ─────────────────────────────────────────────────────────────────
+
+    def get_enhanced_stats(self) -> Dict[str, Any]:
+        stats = super().get_stats()
+        stats["features"] = {
+            "query_expansion": self.use_query_expansion,
+            "multi_query": self.use_multi_query,
+            "reranking": self.use_reranking,
+            "reranking_strategy": self.reranking_strategy,
+            "caching": self.use_cache,
+            "cache_type": self.cache_type,
+        }
+        if self._cache:
+            stats["cache"] = self._cache.get_stats()
+        return stats
+
+    # ── Private helpers ───────────────────────────────────────────────────────
+
+    @staticmethod
+    def _results_to_docs(results: List[Dict[str, Any]]) -> List[Document]:
+        return [
+            Document(
+                page_content=r.get("content", ""),
+                metadata={
+                    **r.get("metadata", {}),
+                    "chunk_id": r.get("id"),
+                    "relevance_score": r.get("score", r.get("rerank_score", 0)),
+                },
+            )
+            for r in results
+        ]

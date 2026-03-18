@@ -90,25 +90,11 @@ def query_command(args) -> None:
     # Rebuild BM25 index if not already indexed
     if pipeline.bm25_search.bm25 is None and pipeline.vector_store.count() > 0:
         print("Rebuilding BM25 index from vector store...")
-        results = pipeline.vector_store.collection.get()
-        documents = []
-        for i, doc_id in enumerate(results['ids']):
-            metadata = results['metadatas'][i] if results['metadatas'] else {}
-            documents.append({
-                'id': doc_id,
-                'content': results['documents'][i] if results['documents'] else '',
-                'metadata': metadata
-            })
-        pipeline.bm25_search.index_documents(documents)
-        print(f"BM25 index ready with {len(documents)} documents")
+        results = pipeline.vector_store.get_all_documents()
+        pipeline.bm25_search.index_documents(results)
+        pipeline._build_langchain_retrievers()
+        print(f"BM25 index ready with {len(results)} documents")
 
-        # Reinitialize hybrid searcher
-        from eco_policy_agent.rag.hybrid_search import HybridSearcher
-        pipeline.hybrid_searcher = HybridSearcher(
-            vector_store=pipeline.vector_store,
-            bm25_search=pipeline.bm25_search,
-            alpha=pipeline.hybrid_alpha,
-        )
 
     # Initialize agent
     print("Initializing policy agent...")
@@ -156,25 +142,10 @@ def interactive_command(args) -> None:
     # Rebuild BM25 index if not already indexed
     if pipeline.bm25_search.bm25 is None and pipeline.vector_store.count() > 0:
         print("Rebuilding BM25 index from vector store...")
-        results = pipeline.vector_store.collection.get()
-        documents = []
-        for i, doc_id in enumerate(results['ids']):
-            metadata = results['metadatas'][i] if results['metadatas'] else {}
-            documents.append({
-                'id': doc_id,
-                'content': results['documents'][i] if results['documents'] else '',
-                'metadata': metadata
-            })
-        pipeline.bm25_search.index_documents(documents)
-        print(f"BM25 index ready with {len(documents)} documents")
-
-        # Reinitialize hybrid searcher
-        from eco_policy_agent.rag.hybrid_search import HybridSearcher
-        pipeline.hybrid_searcher = HybridSearcher(
-            vector_store=pipeline.vector_store,
-            bm25_search=pipeline.bm25_search,
-            alpha=pipeline.hybrid_alpha,
-        )
+        results = pipeline.vector_store.get_all_documents()
+        pipeline.bm25_search.index_documents(results)
+        pipeline._build_langchain_retrievers()
+        print(f"BM25 index ready with {len(results)} documents")
 
     # Initialize agent
     print("Initializing policy agent...")
@@ -216,7 +187,7 @@ def interactive_command(args) -> None:
                     except ValueError:
                         print("Invalid alpha value. Use a number between 0 and 1")
                 else:
-                    current = agent.rag_pipeline.hybrid_searcher.get_alpha()
+                    current = agent.rag_pipeline.hybrid_alpha
                     print(f"Current alpha: {current}")
                 continue
 

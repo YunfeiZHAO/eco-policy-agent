@@ -257,11 +257,11 @@ Answer:"""
         Args:
             alpha: Weight for vector search (0-1)
         """
-        if self.rag_pipeline.hybrid_searcher:
-            self.rag_pipeline.hybrid_searcher.set_alpha(alpha)
+        try:
+            self.rag_pipeline.set_hybrid_alpha(alpha)
             print(f"Hybrid search alpha set to {alpha}")
-        else:
-            print("Warning: No hybrid searcher initialized")
+        except Exception as exc:
+            print(f"Warning: unable to set hybrid alpha: {exc}")
 
     def compare_search_methods(
         self,

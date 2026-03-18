@@ -1,62 +1,47 @@
 """
-Hierarchical document chunking for RAG systems.
+Document chunking built on LangChain text splitters.
 
-This module implements a chunking strategy that respects document structure
-while maintaining semantic coherence for better retrieval performance.
+Input is a ``List[Document]`` — the output of ``PDFParser.parse()`` — and
+output is a ``List[DocumentChunk]`` ready for embedding and vector storage.
+
+Each chunking strategy feeds the section Documents into a LangChain
+text splitter so downstream code can plug directly into LangChain RAG chains.
 """
 
-from typing import List, Dict, Any
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List
 
-from eco_policy_agent.utils.pdf_parser import ParsedDocument, DocumentSection
+from langchain_core.documents import Document
+from langchain_text_splitters import CharacterTextSplitter, RecursiveCharacterTextSplitter
 
 
 class ChunkingStrategy(Enum):
-    """Different chunking strategies for documents."""
-
-    HIERARCHICAL = "hierarchical"  # Use document structure (sections, subsections)
-    FIXED_SIZE = "fixed_size"  # Fixed-size chunks with overlap
-    SEMANTIC = "semantic"  # Sentence-based with semantic awareness
-    HYBRID = "hybrid"  # Combine multiple strategies
+    HIERARCHICAL = "hierarchical"
+    FIXED_SIZE = "fixed_size"
+    SEMANTIC = "semantic"
+    HYBRID = "hybrid"
 
 
 @dataclass
 class DocumentChunk:
-    """Represents a chunk of a document ready for embedding."""
-
     chunk_id: str
     content: str
     metadata: Dict[str, Any]
-    section_path: List[str]  # Hierarchical path to this chunk
+    section_path: List[str]
     parent_section: str
 
 
 class DocumentChunker:
-    """
-    Splits documents into chunks while preserving structure and semantics.
+    """Chunk a list of LangChain Documents using the selected strategy.
 
-    Chunking Strategy:
-    - Primary: Hierarchical - respects document sections
-    - Fallback: Fixed-size with overlap for unstructured content
-    - Preserves context by including section headers
-    - Maintains parent-child relationships for hierarchical retrieval
+    Input comes directly from ``PDFParser.parse()``::
 
-    Parameters (with rationale):
-    - chunk_size: 512 tokens (approx 400 words)
-      * Rationale: Balance between specificity and context
-      * Large enough to contain complete thoughts
-      * Small enough for precise retrieval
-      * Optimal for most embedding models
-
-    - chunk_overlap: 50 tokens (approx 38 words)
-      * Rationale: Maintain context across chunk boundaries
-      * Prevents cutting off important information
-      * Helps with edge cases where concepts span chunks
-
-    - min_chunk_size: 100 tokens
-      * Rationale: Avoid too-small chunks that lack context
-      * Filter out noise like page numbers, headers
+        sections = PDFParser().parse("agreement.pdf")   # List[Document]
+        chunks   = DocumentChunker().chunk_document(sections)
     """
 
     def __init__(
@@ -65,369 +50,121 @@ class DocumentChunker:
         chunk_size: int = 512,
         chunk_overlap: int = 50,
         min_chunk_size: int = 100,
-    ):
-        """
-        Initialize the document chunker.
-
-        Args:
-            strategy: Chunking strategy to use
-            chunk_size: Target chunk size in tokens
-            chunk_overlap: Overlap between chunks in tokens
-            min_chunk_size: Minimum chunk size in tokens
-        """
+    ) -> None:
         self.strategy = strategy
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.min_chunk_size = min_chunk_size
 
-    def chunk_document(self, document: ParsedDocument) -> List[DocumentChunk]:
-        """
-        Split a document into chunks based on the configured strategy.
+    def chunk_document(self, documents: List[Document]) -> List[DocumentChunk]:
+        """Split *documents* into smaller chunks using the configured strategy.
 
         Args:
-            document: Parsed document to chunk
+            documents: Section-level Documents from ``PDFParser.parse()``.
 
         Returns:
-            List of DocumentChunk objects
+            List of ``DocumentChunk`` objects ready for embedding.
         """
-        if self.strategy == ChunkingStrategy.HIERARCHICAL:
-            return self._chunk_hierarchical(document)
-        elif self.strategy == ChunkingStrategy.FIXED_SIZE:
-            return self._chunk_fixed_size(document)
-        elif self.strategy == ChunkingStrategy.SEMANTIC:
-            return self._chunk_semantic(document)
-        elif self.strategy == ChunkingStrategy.HYBRID:
-            return self._chunk_hybrid(document)
-        else:
-            raise ValueError(f"Unknown chunking strategy: {self.strategy}")
+        if not documents:
+            return []
 
-    def _chunk_hierarchical(self, document: ParsedDocument) -> List[DocumentChunk]:
-        """
-        Chunk document preserving hierarchical structure.
+        source = documents[0].metadata.get("source", "unknown")
 
-        Strategy:
-        1. Use document sections as natural boundaries
-        2. If sections are too large, split them further
-        3. If sections are too small, merge with siblings
-        4. Include section path for context
-
-        Args:
-            document: Parsed document
-
-        Returns:
-            List of DocumentChunk objects
-        """
-        chunks = []
-        chunk_id = 0
-
-        for section in document.sections:
-            # Get the section content
-            content = section.content
-
-            # Skip empty or very small sections
-            if len(content.split()) < self.min_chunk_size // 4:
-                continue
-
-            # If section is small enough, keep it as is
-            if len(content.split()) <= self.chunk_size:
-                chunk = DocumentChunk(
-                    chunk_id=f"{document.source_path}_{chunk_id}",
-                    content=self._add_section_context(section, content),
-                    metadata={
-                        "source": document.source_path,
-                        "section_title": section.title,
-                        "section_level": section.level,
-                        "page_num": section.page_num,
-                        "chunk_type": "section",
-                        "word_count": len(content.split()),
-                    },
-                    section_path=self._get_section_path(document, section),
-                    parent_section=section.title
-                )
-                chunks.append(chunk)
-                chunk_id += 1
-            else:
-                # Section is too large, need to split
-                sub_chunks = self._split_large_section(
-                    document, section, chunk_id
-                )
-                chunks.extend(sub_chunks)
-                chunk_id += len(sub_chunks)
-
-        return chunks
-
-    def _chunk_fixed_size(self, document: ParsedDocument) -> List[DocumentChunk]:
-        """
-        Chunk document into fixed-size pieces with overlap.
-
-        Args:
-            document: Parsed document
-
-        Returns:
-            List of DocumentChunk objects
-        """
-        chunks = []
-        words = document.full_text.split()
-        chunk_id = 0
-
-        # Calculate word counts from token limits (approximate 1 token = 0.75 words)
-        target_words = int(self.chunk_size * 0.75)
-        overlap_words = int(self.chunk_overlap * 0.75)
-
-        for i in range(0, len(words), target_words - overlap_words):
-            chunk_words = words[i:i + target_words]
-
-            if len(chunk_words) < self.min_chunk_size // 4:
-                continue
-
-            content = " ".join(chunk_words)
-
-            chunk = DocumentChunk(
-                chunk_id=f"{document.source_path}_{chunk_id}",
-                content=content,
-                metadata={
-                    "source": document.source_path,
-                    "chunk_type": "fixed_size",
-                    "word_count": len(chunk_words),
-                    "start_index": i,
-                    "end_index": i + len(chunk_words),
-                },
-                section_path=[],
-                parent_section=document.title
+        if self.strategy == ChunkingStrategy.FIXED_SIZE:
+            input_docs = self._merge_to_full_doc(documents)
+            splitter = CharacterTextSplitter(
+                chunk_size=int(self.chunk_size * 4),  # rough word-to-char ratio
+                chunk_overlap=int(self.chunk_overlap * 4),
+                separator=" ",
+                keep_separator=False,
             )
-            chunks.append(chunk)
-            chunk_id += 1
+        elif self.strategy == ChunkingStrategy.SEMANTIC:
+            input_docs = self._merge_to_full_doc(documents)
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=self.chunk_size,
+                chunk_overlap=self.chunk_overlap,
+                separators=["\n\n", "\n", ". ", " "],
+            )
+        else:  # HIERARCHICAL and HYBRID
+            input_docs = self._filter_sections(documents)
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=self.chunk_size,
+                chunk_overlap=self.chunk_overlap,
+                separators=["\n\n", "\n", ". ", " "],
+            )
 
-        return chunks
+        splits = splitter.split_documents(input_docs)
+        return self._to_chunks(splits, source)
 
-    def _chunk_semantic(self, document: ParsedDocument) -> List[DocumentChunk]:
-        """
-        Chunk document based on semantic boundaries (sentences/paragraphs).
+    # ── helpers ───────────────────────────────────────────────────────
 
-        Args:
-            document: Parsed document
+    def _filter_sections(self, documents: List[Document]) -> List[Document]:
+        """Drop sections that are too short; fall back to full merge if empty."""
+        min_words = max(1, self.min_chunk_size // 4)
+        filtered = []
+        for doc in documents:
+            content = doc.page_content.strip()
+            if len(content.split()) < min_words:
+                continue
+            meta = {
+                **doc.metadata,
+                "word_count": len(content.split()),
+                "section_path": [doc.metadata.get("section_title", "")],
+                "parent_section": doc.metadata.get("section_title", ""),
+            }
+            filtered.append(Document(page_content=content, metadata=meta))
+        return filtered or self._merge_to_full_doc(documents)
 
-        Returns:
-            List of DocumentChunk objects
-        """
-        chunks = []
-        chunk_id = 0
+    def _merge_to_full_doc(self, documents: List[Document]) -> List[Document]:
+        """Merge all section Documents into a single full-text Document."""
+        if not documents:
+            return []
+        full_text = "\n\n".join(d.page_content for d in documents if d.page_content.strip())
+        first_meta = documents[0].metadata
+        source = first_meta.get("source", "")
+        title = first_meta.get("document_title", first_meta.get("section_title", ""))
+        return [
+            Document(
+                page_content=full_text,
+                metadata={
+                    "source": source,
+                    "section_title": title,
+                    "document_title": title,
+                    "section_level": 0,
+                    "page_num": 1,
+                    "chunk_type": "document",
+                    "word_count": len(full_text.split()),
+                    "section_path": [title],
+                    "parent_section": title,
+                },
+            )
+        ]
 
-        # Split into paragraphs
-        paragraphs = document.full_text.split("\n\n")
+    def _to_chunks(self, docs: List[Document], source: str) -> List[DocumentChunk]:
+        chunks: List[DocumentChunk] = []
+        prefix = Path(source).stem or "doc"
 
-        current_chunk = []
-        current_size = 0
-        target_words = int(self.chunk_size * 0.75)
-
-        for para in paragraphs:
-            para_words = len(para.split())
-
-            # Skip very short paragraphs
-            if para_words < self.min_chunk_size // 10:
+        for idx, doc in enumerate(docs):
+            content = doc.page_content.strip()
+            if not content:
                 continue
 
-            # If paragraph is very long, split it
-            if para_words > target_words:
-                if current_chunk:
-                    content = "\n\n".join(current_chunk)
-                    chunks.append(self._create_semantic_chunk(
-                        document, content, chunk_id, current_size
-                    ))
-                    chunk_id += 1
-                    current_chunk = []
-                    current_size = 0
+            meta = dict(doc.metadata)
+            meta.setdefault("source", source)
+            meta.setdefault("chunk_type", "split")
+            meta.setdefault("word_count", len(content.split()))
 
-                # Split the long paragraph
-                sentences = para.split(". ")
-                current_sentence_chunk = []
-                current_sentence_size = 0
+            section_path = meta.get("section_path", [])
+            parent_section = meta.get("parent_section", meta.get("section_title", ""))
 
-                for sentence in sentences:
-                    sentence_words = len(sentence.split())
-                    if current_sentence_size + sentence_words > target_words:
-                        if current_sentence_chunk:
-                            content = ". ".join(current_sentence_chunk)
-                            chunks.append(self._create_semantic_chunk(
-                                document, content, chunk_id, current_sentence_size
-                            ))
-                            chunk_id += 1
-                        current_sentence_chunk = [sentence]
-                        current_sentence_size = sentence_words
-                    else:
-                        current_sentence_chunk.append(sentence)
-                        current_sentence_size += sentence_words
-
-                if current_sentence_chunk:
-                    content = ". ".join(current_sentence_chunk)
-                    chunks.append(self._create_semantic_chunk(
-                        document, content, chunk_id, current_sentence_size
-                    ))
-                    chunk_id += 1
-            else:
-                # Check if we need to start a new chunk
-                if current_size + para_words > target_words and current_chunk:
-                    content = "\n\n".join(current_chunk)
-                    chunks.append(self._create_semantic_chunk(
-                        document, content, chunk_id, current_size
-                    ))
-                    chunk_id += 1
-                    current_chunk = []
-                    current_size = 0
-
-                current_chunk.append(para)
-                current_size += para_words
-
-        # Don't forget the last chunk
-        if current_chunk:
-            content = "\n\n".join(current_chunk)
-            chunks.append(self._create_semantic_chunk(
-                document, content, chunk_id, current_size
-            ))
+            chunks.append(
+                DocumentChunk(
+                    chunk_id=f"{prefix}::chunk-{idx}",
+                    content=content,
+                    metadata=meta,
+                    section_path=section_path if isinstance(section_path, list) else [section_path],
+                    parent_section=parent_section,
+                )
+            )
 
         return chunks
-
-    def _chunk_hybrid(self, document: ParsedDocument) -> List[DocumentChunk]:
-        """
-        Combine hierarchical and semantic chunking.
-
-        Strategy:
-        1. Use hierarchical structure when available
-        2. Fall back to semantic chunking for large sections
-        3. Preserve section context in all chunks
-
-        Args:
-            document: Parsed document
-
-        Returns:
-            List of DocumentChunk objects
-        """
-        if document.sections:
-            # Use hierarchical for structured parts
-            return self._chunk_hierarchical(document)
-        else:
-            # Fall back to semantic for unstructured
-            return self._chunk_semantic(document)
-
-    def _split_large_section(
-        self,
-        document: ParsedDocument,
-        section: DocumentSection,
-        start_chunk_id: int,
-    ) -> List[DocumentChunk]:
-        """
-        Split a large section into smaller chunks.
-
-        Args:
-            document: Source document
-            section: Section to split
-            start_chunk_id: Starting chunk ID
-
-        Returns:
-            List of DocumentChunk objects
-        """
-        chunks = []
-        paragraphs = section.content.split("\n\n")
-
-        current_chunk = []
-        current_size = 0
-        target_words = int(self.chunk_size * 0.75)
-        chunk_id = start_chunk_id
-
-        for para in paragraphs:
-            para_words = len(para.split())
-
-            if current_size + para_words > target_words and current_chunk:
-                # Save current chunk
-                content = "\n\n".join(current_chunk)
-                chunks.append(DocumentChunk(
-                    chunk_id=f"{document.source_path}_{chunk_id}",
-                    content=self._add_section_context(section, content),
-                    metadata={
-                        "source": document.source_path,
-                        "section_title": section.title,
-                        "section_level": section.level,
-                        "page_num": section.page_num,
-                        "chunk_type": "section_split",
-                        "word_count": current_size,
-                    },
-                    section_path=self._get_section_path(document, section),
-                    parent_section=section.title
-                ))
-                chunk_id += 1
-                current_chunk = []
-                current_size = 0
-
-            current_chunk.append(para)
-            current_size += para_words
-
-        # Last chunk
-        if current_chunk:
-            content = "\n\n".join(current_chunk)
-            chunks.append(DocumentChunk(
-                chunk_id=f"{document.source_path}_{chunk_id}",
-                content=self._add_section_context(section, content),
-                metadata={
-                    "source": document.source_path,
-                    "section_title": section.title,
-                    "section_level": section.level,
-                    "page_num": section.page_num,
-                    "chunk_type": "section_split",
-                    "word_count": current_size,
-                },
-                section_path=self._get_section_path(document, section),
-                parent_section=section.title
-            ))
-
-        return chunks
-
-    def _add_section_context(
-        self, section: DocumentSection, content: str
-    ) -> str:
-        """Add section title as context to the content."""
-        return f"Section: {section.title}\n\n{content}"
-
-    def _get_section_path(
-        self, document: ParsedDocument, section: DocumentSection
-    ) -> List[str]:
-        """
-        Get the hierarchical path to a section.
-
-        Args:
-            document: Source document
-            section: Target section
-
-        Returns:
-            List of section titles from root to target
-        """
-        # Build section hierarchy
-        path = [document.title]
-
-        # Find parent sections
-        for s in document.sections:
-            if s.level < section.level:
-                path.append(s.title)
-            if s == section:
-                break
-
-        return path
-
-    def _create_semantic_chunk(
-        self,
-        document: ParsedDocument,
-        content: str,
-        chunk_id: int,
-        word_count: int,
-    ) -> DocumentChunk:
-        """Create a semantic chunk with appropriate metadata."""
-        return DocumentChunk(
-            chunk_id=f"{document.source_path}_{chunk_id}",
-            content=content,
-            metadata={
-                "source": document.source_path,
-                "chunk_type": "semantic",
-                "word_count": word_count,
-            },
-            section_path=[document.title],
-            parent_section=document.title
-        )
