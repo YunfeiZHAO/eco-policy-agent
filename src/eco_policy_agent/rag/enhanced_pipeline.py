@@ -197,6 +197,8 @@ class EnhancedRAGPipeline(RAGPipeline):
         method: str = "hybrid",
         use_expansion: Optional[bool] = None,
         use_rerank: Optional[bool] = None,
+        bypass_cache: bool = False,
+        hybrid_alpha: float = 0.5,
     ) -> List[Dict[str, Any]]:
         saved_exp, saved_rrk = self.use_query_expansion, self.use_reranking
         if use_expansion is not None:
