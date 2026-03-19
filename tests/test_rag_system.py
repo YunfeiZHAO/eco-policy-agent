@@ -8,6 +8,7 @@ import pytest
 from pathlib import Path
 import tempfile
 import shutil
+import numpy as np
 
 from eco_policy_agent.utils.pdf_parser import PDFParser
 from eco_policy_agent.rag.chunker import (
@@ -98,7 +99,7 @@ class TestEmbeddingModel:
         text = "This is a test document about trade agreements."
         embedding = model.embed(text)
 
-        assert isinstance(embedding, (list, __import__("numpy").ndarray))
+        assert isinstance(embedding, (list, np.ndarray))
         assert len(embedding) == model.embedding_dim
 
     def test_embed_multiple_texts(self):
