@@ -167,7 +167,7 @@ class VectorStore:
         return results.get("ids", [])
 
     def get_all_documents(self) -> List[Dict[str, Any]]:
-        raw = self.vectorstore._collection.get(include=["ids", "documents", "metadatas"])
+        raw = self.vectorstore._collection.get(include=["documents", "metadatas"])
         docs = []
         for idx, doc_id in enumerate(raw.get("ids", [])):
             docs.append(

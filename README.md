@@ -16,14 +16,15 @@ This project implements a complete RAG pipeline for analyzing policy documents, 
 
 ### Core Features
 - 📄 **PDF Parsing**: Automatic structure detection from policy documents
-- 🔪 **Hierarchical Chunking**: Multiple strategies (hierarchical, fixed-size, semantic)
+- 🔪 **Hierarchical Chunking**: Multiple strategies (hierarchical, fixed-size, semantic, hybrid)
 - 🔍 **Hybrid Search**: Combines vector similarity + BM25 for better recall
 - 🤖 **CamelAI Integration**: Intelligent agent with policy analysis expertise
 - 💾 **Local Embeddings**: Privacy-focused local models (sentence-transformers)
+- 🌐 **Web UI**: Multi-database Streamlit interface with annotations and query history
 - 🎯 **Configurable**: Tunable parameters for different use cases
 - 🧪 **Well-Tested**: Comprehensive tests and evaluation scripts
 
-### Enhanced Features ✨ NEW!
+### Enhanced Features
 - 🚀 **Query Expansion**: Handles vocabulary mismatch with synonyms and abbreviations
 - 🔄 **Multi-Query Retrieval**: Aggregates results from query variants for comprehensive search
 - 📊 **Result Reranking**: Improves precision with adaptive reranking strategies
@@ -31,30 +32,31 @@ This project implements a complete RAG pipeline for analyzing policy documents, 
 - 🎯 **Adaptive Strategy**: Automatically selects best approach per query type
 - 🔍 **Metadata Filters**: Advanced filtering by source, page, section, word count, etc.
 - 📈 **Evaluation Metrics**: Comprehensive IR metrics (Precision, Recall, F1, MRR, NDCG, MAP)
-- ⚙️ **Configuration Presets**: 9 ready-to-use configurations for different scenarios
-- 📈 **+20% F1 Score**: Significant improvement in retrieval quality
-
-[Learn more about enhancements](docs/ENHANCEMENTS.md) | [Iteration 1](docs/ITERATION_1_SUMMARY.md) | [Iteration 2](docs/ITERATION_2_SUMMARY.md)
+- ⚙️ **Configuration Presets**: 7 ready-to-use configurations for different scenarios
 
 ## Architecture
 
 ```
 PDF Documents → Parser → Chunker → Embeddings → Vector Store (ChromaDB)
                                                         ↓
-                                                  Hybrid Search
+                                              BM25 Keyword Index
+                                                        ↓
+                                          EnsembleRetriever (Hybrid)
+                                                        ↓
+                                    Query Expansion / Multi-Query (optional)
+                                                        ↓
+                                         Reranker (optional, via LCEL)
                                                         ↓
                                               Policy Agent (CamelAI)
                                                         ↓
                                               Context-Aware Answers
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture decisions.
-
 ## Prerequisites
 
 - Python 3.12 or higher
 - [uv](https://github.com/astral-sh/uv) package manager
-- OpenAI API key (for the LLM agent)
+- An LLM API key (Zhipu AI, OpenAI, or Google Gemini) for answer generation; retrieval works without one
 
 ## Installation
 
@@ -74,24 +76,26 @@ cd eco-policy-agent
 # Install dependencies
 uv sync
 
-# Set up OpenAI API key
-export OPENAI_API_KEY="your-api-key-here"
+# Set up an LLM API key (at least one required for answer generation)
+export ZHIPU_API_KEY="your-zhipu-key"       # Zhipu GLM models (default)
+export OPENAI_API_KEY="your-openai-key"     # OpenAI GPT models
+export GOOGLE_API_KEY="your-google-key"     # Google Gemini models
 ```
 
-### Run streamlit
+### Run the Streamlit web app
 
 ```bash
 uv run streamlit run src/eco_policy_agent/web_app.py
 ```
 
-and it will open and load a local version.
+The web app lets you create and manage multiple databases, upload PDFs, run queries with annotation support, and generate AI answers — all in the browser. API keys can be entered directly in the app sidebar or read from environment variables.
 
 ## Quick Start
 
 ### 1. Index Documents
 
 ```bash
-# Index PDFs from data/raw directory
+# Index all PDFs from data/raw/
 uv run eco-policy-agent index
 
 # Index specific files
@@ -99,23 +103,37 @@ uv run eco-policy-agent index -i document1.pdf document2.pdf
 
 # Custom chunking strategy
 uv run eco-policy-agent index --chunking-strategy semantic --chunk-size 512
+
+# Force re-index already-indexed documents
+uv run eco-policy-agent index --force-reindex
 ```
 
 ### 2. Query Documents
 
 ```bash
-# Single query
+# Single query (uses Zhipu GLM-4-Air by default)
 uv run eco-policy-agent query "What are the data protection provisions?"
+
+# Use a specific LLM
+uv run eco-policy-agent query "digital trade" --model-platform OPENAI --model-type GPT_4O
+
+# Use a specific search method
+uv run eco-policy-agent query "Article 15" --search-method bm25
+
+# Print context/search explanation instead of an LLM answer
+uv run eco-policy-agent query "digital trade" --explain
 
 # Interactive mode
 uv run eco-policy-agent interactive
-
-# Show search explanation instead of answer
-uv run eco-policy-agent query "digital trade" --explain
-
-# Use specific search method
-uv run eco-policy-agent query "Article 15" --search-method bm25
 ```
+
+**Available model platforms:** `ZHIPU`, `OPENAI`
+
+**Available model types:**
+- Zhipu: `GLM_4_AIR` (default), `GLM_4`, `GLM_3_TURBO`, `GLM_4_PLUS`, `GLM_4_AIRX`
+- OpenAI: `GPT_4O`, `GPT_4O_MINI`, `GPT_3_5_TURBO`
+
+**Interactive mode commands:** `/stats`, `/alpha <value>`, `/compare <question>`, `/quit`
 
 ### 3. System Statistics
 
@@ -132,6 +150,7 @@ uv run eco-policy-agent stats
 ```python
 from eco_policy_agent.rag.pipeline import RAGPipeline
 from eco_policy_agent.agents.policy_agent import PolicyDocumentAgent
+from camel.types import ModelType, ModelPlatformType
 
 # Initialize pipeline
 pipeline = RAGPipeline(
@@ -144,61 +163,90 @@ pipeline = RAGPipeline(
 pipeline.index_documents(["data/raw/agreement.pdf"])
 
 # Query the system
-agent = PolicyDocumentAgent(rag_pipeline=pipeline)
+agent = PolicyDocumentAgent(
+    rag_pipeline=pipeline,
+    model_type=ModelType.GLM_4_AIR,
+    model_platform=ModelPlatformType.ZHIPU,
+)
 answer = agent.query("What are the dispute resolution mechanisms?")
 print(answer)
 ```
 
-#### Enhanced Pipeline (Recommended)
+#### Enhanced Pipeline
 
 ```python
 from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 
-# Initialize with all enhancements
 pipeline = EnhancedRAGPipeline(
     embedding_model="all-MiniLM-L6-v2",
     chunk_size=512,
-    # Enable enhanced features
-    use_query_expansion=True,   # +10-15% recall
-    use_multi_query=True,        # +15-20% recall
-    use_reranking=True,          # +12-18% precision
-    reranking_strategy="adaptive",
-    use_cache=True,              # 10-100x faster (cached queries)
-    cache_type="semantic",
+    use_query_expansion=True,
+    use_multi_query=False,
+    use_reranking=True,
+    reranking_strategy="adaptive",  # "hybrid" | "diversity" | "combined" | "adaptive"
+    use_cache=True,
+    cache_type="semantic",           # "semantic" | "exact"
 )
 
-# Index and query
 pipeline.index_documents(["data/raw/agreement.pdf"])
+
+# Standard query
 results = pipeline.query("What are the data protection requirements?")
 
-# Compare different strategies
+# Query with explanation of features used
+details = pipeline.query_with_explanation("digital trade", top_k=5)
+
+# Compare five retrieval strategies side by side
 comparison = pipeline.compare_strategies("digital trade")
-print(comparison)
 ```
 
-### CLI Interactive Mode
+#### Using Presets
 
-```bash
-$ uv run eco-policy-agent interactive
+```python
+from eco_policy_agent.rag.presets import (
+    BALANCED, FAST_PERFORMANCE, HIGH_QUALITY,
+    DOMAIN_SPECIFIC, KEYWORD_FOCUSED, SEMANTIC_FOCUSED, MINIMAL,
+)
+from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
 
-Question: What are the data protection requirements?
+pipeline = EnhancedRAGPipeline(**BALANCED.settings)
+```
 
-=== Answer ===
+#### LCEL Integration
 
-The agreement establishes several data protection requirements:
+`RAGPipeline` exposes LangChain-compatible LCEL runnables:
 
-**Details**: According to Article X, parties must ensure...
+```python
+# Retrieve documents as a runnable
+retriever = pipeline.as_langchain_retriever(method="hybrid")
 
-**Citations**: Article 15.2, Section 3
+# Build a full RAG chain with your own LLM
+from langchain_openai import ChatOpenAI
+llm = ChatOpenAI(model="gpt-4o")
+rag_chain = pipeline.build_rag_chain(llm, method="hybrid", top_k=5)
+answer = rag_chain.invoke("What is the digital trade scope?")
+```
 
-Question: /stats
-=== System Statistics ===
-indexed_documents: 1
-vector_store:
-  count: 127
+#### Multi-Database Manager
 
-Question: /quit
-Goodbye!
+```python
+from eco_policy_agent.rag.database_manager import DatabaseManager
+
+manager = DatabaseManager(base_path="data/databases")
+
+# Create a named database
+config = manager.create_database(
+    name="US-Japan Trade Agreement",
+    embedding_model="all-MiniLM-L6-v2",
+    chunking_strategy="hierarchical",
+    chunk_size=512,
+    chunk_overlap=50,
+    use_enhanced=True,
+)
+
+# List all databases
+for db in manager.list_databases():
+    print(db.name, db.db_id)
 ```
 
 ## Project Structure
@@ -207,71 +255,100 @@ Goodbye!
 eco-policy-agent/
 ├── src/eco_policy_agent/
 │   ├── rag/                      # RAG system components
-│   │   ├── pipeline.py           # Main RAG pipeline
-│   │   ├── enhanced_pipeline.py  # ✨ Enhanced pipeline with new features
-│   │   ├── chunker.py            # Document chunking strategies
+│   │   ├── pipeline.py           # Base RAG pipeline (LCEL chains)
+│   │   ├── enhanced_pipeline.py  # Enhanced pipeline with expansion/rerank/cache
+│   │   ├── chunker.py            # Chunking strategies
 │   │   ├── embeddings.py         # Embedding model wrapper
-│   │   ├── vector_store.py       # ChromaDB vector database
-│   │   ├── bm25.py               # BM25 keyword search
-│   │   ├── hybrid_search.py      # Hybrid vector + BM25
-│   │   ├── query_expansion.py    # ✨ Query expansion
-│   │   ├── reranker.py           # ✨ Result reranking
-│   │   └── cache.py              # ✨ Query caching
-│   ├── agents/                   # CamelAI agents
-│   │   └── policy_agent.py       # Policy document agent
-│   ├── utils/                    # Utilities
-│   │   └── pdf_parser.py         # PDF parsing with structure
-│   └── cli.py                    # Command-line interface
-├── tests/                        # Tests
+│   │   ├── vector_store.py       # ChromaDB vector store
+│   │   ├── bm25.py               # BM25 keyword index
+│   │   ├── hybrid_search.py      # Legacy hybrid search utility
+│   │   ├── database_manager.py   # Multi-database management
+│   │   ├── query_expansion.py    # Query expansion & multi-query
+│   │   ├── reranker.py           # Reranking strategies
+│   │   ├── cache.py              # Exact and semantic query cache
+│   │   ├── presets.py            # Pipeline configuration presets
+│   │   ├── filters.py            # Metadata filters
+│   │   └── evaluation.py         # IR evaluation metrics
+│   ├── agents/
+│   │   └── policy_agent.py       # CamelAI policy document agent
+│   ├── utils/
+│   │   └── pdf_parser.py         # Structure-aware PDF parser
+│   ├── web_app.py                # Streamlit multi-database UI
+│   └── cli.py                    # CLI entry point
+├── tests/
 │   ├── test_rag_system.py        # Unit tests
-│   ├── test_evaluation.py        # Evaluation scripts
-│   └── test_basic_functionality.py  # Integration test
-├── examples/                     # Usage examples
-│   ├── complete_workflow.py      # Full workflow demo
-│   └── enhanced_features_demo.py # ✨ Enhanced features demo
-├── docs/                         # Documentation
-│   ├── ARCHITECTURE.md           # Architecture decisions
-│   ├── IMPLEMENTATION_SUMMARY.md # Initial implementation
-│   └── ENHANCEMENTS.md           # ✨ Enhancement details
-├── data/                         # Data directory
-│   ├── raw/                      # Source PDFs
-│   └── processed/                # Processed data
-└── pyproject.toml                # Project configuration
+│   ├── test_basic_functionality.py  # Integration smoke tests
+│   ├── test_evaluation.py        # Quality evaluation (requires --pdf)
+│   └── e2e/                      # End-to-end tests
+├── examples/
+│   ├── complete_workflow.py      # Full workflow without LLM
+│   ├── enhanced_features_demo.py # Enhanced retrieval demo
+│   └── run_australia_singapore.ipynb  # Jupyter notebook example
+├── data/
+│   ├── raw/                      # Place source PDFs here
+│   └── databases/                # Per-database storage (web app)
+│       ├── registry.json
+│       └── {db_id}/              # config, chroma_db, bm25_index, history
+└── pyproject.toml
 ```
 
 ## Configuration
 
 ### Chunking Strategies
 
-- **`hierarchical`** (default): Preserves document structure
-- **`fixed_size`**: Fixed-size chunks with overlap
-- **`semantic`**: Sentence and paragraph boundaries
-- **`hybrid`**: Combines hierarchical + semantic
+| Strategy | Description |
+|---|---|
+| `hierarchical` (default) | Operates section-by-section, preserving document structure |
+| `fixed_size` | Fixed character chunks with overlap; fast and predictable |
+| `semantic` | Respects sentence and paragraph boundaries |
+| `hybrid` | Hierarchical + semantic combined |
 
 ### Search Methods
 
-- **`hybrid`** (default): Combines vector + BM25 (recommended)
-- **`vector`**: Pure semantic similarity search
-- **`bm25`**: Pure keyword search
+| Method | Description |
+|---|---|
+| `hybrid` (default) | EnsembleRetriever combining vector + BM25 |
+| `vector` | Pure semantic similarity via ChromaDB |
+| `bm25` | Pure keyword search |
 
-### Tuning Parameters
+### Hybrid Alpha
+
+`hybrid_alpha` controls the vector vs. BM25 weighting in the ensemble retriever:
 
 ```python
-# For semantic queries (concepts, themes)
-pipeline.hybrid_searcher.set_alpha(0.7)
-
-# For specific queries (names, numbers, articles)
-pipeline.hybrid_searcher.set_alpha(0.3)
-
-# Default balanced approach
-pipeline.hybrid_searcher.set_alpha(0.5)
+pipeline.set_hybrid_alpha(0.7)  # semantic-heavy (concepts, themes)
+pipeline.set_hybrid_alpha(0.3)  # keyword-heavy (names, article numbers)
+pipeline.set_hybrid_alpha(0.5)  # balanced (default)
 ```
+
+### Reranking Strategies
+
+| Strategy | Description |
+|---|---|
+| `adaptive` (default) | Auto-selects based on query characteristics |
+| `hybrid` | Weighted blend: relevance score + keyword coverage + length |
+| `diversity` | MMR-based for diverse, non-redundant results |
+| `combined` | Applies hybrid scoring then diversity filtering |
+
+### Configuration Presets
+
+| Preset | Name | Best For |
+|---|---|---|
+| `BALANCED` | `balanced` | General use (recommended starting point) |
+| `FAST_PERFORMANCE` | `fast_performance` | Speed-critical applications |
+| `HIGH_QUALITY` | `high_quality` | Maximum retrieval quality |
+| `DOMAIN_SPECIFIC` | `domain_specific` | Policy and legal documents (BM25-biased) |
+| `KEYWORD_FOCUSED` | `keyword_focused` | Article/clause lookups |
+| `SEMANTIC_FOCUSED` | `semantic_focused` | Conceptual/thematic questions |
+| `MINIMAL` | `minimal` | Baseline RAG without enhanced features |
 
 ### Embedding Models
 
-- **`all-MiniLM-L6-v2`** (default): Fast, lightweight (80MB)
-- **`all-mpnet-base-v2`**: Higher quality, slower (420MB)
-- **`paraphrase-multilingual-MiniLM-L12-v2`**: Multilingual support
+| Model | Size | Notes |
+|---|---|---|
+| `all-MiniLM-L6-v2` (default) | ~80 MB | Fast, lightweight |
+| `all-mpnet-base-v2` | ~420 MB | Higher quality, slower |
+| `paraphrase-multilingual-MiniLM-L12-v2` | ~470 MB | Multilingual support |
 
 ## Development
 
@@ -287,17 +364,17 @@ uv add <package-name>
 # Unit tests
 uv run pytest tests/test_rag_system.py -v
 
-# Evaluation
+# Integration smoke tests
+uv run pytest tests/test_basic_functionality.py -v
+
+# Quality evaluation (requires a PDF)
 uv run python tests/test_evaluation.py --pdf data/raw/document.pdf
 ```
 
 ### Code Quality
 
 ```bash
-# Type checking
 uv run mypy src/
-
-# Linting
 uv run ruff check src/
 ```
 
@@ -308,15 +385,11 @@ Typical performance on CPU (single 20-page PDF):
 - **Indexing**: ~30-60 seconds
 - **Query latency**: ~150ms (hybrid search)
 - **Answer generation**: ~2-5 seconds (depends on LLM)
+- **Cached query**: ~1-5ms (exact cache) / ~50ms (semantic cache)
 
-Storage requirements:
-- ~75-300KB per document for vectors
-- Chunks: ~50-200 chunks per 20-page PDF
-
-## Documentation
-
-- [Architecture Documentation](docs/ARCHITECTURE.md) - Design decisions and trade-offs
-- [TODO.md](TODO.md) - Implementation roadmap
+Storage per database:
+- ~75-300 KB for vector embeddings
+- ~50-200 chunks per 20-page PDF
 
 ## License
 
@@ -324,11 +397,11 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## References
 
-This system is built on:
-- **CamelAI**: Agent framework for AI systems
+- **CamelAI**: Agent framework for multi-agent AI systems
 - **ChromaDB**: Open-source vector database
+- **LangChain**: LCEL chains, retrievers, and integrations
 - **sentence-transformers**: Pretrained embedding models
-- **rank-bm25**: BM25 implementation
+- **rank-bm25**: BM25 keyword search implementation
 
 ## Contributing
 

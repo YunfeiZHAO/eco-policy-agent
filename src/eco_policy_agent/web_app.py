@@ -637,7 +637,7 @@ def _show_results(threshold: float) -> None:
 
     for i, result in enumerate(results, 1):
         rid = result.get("id", str(i))
-        score = result.get("score") or 0.0
+        score = result.get("final_score") or 0.0
         ann = record.annotations.get(rid)
         is_below = score < threshold
 

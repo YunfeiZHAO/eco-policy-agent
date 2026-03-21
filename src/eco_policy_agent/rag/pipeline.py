@@ -321,12 +321,15 @@ class RAGPipeline:
         for doc in docs[:top_k]:
             meta = dict(doc.metadata or {})
             score = meta.pop("relevance_score", None) or meta.pop("score", None)
+            rerank_score = meta.get("rerank_score")
+            final_score = rerank_score if rerank_score is not None else score
             results.append(
                 {
                     "id": meta.get("chunk_id") or meta.get("id"),
                     "content": doc.page_content,
                     "metadata": meta,
                     "score": score,
+                    "final_score": final_score,
                 }
             )
         return results

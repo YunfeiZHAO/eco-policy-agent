@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -95,19 +94,10 @@ class EnhancedRAGPipeline(RAGPipeline):
         """
         _top_k = top_k or self._default_top_k
 
-        if self.use_reranking:
-            self._ensure_retrievers()
-            self._reranker.top_k = _top_k
-            compress_retriever = ContextualCompressionRetriever(
-                base_compressor=self._reranker,
-                base_retriever=self.as_langchain_retriever(method),
-            )
-        else:
-            compress_retriever = None
-
         # Capture refs so the @chain closure is self-contained
         pipeline = self
         cache = self._cache
+        reranker = self._reranker if self.use_reranking else None
 
         @chain
         def enhanced_retrieve(query: str) -> List[Document]:
@@ -119,6 +109,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                     return pipeline._results_to_docs(cached[:_top_k])
 
             # 2. Retrieve with optional expansion
+            pipeline._ensure_retrievers()
             base_ret = pipeline.as_langchain_retriever(method)
             if pipeline.use_multi_query:
                 def _fn(q, n): return pipeline._docs_to_results(base_ret.invoke(q), n)
@@ -139,9 +130,10 @@ class EnhancedRAGPipeline(RAGPipeline):
             else:
                 docs = base_ret.invoke(query)[:_top_k * 2]
 
-            # 3. Rerank
-            if pipeline.use_reranking:
-                docs = compress_retriever.invoke(query)[:_top_k]
+            # 3. Rerank the already-retrieved docs (no second retrieval)
+            if reranker and docs:
+                reranker.top_k = _top_k
+                docs = list(reranker.compress_documents(docs, query))[:_top_k]
             else:
                 docs = docs[:_top_k]
 
