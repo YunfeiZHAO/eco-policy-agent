@@ -92,7 +92,7 @@ def query_command(args) -> None:
         print("Rebuilding BM25 index from vector store...")
         results = pipeline.vector_store.get_all_documents()
         pipeline.bm25_search.index_documents(results)
-        pipeline._build_langchain_retrievers()
+        pipeline._ensure_retrievers()
         print(f"BM25 index ready with {len(results)} documents")
 
 
