@@ -1,90 +1,73 @@
 """
-Embedding models for document vectorization.
+Embedding models for document vectorization built on LangChain.
 
-This module provides a wrapper around various embedding models,
-primarily focusing on local Hugging Face models for privacy and cost efficiency.
+``EmbeddingModel`` is itself a LangChain ``Embeddings`` subclass, so it can be
+passed directly to any component that accepts an ``Embeddings`` object
+(Chroma, FAISS, retrievers, chains …) without any bridge property::
+
+    model = EmbeddingModel()
+    vectorstore = Chroma(embedding_function=model, ...)
 """
 
-from typing import List, Union
-from sentence_transformers import SentenceTransformer
-import numpy as np
-from pathlib import Path
+from __future__ import annotations
+
 import hashlib
+from pathlib import Path
+from typing import List, Union
+
+import numpy as np
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_core.embeddings import Embeddings
 
 
-class EmbeddingModel:
-    """
-    Wrapper for embedding models with caching and batch processing.
+class EmbeddingModel(Embeddings):
+    """LangChain-native embedding model backed by a HuggingFace sentence-transformer.
 
-    Model Selection:
-    - Default: 'all-MiniLM-L6-v2'
-      * Fast, lightweight (80MB)
-      * Good quality for general text
-      * 384 dimensions (compact)
-      * ~20M params, efficient inference
-
-    - Alternative models for evaluation:
-      * 'all-mpnet-base-v2': Higher quality, slower (420MB, 768 dims)
-      * 'paraphrase-multilingual-MiniLM-L12-v2': Multilingual support
-      * 'e5-base-v2': Good for retrieval tasks
-
-    Rationale for default choice:
-    - Speed important for processing large policy documents
-    - Sufficient quality for legal/policy text retrieval
-    - Low memory footprint allows running on consumer hardware
-    - Good balance between precision and recall
+    Extends ``langchain_core.embeddings.Embeddings`` so instances can be
+    passed directly wherever LangChain expects an ``Embeddings`` object.
     """
 
     def __init__(
         self,
         model_name: str = "all-MiniLM-L6-v2",
         device: str = "cpu",
-        cache_dir: str = None,
-    ):
-        """
-        Initialize the embedding model.
-
-        Args:
-            model_name: Hugging Face model name or path
-            device: Device to run inference on ('cpu' or 'cuda')
-            cache_dir: Directory to cache downloaded models
-        """
+        cache_dir: str | None = None,
+    ) -> None:
         self.model_name = model_name
         self.device = device
 
-        print(f"Loading embedding model: {model_name}")
-        self.model = SentenceTransformer(
-            model_name,
-            device=device,
-            cache_folder=cache_dir
+        model_kwargs: dict = {"device": device}
+        if cache_dir:
+            model_kwargs["cache_folder"] = cache_dir
+
+        # Embeddings are L2-normalised so cosine similarity == dot product
+        self._hf = HuggingFaceEmbeddings(
+            model_name=model_name,
+            model_kwargs=model_kwargs,
+            encode_kwargs={"normalize_embeddings": True},
         )
-        self.embedding_dim = self.model.get_sentence_embedding_dimension()
-        print(f"Model loaded. Embedding dimension: {self.embedding_dim}")
+        self.embedding_dim: int = self._hf.client.get_sentence_embedding_dimension()
+
+    # ── LangChain Embeddings interface ────────────────────────────────
+
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        """Embed a list of documents (required by LangChain)."""
+        return self._hf.embed_documents(texts)
+
+    def embed_query(self, text: str) -> List[float]:
+        """Embed a single query string (required by LangChain)."""
+        return self._hf.embed_query(text)
+
+    # ── Convenience helpers ───────────────────────────────────────────
 
     def embed(self, texts: Union[str, List[str]]) -> np.ndarray:
-        """
-        Generate embeddings for input text(s).
-
-        Args:
-            texts: Single text string or list of strings
-
-        Returns:
-            Embedding vector or matrix of shape (n_texts, embedding_dim)
-        """
-        single_input = isinstance(texts, str)
-        if single_input:
+        """Embed one string or a list of strings; return a numpy array."""
+        single = isinstance(texts, str)
+        if single:
             texts = [texts]
-
-        embeddings = self.model.encode(
-            texts,
-            convert_to_numpy=True,
-            show_progress_bar=len(texts) > 100,
-            normalize_embeddings=True  # L2 normalization for better similarity
-        )
-
-        if single_input:
-            return embeddings[0]
-        return embeddings
+        vecs = self.embed_documents(texts)
+        arr = np.array(vecs, dtype=np.float32)
+        return arr[0] if single else arr
 
     def embed_batch(
         self,
@@ -92,54 +75,46 @@ class EmbeddingModel:
         batch_size: int = 32,
         show_progress: bool = True,
     ) -> np.ndarray:
-        """
-        Generate embeddings for a batch of texts efficiently.
+        """Batch-embed texts in chunks of ``batch_size`` and return a 2-D numpy array.
 
         Args:
-            texts: List of text strings
-            batch_size: Batch size for inference
-            show_progress: Whether to show progress bar
-
-        Returns:
-            Matrix of shape (len(texts), embedding_dim)
+            texts: Texts to embed.
+            batch_size: Number of texts per embedding call.
+            show_progress: Show a tqdm progress bar (requires tqdm; silently
+                skipped if not installed).
         """
-        return self.model.encode(
-            texts,
-            batch_size=batch_size,
-            convert_to_numpy=True,
-            show_progress_bar=show_progress,
-            normalize_embeddings=True
-        )
+        batches = [texts[i : i + batch_size] for i in range(0, len(texts), batch_size)]
+
+        if show_progress:
+            try:
+                from tqdm import tqdm
+                batches = tqdm(batches, desc="Embedding", unit="batch")
+            except ImportError:
+                pass
+
+        results = [
+            np.array(self.embed_documents(batch), dtype=np.float32)
+            for batch in batches
+        ]
+        return np.vstack(results) if results else np.empty((0, self.embedding_dim), dtype=np.float32)
 
     def get_similarity(
         self,
         query_embedding: np.ndarray,
         document_embeddings: np.ndarray,
     ) -> np.ndarray:
-        """
-        Calculate cosine similarity between query and documents.
-
-        Args:
-            query_embedding: Query vector of shape (embedding_dim,)
-            document_embeddings: Document vectors of shape (n_docs, embedding_dim)
-
-        Returns:
-            Similarity scores of shape (n_docs,)
-        """
-        # Cosine similarity with normalized embeddings is just dot product
+        """Cosine similarity (valid because embeddings are L2-normalised)."""
         return np.dot(document_embeddings, query_embedding)
 
     def get_embedding_dim(self) -> int:
-        """Return the embedding dimension."""
         return self.embedding_dim
 
     def get_model_info(self) -> dict:
-        """Return information about the model."""
         return {
             "model_name": self.model_name,
             "embedding_dim": self.embedding_dim,
             "device": self.device,
-            "max_seq_length": self.model.max_seq_length,
+            "max_seq_length": getattr(self._hf.client, "max_seq_length", None),
         }
 
 
@@ -154,40 +129,14 @@ class EmbeddingCache:
     """
 
     def __init__(self, cache_dir: str = "data/embeddings_cache"):
-        """
-        Initialize the embedding cache.
-
-        Args:
-            cache_dir: Directory to store cached embeddings
-        """
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
     def get_cache_key(self, text: str, model_name: str) -> str:
-        """
-        Generate a cache key for the text and model.
-
-        Args:
-            text: Input text
-            model_name: Name of embedding model
-
-        Returns:
-            Cache key (hash)
-        """
         content = f"{model_name}:{text}"
         return hashlib.md5(content.encode()).hexdigest()
 
     def get(self, text: str, model_name: str) -> np.ndarray | None:
-        """
-        Retrieve cached embedding if available.
-
-        Args:
-            text: Input text
-            model_name: Name of embedding model
-
-        Returns:
-            Cached embedding or None
-        """
         key = self.get_cache_key(text, model_name)
         cache_file = self.cache_dir / f"{key}.npy"
 
@@ -195,26 +144,16 @@ class EmbeddingCache:
             try:
                 return np.load(cache_file)
             except Exception:
-                # Cache corrupted, remove it
                 cache_file.unlink(missing_ok=True)
 
         return None
 
     def set(self, text: str, model_name: str, embedding: np.ndarray) -> None:
-        """
-        Store embedding in cache.
-
-        Args:
-            text: Input text
-            model_name: Name of embedding model
-            embedding: Embedding vector
-        """
         key = self.get_cache_key(text, model_name)
         cache_file = self.cache_dir / f"{key}.npy"
         np.save(cache_file, embedding)
 
     def clear(self) -> None:
-        """Clear all cached embeddings."""
         for file in self.cache_dir.glob("*.npy"):
             file.unlink()
 
@@ -225,48 +164,23 @@ def evaluate_embedding_quality(
     relevant_docs: List[List[str]],
     corpus: List[str],
 ) -> dict:
-    """
-    Evaluate embedding model quality using retrieval metrics.
-
-    Metrics:
-    - Recall@k: Percentage of relevant docs found in top k
-    - MRR (Mean Reciprocal Rank): Average of 1/rank of first relevant doc
-    - Precision@k: Precision of top k results
-
-    Args:
-        model: Embedding model to evaluate
-        queries: List of query strings
-        relevant_docs: List of lists of relevant doc indices for each query
-        corpus: List of all documents
-
-    Returns:
-        Dictionary of evaluation metrics
-    """
-    # Embed all documents
+    """Evaluate embedding quality using simple retrieval metrics."""
     corpus_embeddings = model.embed_batch(corpus)
 
     results = {"recall_at_1": [], "recall_at_5": [], "recall_at_10": [], "mrr": []}
 
     for query, relevant in zip(queries, relevant_docs):
-        # Embed query
         query_emb = model.embed(query)
-
-        # Get similarities
         scores = model.get_similarity(query_emb, corpus_embeddings)
+        ranked_indices = np.argsort(-scores)
 
-        # Sort by score
-        ranked_indices = np.argsort(-scores)  # Descending
-
-        # Calculate metrics
         relevant_set = set(relevant)
 
-        # Recall@k
         for k in [1, 5, 10]:
             retrieved = set(ranked_indices[:k])
             recall = len(retrieved & relevant_set) / len(relevant_set) if relevant_set else 0
             results[f"recall_at_{k}"].append(recall)
 
-        # MRR
         for rank, idx in enumerate(ranked_indices, start=1):
             if idx in relevant_set:
                 results["mrr"].append(1.0 / rank)
@@ -274,5 +188,4 @@ def evaluate_embedding_quality(
         else:
             results["mrr"].append(0.0)
 
-    # Average results
     return {k: np.mean(v) for k, v in results.items()}

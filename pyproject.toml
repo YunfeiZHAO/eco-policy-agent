@@ -3,12 +3,16 @@ name = "eco-policy-agent"
 version = "0.1.0"
 description = "Build agent for economy policy documents"
 authors = [
-    { name = "copilot-swe-agent[bot]", email = "198982749+Copilot@users.noreply.github.com" }
+    { name = "yunfei", email = "moizhaoyunfei@gmail.com" },
 ]
 requires-python = ">=3.12"
 dependencies = [
     "camel-ai>=0.2.82",
     "chromadb>=0.6.0",
+    "langchain>=0.3.0",
+    "langchain-community>=0.3.0",
+    "langchain-text-splitters>=0.3.0",
+    "langchain-chroma>=0.1.1",
     "sentence-transformers>=3.0.0",
     "PyPDF2>=3.0.0",
     "pypdf>=5.0.0",
@@ -17,7 +21,11 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "streamlit>=1.53.1",
     "plotly>=5.0.0",
-    "watchdog>=6.0.0",
+    "spacy>=3.8.11",
+    "ipykernel>=7.2.0",
+    "pip>=26.0.1",
+    "langchain-openai>=1.1.11",
+    "langchain-google-genai>=4.2.1",
 ]
 
 [project.scripts]
@@ -26,3 +34,8 @@ eco-policy-agent = "eco_policy_agent:main"
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+]

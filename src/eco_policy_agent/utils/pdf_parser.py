@@ -1,236 +1,195 @@
 """
-PDF document parser for policy agreements.
+PDF document parser for policy agreements -- LangChain native.
 
-This module handles parsing PDF documents while preserving document structure
-for hierarchical chunking strategies.
+Returns LangChain ``Document`` objects directly so the output plugs
+straight into any downstream splitter, retriever or LCEL chain.
+
+Each ``Document`` represents one detected section of the PDF.
+All document- and section-level information lives in ``metadata``::
+
+    {
+        "source":          str,   # absolute path to the PDF
+        "document_title":  str,   # title of the overall PDF
+        "section_title":   str,   # heading of this section
+        "section_level":   int,   # 0 = root, 1 = article/chapter, 2+ = sub
+        "page_num":        int,   # page where this section starts
+        "chunk_type":      str,   # "section" or "document" (fallback)
+    }
+
+``PDFStructureLoader`` wraps the parser with the standard ``BaseLoader``
+interface so it works as a drop-in loader in LangChain pipelines::
+
+    from eco_policy_agent.utils.pdf_parser import PDFStructureLoader
+
+    loader = PDFStructureLoader("agreement.pdf")
+    docs   = loader.load()                   # List[Document]
+    splits = splitter.split_documents(docs)  # further splitting
 """
 
+from __future__ import annotations
+
+import re
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Iterator, List
+
 import pypdf
-from dataclasses import dataclass
-
-
-@dataclass
-class DocumentSection:
-    """Represents a section of the document with hierarchical information."""
-    level: int  # 0 for document root, 1 for main sections, 2 for subsections, etc.
-    title: str
-    content: str
-    page_num: int
-    metadata: Dict[str, Any]
-
-
-@dataclass
-class ParsedDocument:
-    """Represents a fully parsed PDF document."""
-    source_path: str
-    title: str
-    sections: List[DocumentSection]
-    full_text: str
-    metadata: Dict[str, Any]
+from langchain_core.document_loaders.base import BaseLoader
+from langchain_core.documents import Document
 
 
 class PDFParser:
+    """Structure-aware PDF parser that returns LangChain Documents.
+
+    Each call to ``parse()`` yields one ``Document`` per detected section.
+    Falls back to a single full-text Document when no structure is found.
     """
-    Parser for PDF documents with structure awareness.
 
-    This parser extracts text from PDFs and attempts to identify document structure
-    (sections, subsections, etc.) based on formatting patterns common in policy documents.
-    """
+    # (regex pattern, heading level) pairs tried in order
+    _SECTION_PATTERNS: list[tuple[str, int]] = [
+        (r"^Article\s+[IVX]+", 1),
+        (r"^Chapter\s+[IVX]+", 1),
+        (r"^Section\s+\d+", 2),
+        (r"^\d+\.\d+\.\s+", 3),
+        (r"^\d+\.\s+", 2),
+        (r"^[A-Z]{3,}$", 2),
+    ]
 
-    def __init__(self, detect_structure: bool = True):
-        """
-        Initialize the PDF parser.
-
-        Args:
-            detect_structure: Whether to attempt automatic structure detection
-        """
+    def __init__(self, detect_structure: bool = True) -> None:
         self.detect_structure = detect_structure
 
-    def parse(self, pdf_path: str | Path) -> ParsedDocument:
-        """
-        Parse a PDF document and extract its structure.
+    # ── public API ────────────────────────────────────────────────────
 
-        Args:
-            pdf_path: Path to the PDF file
+    def parse(self, pdf_path: str | Path) -> List[Document]:
+        """Parse *pdf_path* and return one Document per detected section.
 
-        Returns:
-            ParsedDocument containing the document structure and content
+        Falls back to a single Document containing the full text when no
+        sections are detected.
         """
         pdf_path = Path(pdf_path)
         if not pdf_path.exists():
             raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
         reader = pypdf.PdfReader(str(pdf_path))
-        full_text = ""
-        sections = []
-
-        # Extract text page by page
-        for page_num, page in enumerate(reader.pages, start=1):
-            page_text = page.extract_text()
-            full_text += page_text + "\n\n"
-
-            if self.detect_structure:
-                # Try to identify sections based on common patterns
-                page_sections = self._extract_sections_from_page(
-                    page_text, page_num
-                )
-                sections.extend(page_sections)
-
-        # Get document title from first page or filename
+        source = str(pdf_path)
         title = self._extract_title(reader, pdf_path)
 
-        # If no structure detected, create a single root section
+        sections: List[Document] = []
+        if self.detect_structure:
+            for page_num, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text() or ""
+                sections.extend(
+                    self._extract_section_docs(page_text, page_num, source, title)
+                )
+
+        # Fallback: single document with all text
         if not sections:
+            full_text = "".join(
+                (p.extract_text() or "") + "\n\n" for p in reader.pages
+            ).strip()
             sections = [
-                DocumentSection(
-                    level=0,
-                    title=title,
-                    content=full_text.strip(),
-                    page_num=1,
-                    metadata={"source": str(pdf_path)}
+                Document(
+                    page_content=full_text,
+                    metadata={
+                        "source": source,
+                        "document_title": title,
+                        "section_title": title,
+                        "section_level": 0,
+                        "page_num": 1,
+                        "chunk_type": "document",
+                        "num_pages": len(reader.pages),
+                    },
                 )
             ]
 
-        return ParsedDocument(
-            source_path=str(pdf_path),
-            title=title,
-            sections=sections,
-            full_text=full_text.strip(),
-            metadata={
-                "num_pages": len(reader.pages),
-                "source": str(pdf_path)
-            }
-        )
-
-    def _extract_sections_from_page(
-        self, page_text: str, page_num: int
-    ) -> List[DocumentSection]:
-        """
-        Extract sections from a page of text.
-
-        This uses common patterns in policy documents to identify section headings.
-        Patterns include:
-        - Article/Chapter/Section keywords
-        - Numbered sections (1., 2., etc.)
-        - All-caps or bold-style headings
-
-        Args:
-            page_text: Text content of the page
-            page_num: Page number
-
-        Returns:
-            List of DocumentSection objects
-        """
-        sections = []
-        lines = page_text.split("\n")
-
-        current_section = None
-        current_content = []
-
-        # Common patterns for section headings in policy documents
-        section_patterns = [
-            "^Article\\s+[IVX]+",  # Article I, Article II, etc.
-            "^Section\\s+\\d+",     # Section 1, Section 2, etc.
-            "^Chapter\\s+[IVX]+",   # Chapter I, Chapter II, etc.
-            "^\\d+\\.\\s+",         # 1., 2., 3. (numbered sections)
-            "^\\d+\\.\\d+\\.\\s+",  # 1.1, 1.2 (subsections)
-            "^[A-Z]+$",             # All caps words (likely headings)
-        ]
-
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-
-            # Check if this line is a section heading
-            is_heading = False
-            heading_level = 1
-
-            for pattern in section_patterns:
-                import re
-                if re.match(pattern, line, re.IGNORECASE):
-                    is_heading = True
-                    # Determine level based on pattern
-                    if "Article" in pattern or "Chapter" in pattern:
-                        heading_level = 1
-                    elif "Section" in pattern or re.match("^\\d+\\.\\s+", line):
-                        heading_level = 2
-                    elif re.match("^\\d+\\.\\d+\\.\\s+", line):
-                        heading_level = 3
-                    else:
-                        heading_level = 2
-                    break
-
-            if is_heading:
-                # Save previous section if exists
-                if current_section:
-                    sections.append(DocumentSection(
-                        level=current_section["level"],
-                        title=current_section["title"],
-                        content="\n".join(current_content).strip(),
-                        page_num=page_num,
-                        metadata={}
-                    ))
-
-                # Start new section
-                current_section = {"title": line, "level": heading_level}
-                current_content = []
-            else:
-                if current_section is None:
-                    # Create root section if none exists
-                    current_section = {"title": "Content", "level": 0}
-                current_content.append(line)
-
-        # Don't forget the last section
-        if current_section:
-            sections.append(DocumentSection(
-                level=current_section["level"],
-                title=current_section["title"],
-                content="\n".join(current_content).strip(),
-                page_num=page_num,
-                metadata={}
-            ))
-
         return sections
 
-    def _extract_title(self, reader: pypdf.PdfReader, pdf_path: Path) -> str:
-        """
-        Extract the document title from the PDF.
-
-        Tries to get title from metadata, otherwise uses filename.
-
-        Args:
-            reader: PyPDF reader object
-            pdf_path: Path to the PDF file
-
-        Returns:
-            Document title
-        """
-        # Try PDF metadata first
-        if reader.metadata and reader.metadata.get("/Title"):
-            return reader.metadata.get("/Title")
-
-        # Fallback to filename
-        return pdf_path.stem.replace("_", " ").title()
-
-    def parse_multiple(self, pdf_paths: List[str | Path]) -> List[ParsedDocument]:
-        """
-        Parse multiple PDF documents.
-
-        Args:
-            pdf_paths: List of paths to PDF files
-
-        Returns:
-            List of ParsedDocument objects
-        """
-        documents = []
+    def parse_multiple(self, pdf_paths: List[str | Path]) -> List[Document]:
+        """Parse several PDFs and return a flat list of section Documents."""
+        docs: List[Document] = []
         for path in pdf_paths:
             try:
-                doc = self.parse(path)
-                documents.append(doc)
-            except Exception as e:
-                print(f"Warning: Failed to parse {path}: {e}")
+                docs.extend(self.parse(path))
+            except Exception as exc:
+                print(f"Warning: Failed to parse {path}: {exc}")
+        return docs
 
-        return documents
+    # ── internal helpers ──────────────────────────────────────────────
+
+    def _extract_section_docs(
+        self, page_text: str, page_num: int, source: str, doc_title: str
+    ) -> List[Document]:
+        sections: List[Document] = []
+        current_heading: dict | None = None
+        current_lines: List[str] = []
+
+        def _flush() -> None:
+            if current_heading is None:
+                return
+            content = "\n".join(current_lines).strip()
+            if content:
+                sections.append(
+                    Document(
+                        page_content=content,
+                        metadata={
+                            "source": source,
+                            "document_title": doc_title,
+                            "section_title": current_heading["title"],
+                            "section_level": current_heading["level"],
+                            "page_num": page_num,
+                            "chunk_type": "section",
+                        },
+                    )
+                )
+
+        for raw_line in page_text.split("\n"):
+            line = raw_line.strip()
+            if not line:
+                continue
+            level = self._heading_level(line)
+            if level is not None:
+                _flush()
+                current_heading = {"title": line, "level": level}
+                current_lines = []
+            else:
+                if current_heading is None:
+                    current_heading = {"title": "Content", "level": 0}
+                current_lines.append(line)
+
+        _flush()
+        return sections
+
+    def _heading_level(self, line: str) -> int | None:
+        for pattern, level in self._SECTION_PATTERNS:
+            if re.match(pattern, line, re.IGNORECASE):
+                return level
+        return None
+
+    @staticmethod
+    def _extract_title(reader: pypdf.PdfReader, pdf_path: Path) -> str:
+        if reader.metadata and reader.metadata.get("/Title"):
+            return str(reader.metadata["/Title"])
+        return pdf_path.stem.replace("_", " ").title()
+
+
+class PDFStructureLoader(BaseLoader):
+    """LangChain ``BaseLoader`` wrapper around ``PDFParser``.
+
+    Implements the standard `lazy_load` / `load` interface so it works
+    as a drop-in in any LangChain ingestion pipeline::
+
+        loader = PDFStructureLoader("data/raw/agreement.pdf")
+        docs   = loader.load()
+        splits = text_splitter.split_documents(docs)
+    """
+
+    def __init__(
+        self, file_path: str | Path, detect_structure: bool = True
+    ) -> None:
+        self.file_path = Path(file_path)
+        self._parser = PDFParser(detect_structure=detect_structure)
+
+    def lazy_load(self) -> Iterator[Document]:
+        yield from self._parser.parse(self.file_path)
+
+    def load(self) -> List[Document]:
+        return self._parser.parse(self.file_path)

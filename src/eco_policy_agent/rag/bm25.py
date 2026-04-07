@@ -6,14 +6,13 @@ search to complement vector similarity search in a hybrid approach.
 """
 
 from typing import List, Dict, Any
-import math
-import re
 from rank_bm25 import BM25Okapi
 import string
 
 
 class BM25Search:
     """
+    https://fr.wikipedia.org/wiki/Okapi_BM25
     BM25 keyword search for document retrieval.
 
     BM25 is a ranking function used by search engines to estimate
