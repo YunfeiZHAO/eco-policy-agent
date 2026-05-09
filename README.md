@@ -1,408 +1,398 @@
-# eco-policy-agent
+# schema-to-workforce
 
-RAG (Retrieval-Augmented Generation) system for querying economy and policy documents using CamelAI.
+Build a workforce-style multi-agent pipeline from a hand-designed schema.
 
-## Overview
+## Vision
 
-This project implements a complete RAG pipeline for analyzing policy documents, particularly trade agreements and economic policies. It combines:
+The goal of this project is to turn a hand-designed schema into an executable multi-agent workflow.
 
-- **Semantic Search**: Vector-based similarity search using sentence-transformers
-- **Keyword Search**: BM25 algorithm for exact term matching
-- **Hybrid Retrieval**: Combines both approaches for optimal results
-- **CamelAI Agent**: Intelligent question answering with context awareness
-- **Structure-Aware Processing**: Preserves document hierarchy for better retrieval
+Instead of hard-coding agent roles, routing logic, and tool sequences directly in Python, the user defines a schema that describes:
 
-## Features
+- the workforce objective
+- the available agent roles
+- each agent's inputs and outputs
+- dependencies between agents
+- execution order, fan-out, and merge points
+- shared memory, validation, and retry policies
 
-### Core Features
-- 📄 **PDF Parsing**: Automatic structure detection from policy documents
-- 🔪 **Hierarchical Chunking**: Multiple strategies (hierarchical, fixed-size, semantic, hybrid)
-- 🔍 **Hybrid Search**: Combines vector similarity + BM25 for better recall
-- 🤖 **CamelAI Integration**: Intelligent agent with policy analysis expertise
-- 💾 **Local Embeddings**: Privacy-focused local models (sentence-transformers)
-- 🌐 **Web UI**: Multi-database Streamlit interface with annotations and query history
-- 🎯 **Configurable**: Tunable parameters for different use cases
-- 🧪 **Well-Tested**: Comprehensive tests and evaluation scripts
+The runtime then compiles that schema into a workforce pipeline that can be executed, inspected, and refined.
 
-### Enhanced Features
-- 🚀 **Query Expansion**: Handles vocabulary mismatch with synonyms and abbreviations
-- 🔄 **Multi-Query Retrieval**: Aggregates results from query variants for comprehensive search
-- 📊 **Result Reranking**: Improves precision with adaptive reranking strategies
-- 💨 **Semantic Caching**: 10-100x faster for repeated/paraphrased queries
-- 🎯 **Adaptive Strategy**: Automatically selects best approach per query type
-- 🔍 **Metadata Filters**: Advanced filtering by source, page, section, word count, etc.
-- 📈 **Evaluation Metrics**: Comprehensive IR metrics (Precision, Recall, F1, MRR, NDCG, MAP)
-- ⚙️ **Configuration Presets**: 7 ready-to-use configurations for different scenarios
+## Core Idea
 
-## Architecture
+The schema is the source of truth.
 
+Given a hand-designed schema, the system should be able to:
+
+1. parse and validate the schema
+2. normalize it into an internal graph
+3. instantiate agents from role definitions
+4. wire message passing and shared state
+5. execute the graph with checkpoints, validation, and retries
+6. return both the final artifact and an execution trace
+
+## Target Use Cases
+
+- Generate a research workforce from a domain schema
+- Build document-processing pipelines from declarative agent definitions
+- Create planning, drafting, reviewing, and QA agent chains from a single config
+- Experiment with different workforce topologies without rewriting orchestration code
+- Inspect how schema changes affect execution paths, latency, and output quality
+
+## Proposed Architecture
+
+```text
+Hand-Designed Schema
+        |
+        v
+Schema Loader
+        |
+        v
+Schema Validator
+        |
+        v
+Workforce Compiler
+        |
+        v
+Execution Graph
+        |
+        +-------------------+
+        |                   |
+        v                   v
+Agent Factory        Shared State / Memory
+        |                   |
+        +---------+---------+
+                  |
+                  v
+          Workforce Orchestrator
+                  |
+        +---------+---------+
+        |         |         |
+        v         v         v
+     Worker A  Worker B  Reviewer
+        |         |         |
+        +---------+---------+
+                  |
+                  v
+         Aggregation / Validation
+                  |
+                  v
+          Final Output + Trace
 ```
-PDF Documents → Parser → Chunker → Embeddings → Vector Store (ChromaDB)
-                                                        ↓
-                                              BM25 Keyword Index
-                                                        ↓
-                                          EnsembleRetriever (Hybrid)
-                                                        ↓
-                                    Query Expansion / Multi-Query (optional)
-                                                        ↓
-                                         Reranker (optional, via LCEL)
-                                                        ↓
-                                              Policy Agent (CamelAI)
-                                                        ↓
-                                              Context-Aware Answers
+
+## Schema Responsibilities
+
+The hand-designed schema should describe the runtime, not just the data model.
+
+Suggested schema sections:
+
+### 1. Workforce metadata
+
+- workflow name
+- version
+- objective
+- default execution policy
+
+### 2. Agent definitions
+
+- agent id
+- role name
+- system prompt or behavioral contract
+- tools available to the agent
+- input contract
+- output contract
+
+### 3. Topology
+
+- upstream dependencies
+- parallel branches
+- merge nodes
+- approval or review gates
+
+### 4. State and memory
+
+- shared context keys
+- per-agent scratchpad fields
+- persistent artifacts
+- trace and logging settings
+
+### 5. Reliability controls
+
+- validation rules
+- retry policy
+- timeout policy
+- fallback path
+
+## Example Conceptual Schema
+
+```yaml
+workflow:
+  name: workforce_from_schema
+  objective: Produce a reviewed deliverable from an input request
+
+agents:
+  - id: planner
+    role: plan the work
+    outputs: [task_graph]
+
+  - id: researcher
+    role: gather supporting context
+    inputs: [task_graph]
+    outputs: [evidence_pack]
+
+  - id: drafter
+    role: produce the first draft
+    inputs: [task_graph, evidence_pack]
+    outputs: [draft]
+
+  - id: reviewer
+    role: validate the draft against requirements
+    inputs: [draft]
+    outputs: [review]
+
+edges:
+  - from: planner
+    to: researcher
+  - from: planner
+    to: drafter
+  - from: researcher
+    to: drafter
+  - from: drafter
+    to: reviewer
 ```
 
-## Prerequisites
+This is not yet the repository's runtime format. It shows the intended design direction.
 
-- Python 3.12 or higher
-- [uv](https://github.com/astral-sh/uv) package manager
-- An LLM API key (Zhipu AI, OpenAI, or Google Gemini) for answer generation; retrieval works without one
+## Execution Model
 
-## Installation
+The intended execution flow is:
 
-### Install uv (if not already installed)
+1. Load a schema file.
+2. Validate structure, references, and contracts.
+3. Compile the schema into an execution graph.
+4. Create concrete agent instances from schema definitions.
+5. Run the workforce with shared state and per-node outputs.
+6. Validate intermediate artifacts.
+7. Retry or route to fallback nodes when validation fails.
+8. Emit the final result, execution logs, and trace metadata.
+
+## Planned Components
+
+The repository will likely evolve toward components like these:
+
+- `schema/loader.py` to read YAML or JSON workforce schemas
+- `schema/validator.py` to validate references, contracts, and topology
+- `compiler/workforce_compiler.py` to transform schema into an internal DAG
+- `agents/factory.py` to instantiate agents from role definitions
+- `runtime/orchestrator.py` to execute the compiled workforce
+- `runtime/state.py` to manage shared memory and artifacts
+- `runtime/trace.py` to capture execution events and debugging data
+- `examples/` to hold sample schemas and runnable workforce demos
+
+## Current Repository State
+
+Right now the codebase still reflects the previous policy-document RAG implementation:
+
+- package name: `schema-to-workforce`
+- source package: `src/schema_to_workforce`
+- current focus: PDF parsing, retrieval, reranking, and policy Q&A
+
+Useful existing assets that may be repurposed during the transition:
+
+- CLI entry points and application packaging
+- agent-oriented integration patterns
+- pipeline-style orchestration structure
+- evaluation and experimentation scaffolding
+
+Areas that still need to be built for the new project direction:
+
+- schema definition format
+- schema parser and validator
+- multi-agent graph compiler
+- workforce orchestrator
+- shared-state model
+- execution tracing for workforce runs
+
+## Development Direction
+
+An incremental migration path is:
+
+1. Define the first schema format in YAML.
+2. Add schema validation and a small internal graph model.
+3. Create a minimal orchestrator for sequential and parallel nodes.
+4. Introduce a small set of workforce agents such as planner, worker, reviewer.
+5. Add trace output and artifact persistence.
+6. Rename package and CLI surfaces once the new runtime exists.
+
+## Local Setup
 
 ```bash
-pip install uv
+# Install Python dependencies
+uv sync --extra dev
+
+# Install frontend dependencies
+cd frontend && npm install && cd ..
 ```
 
-### Install the project
+For local HuggingFace embeddings (optional — pulls PyTorch):
 
 ```bash
-# Clone the repository
-git clone https://github.com/YunfeiZHAO/eco-policy-agent.git
-cd eco-policy-agent
-
-# Install dependencies
-uv sync
-
-# Set up an LLM API key (at least one required for answer generation)
-export ZHIPU_API_KEY="your-zhipu-key"       # Zhipu GLM models (default)
-export OPENAI_API_KEY="your-openai-key"     # OpenAI GPT models
-export GOOGLE_API_KEY="your-google-key"     # Google Gemini models
+uv sync --extra local
 ```
 
-### Run the Streamlit web app
+### Environment Variables
+
+Create a `.env` file or export at least one API key for the agent:
+
+- `OPENAI_API_KEY` — for GPT-4o
+- `GOOGLE_API_KEY` — for Gemini
+- `ZHIPU_API_KEY` — for GLM-4
+
+You can also set keys at runtime via the Settings page in the UI.
+
+## Running the App
+
+Start both the FastAPI backend and Vue.js frontend with one command:
 
 ```bash
-uv run streamlit run src/eco_policy_agent/web_app.py
+uv run honcho start -f Procfile.dev
 ```
 
-The web app lets you create and manage multiple databases, upload PDFs, run queries with annotation support, and generate AI answers — all in the browser. API keys can be entered directly in the app sidebar or read from environment variables.
+This launches:
 
-## Quick Start
+- **Backend** → http://localhost:8000 (API docs at `/docs`)
+- **Frontend** → http://localhost:5173
 
-### 1. Index Documents
+Press `Ctrl+C` to stop both.
+
+You can also run them separately:
 
 ```bash
-# Index all PDFs from data/raw/
-uv run eco-policy-agent index
+# Backend only
+uv run uvicorn schema_to_workforce.backend.app:app --reload
 
-# Index specific files
-uv run eco-policy-agent index -i document1.pdf document2.pdf
-
-# Custom chunking strategy
-uv run eco-policy-agent index --chunking-strategy semantic --chunk-size 512
-
-# Force re-index already-indexed documents
-uv run eco-policy-agent index --force-reindex
+# Frontend only
+cd frontend && npx vite
 ```
 
-### 2. Query Documents
+### Production Build
+
+Build the Vue frontend and serve it directly from FastAPI:
 
 ```bash
-# Single query (uses Zhipu GLM-4-Air by default)
-uv run eco-policy-agent query "What are the data protection provisions?"
-
-# Use a specific LLM
-uv run eco-policy-agent query "digital trade" --model-platform OPENAI --model-type GPT_4O
-
-# Use a specific search method
-uv run eco-policy-agent query "Article 15" --search-method bm25
-
-# Print context/search explanation instead of an LLM answer
-uv run eco-policy-agent query "digital trade" --explain
-
-# Interactive mode
-uv run eco-policy-agent interactive
+cd frontend && npm run build && cd ..
+uv run uvicorn schema_to_workforce.backend.app:app --host 0.0.0.0 --port 8000
 ```
 
-**Available model platforms:** `ZHIPU`, `OPENAI`
+The built files in `frontend/dist/` are served automatically at `/`.
 
-**Available model types:**
-- Zhipu: `GLM_4_AIR` (default), `GLM_4`, `GLM_3_TURBO`, `GLM_4_PLUS`, `GLM_4_AIRX`
-- OpenAI: `GPT_4O`, `GPT_4O_MINI`, `GPT_3_5_TURBO`
+## CLI
 
-**Interactive mode commands:** `/stats`, `/alpha <value>`, `/compare <question>`, `/quit`
-
-### 3. System Statistics
+A command-line interface is also available for scripting and headless use:
 
 ```bash
-uv run eco-policy-agent stats
+# Index PDFs
+uv run schema-to-workforce index --input data/raw/*.pdf
+
+# One-shot query
+uv run schema-to-workforce query "What are the data protection provisions?"
+
+# Interactive REPL
+uv run schema-to-workforce interactive
 ```
 
-## Usage Examples
+## Run the FastAPI Backend
 
-### Python API
+The project exposes a REST API for querying policy documents, managing databases, and interacting with the CamelAI agent.
 
-#### Basic Pipeline
+The server starts on `http://localhost:8000` by default. Interactive docs are available at:
 
-```python
-from eco_policy_agent.rag.pipeline import RAGPipeline
-from eco_policy_agent.agents.policy_agent import PolicyDocumentAgent
-from camel.types import ModelType, ModelPlatformType
+- Swagger UI: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
 
-# Initialize pipeline
-pipeline = RAGPipeline(
-    embedding_model="all-MiniLM-L6-v2",
-    chunk_size=512,
-    hybrid_alpha=0.5,
-)
+### API Overview
 
-# Index documents
-pipeline.index_documents(["data/raw/agreement.pdf"])
+| Group | Endpoint | Description |
+|-------|----------|-------------|
+| **Databases** | `GET /api/databases` | List all databases |
+| | `POST /api/databases` | Create a new database |
+| | `GET /api/databases/{db_id}` | Get database details |
+| | `DELETE /api/databases/{db_id}` | Delete a database |
+| | `GET /api/databases/{db_id}/stats` | Pipeline statistics |
+| | `POST /api/databases/{db_id}/index` | Upload & index PDFs |
+| **Retrieval** | `POST /api/databases/{db_id}/query` | RAG query (hybrid/vector/bm25) |
+| | `POST /api/databases/{db_id}/context` | Get formatted context |
+| | `PUT /api/databases/{db_id}/alpha` | Set hybrid alpha weight |
+| | `POST /api/databases/{db_id}/explain` | Query with explanation |
+| | `POST /api/databases/{db_id}/compare` | Compare retrieval strategies |
+| | `POST /api/databases/{db_id}/cache/clear` | Clear result cache |
+| **Agent** | `POST /api/databases/{db_id}/agent/query` | Ask the policy agent |
+| | `POST /api/databases/{db_id}/agent/chat` | Chat with the agent |
+| | `POST /api/databases/{db_id}/agent/compare` | Compare search methods |
+| **History** | `GET /api/databases/{db_id}/history` | Query history |
+| | `PUT /api/databases/{db_id}/history/{qid}/results/{rid}/annotate` | Annotate result |
+| **System** | `GET /health` | Health check |
 
-# Query the system
-agent = PolicyDocumentAgent(
-    rag_pipeline=pipeline,
-    model_type=ModelType.GLM_4_AIR,
-    model_platform=ModelPlatformType.ZHIPU,
-)
-answer = agent.query("What are the dispute resolution mechanisms?")
-print(answer)
+### Quick Example
+
+```bash
+# Create a database
+curl -X POST http://localhost:8000/api/databases \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Trade Agreements", "chunking_strategy": "hierarchical"}'
+
+# Index a PDF (replace DB_ID with the returned db_id)
+curl -X POST http://localhost:8000/api/databases/DB_ID/index \
+  -F "files=@data/raw/agreement.pdf"
+
+# Query
+curl -X POST http://localhost:8000/api/databases/DB_ID/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What are the data protection provisions?", "top_k": 5}'
+
+# Ask the agent
+curl -X POST http://localhost:8000/api/databases/DB_ID/agent/query \
+  -H "Content-Type: application/json" \
+  -d '{"question": "Summarize the digital trade chapter"}'
 ```
 
-#### Enhanced Pipeline
+### Environment Variables
 
-```python
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+Set at least one API key for the agent endpoints:
 
-pipeline = EnhancedRAGPipeline(
-    embedding_model="all-MiniLM-L6-v2",
-    chunk_size=512,
-    use_query_expansion=True,
-    use_multi_query=False,
-    use_reranking=True,
-    reranking_strategy="adaptive",  # "hybrid" | "diversity" | "combined" | "adaptive"
-    use_cache=True,
-    cache_type="semantic",           # "semantic" | "exact"
-)
+- `OPENAI_API_KEY` — for GPT-4o
+- `GOOGLE_API_KEY` — for Gemini
+- `ZHIPU_API_KEY` — for GLM-4 (default)
 
-pipeline.index_documents(["data/raw/agreement.pdf"])
+## Tests
 
-# Standard query
-results = pipeline.query("What are the data protection requirements?")
-
-# Query with explanation of features used
-details = pipeline.query_with_explanation("digital trade", top_k=5)
-
-# Compare five retrieval strategies side by side
-comparison = pipeline.compare_strategies("digital trade")
-```
-
-#### Using Presets
-
-```python
-from eco_policy_agent.rag.presets import (
-    BALANCED, FAST_PERFORMANCE, HIGH_QUALITY,
-    DOMAIN_SPECIFIC, KEYWORD_FOCUSED, SEMANTIC_FOCUSED, MINIMAL,
-)
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
-
-pipeline = EnhancedRAGPipeline(**BALANCED.settings)
-```
-
-#### LCEL Integration
-
-`RAGPipeline` exposes LangChain-compatible LCEL runnables:
-
-```python
-# Retrieve documents as a runnable
-retriever = pipeline.as_langchain_retriever(method="hybrid")
-
-# Build a full RAG chain with your own LLM
-from langchain_openai import ChatOpenAI
-llm = ChatOpenAI(model="gpt-4o")
-rag_chain = pipeline.build_rag_chain(llm, method="hybrid", top_k=5)
-answer = rag_chain.invoke("What is the digital trade scope?")
-```
-
-#### Multi-Database Manager
-
-```python
-from eco_policy_agent.rag.database_manager import DatabaseManager
-
-manager = DatabaseManager(base_path="data/databases")
-
-# Create a named database
-config = manager.create_database(
-    name="US-Japan Trade Agreement",
-    embedding_model="all-MiniLM-L6-v2",
-    chunking_strategy="hierarchical",
-    chunk_size=512,
-    chunk_overlap=50,
-    use_enhanced=True,
-)
-
-# List all databases
-for db in manager.list_databases():
-    print(db.name, db.db_id)
+```bash
+uv run pytest tests/ -v
 ```
 
 ## Project Structure
 
 ```
-eco-policy-agent/
-├── src/eco_policy_agent/
-│   ├── rag/                      # RAG system components
-│   │   ├── pipeline.py           # Base RAG pipeline (LCEL chains)
-│   │   ├── enhanced_pipeline.py  # Enhanced pipeline with expansion/rerank/cache
-│   │   ├── chunker.py            # Chunking strategies
-│   │   ├── embeddings.py         # Embedding model wrapper
-│   │   ├── vector_store.py       # ChromaDB vector store
-│   │   ├── bm25.py               # BM25 keyword index
-│   │   ├── hybrid_search.py      # Legacy hybrid search utility
-│   │   ├── database_manager.py   # Multi-database management
-│   │   ├── query_expansion.py    # Query expansion & multi-query
-│   │   ├── reranker.py           # Reranking strategies
-│   │   ├── cache.py              # Exact and semantic query cache
-│   │   ├── presets.py            # Pipeline configuration presets
-│   │   ├── filters.py            # Metadata filters
-│   │   └── evaluation.py         # IR evaluation metrics
-│   ├── agents/
-│   │   └── policy_agent.py       # CamelAI policy document agent
-│   ├── utils/
-│   │   └── pdf_parser.py         # Structure-aware PDF parser
-│   ├── web_app.py                # Streamlit multi-database UI
-│   └── cli.py                    # CLI entry point
+schema_to_workforce/
+├── frontend/                  Vue.js UI
+│   ├── src/views/             Pages: Home, Database, Ask, Settings
+│   ├── src/api.js             API client
+│   └── vite.config.js         Dev proxy to backend
+├── src/schema_to_workforce/   Python package
+│   ├── backend/               FastAPI app + routes
+│   ├── rag/                   RAG engine (pipelines, search, caching)
+│   ├── agents/                CamelAI policy agent
+│   ├── utils/                 PDF parser
+│   └── cli.py                 CLI entry point
 ├── tests/
-│   ├── test_rag_system.py        # Unit tests
-│   ├── test_basic_functionality.py  # Integration smoke tests
-│   ├── test_evaluation.py        # Quality evaluation (requires --pdf)
-│   └── e2e/                      # End-to-end tests
 ├── examples/
-│   ├── complete_workflow.py      # Full workflow without LLM
-│   ├── enhanced_features_demo.py # Enhanced retrieval demo
-│   └── run_australia_singapore.ipynb  # Jupyter notebook example
-├── data/
-│   ├── raw/                      # Place source PDFs here
-│   └── databases/                # Per-database storage (web app)
-│       ├── registry.json
-│       └── {db_id}/              # config, chroma_db, bm25_index, history
+├── Procfile.dev               honcho process definitions
 └── pyproject.toml
 ```
 
-## Configuration
+## Near-Term Goal
 
-### Chunking Strategies
+The immediate objective for this repository is not another retrieval feature. It is to establish the first working path from:
 
-| Strategy | Description |
-|---|---|
-| `hierarchical` (default) | Operates section-by-section, preserving document structure |
-| `fixed_size` | Fixed character chunks with overlap; fast and predictable |
-| `semantic` | Respects sentence and paragraph boundaries |
-| `hybrid` | Hierarchical + semantic combined |
+**hand-designed schema -> validated graph -> instantiated workforce -> executed result**
 
-### Search Methods
-
-| Method | Description |
-|---|---|
-| `hybrid` (default) | EnsembleRetriever combining vector + BM25 |
-| `vector` | Pure semantic similarity via ChromaDB |
-| `bm25` | Pure keyword search |
-
-### Hybrid Alpha
-
-`hybrid_alpha` controls the vector vs. BM25 weighting in the ensemble retriever:
-
-```python
-pipeline.set_hybrid_alpha(0.7)  # semantic-heavy (concepts, themes)
-pipeline.set_hybrid_alpha(0.3)  # keyword-heavy (names, article numbers)
-pipeline.set_hybrid_alpha(0.5)  # balanced (default)
-```
-
-### Reranking Strategies
-
-| Strategy | Description |
-|---|---|
-| `adaptive` (default) | Auto-selects based on query characteristics |
-| `hybrid` | Weighted blend: relevance score + keyword coverage + length |
-| `diversity` | MMR-based for diverse, non-redundant results |
-| `combined` | Applies hybrid scoring then diversity filtering |
-
-### Configuration Presets
-
-| Preset | Name | Best For |
-|---|---|---|
-| `BALANCED` | `balanced` | General use (recommended starting point) |
-| `FAST_PERFORMANCE` | `fast_performance` | Speed-critical applications |
-| `HIGH_QUALITY` | `high_quality` | Maximum retrieval quality |
-| `DOMAIN_SPECIFIC` | `domain_specific` | Policy and legal documents (BM25-biased) |
-| `KEYWORD_FOCUSED` | `keyword_focused` | Article/clause lookups |
-| `SEMANTIC_FOCUSED` | `semantic_focused` | Conceptual/thematic questions |
-| `MINIMAL` | `minimal` | Baseline RAG without enhanced features |
-
-### Embedding Models
-
-| Model | Size | Notes |
-|---|---|---|
-| `all-MiniLM-L6-v2` (default) | ~80 MB | Fast, lightweight |
-| `all-mpnet-base-v2` | ~420 MB | Higher quality, slower |
-| `paraphrase-multilingual-MiniLM-L12-v2` | ~470 MB | Multilingual support |
-
-## Development
-
-### Adding Dependencies
-
-```bash
-uv add <package-name>
-```
-
-### Running Tests
-
-```bash
-# Unit tests
-uv run pytest tests/test_rag_system.py -v
-
-# Integration smoke tests
-uv run pytest tests/test_basic_functionality.py -v
-
-# Quality evaluation (requires a PDF)
-uv run python tests/test_evaluation.py --pdf data/raw/document.pdf
-```
-
-### Code Quality
-
-```bash
-uv run mypy src/
-uv run ruff check src/
-```
-
-## Performance
-
-Typical performance on CPU (single 20-page PDF):
-
-- **Indexing**: ~30-60 seconds
-- **Query latency**: ~150ms (hybrid search)
-- **Answer generation**: ~2-5 seconds (depends on LLM)
-- **Cached query**: ~1-5ms (exact cache) / ~50ms (semantic cache)
-
-Storage per database:
-- ~75-300 KB for vector embeddings
-- ~50-200 chunks per 20-page PDF
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## References
-
-- **CamelAI**: Agent framework for multi-agent AI systems
-- **ChromaDB**: Open-source vector database
-- **LangChain**: LCEL chains, retrievers, and integrations
-- **sentence-transformers**: Pretrained embedding models
-- **rank-bm25**: BM25 keyword search implementation
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+Once that path exists, the project can grow into richer planning, routing, validation, and multi-agent coordination features.
