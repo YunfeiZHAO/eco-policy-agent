@@ -101,7 +101,8 @@ class EnhancedRAGPipeline(RAGPipeline):
         def enhanced_retrieve(query: str) -> list[Document]:
             # 1. Cache read (early return)
             if cache:
-                cached = cache.get(query, method)
+                # FIXME: Pass hybrid_alpha if using a hybrid cache that needs it for key generation
+                cached = cache.get(query, method, _top_k, hybrid_alpha=0.5)
                 if cached is not None:
                     print("[cache hit]")
                     return pipeline._results_to_docs(cached[:_top_k])
