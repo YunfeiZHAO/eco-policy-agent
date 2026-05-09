@@ -1,0 +1,74 @@
+const BASE = ''
+const MAX_RETRIES = 5
+const RETRY_DELAY = 1000
+
+async function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function fetchWithRetry(input, init, retries = MAX_RETRIES) {
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fetch(input, init)
+    } catch (err) {
+      if (i === retries) throw err
+      await sleep(RETRY_DELAY * (i + 1))
+    }
+  }
+}
+
+async function request(method, path, body) {
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+  }
+  if (body !== undefined) {
+    opts.body = JSON.stringify(body)
+  }
+  const res = await fetchWithRetry(`${BASE}${path}`, opts)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || res.statusText)
+  }
+  return res.json()
+}
+
+async function upload(path, files) {
+  const form = new FormData()
+  for (const f of files) {
+    form.append('files', f)
+  }
+  const res = await fetchWithRetry(`${BASE}${path}`, { method: 'POST', body: form })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || res.statusText)
+  }
+  return res.json()
+}
+
+// Databases
+export const listDatabases = () => request('GET', '/api/databases')
+export const createDatabase = (data) => request('POST', '/api/databases', data)
+export const getDatabase = (id) => request('GET', `/api/databases/${id}`)
+export const deleteDatabase = (id) => request('DELETE', `/api/databases/${id}`)
+export const getDatabaseStats = (id) => request('GET', `/api/databases/${id}/stats`)
+export const indexDocuments = (id, files) => upload(`/api/databases/${id}/index`, files)
+export const listDocuments = (id) => request('GET', `/api/databases/${id}/documents`)
+export const listChunks = (id, source, offset = 0, limit = 50) =>
+  request('GET', `/api/databases/${id}/documents/${encodeURIComponent(source)}/chunks?offset=${offset}&limit=${limit}`)
+
+// Retrieval
+export const queryDocuments = (id, data) => request('POST', `/api/databases/${id}/query`, data)
+export const getContext = (id, data) => request('POST', `/api/databases/${id}/context`, data)
+export const explainQuery = (id, data) => request('POST', `/api/databases/${id}/explain`, data)
+
+// Agent
+export const agentQuery = (id, data) => request('POST', `/api/databases/${id}/agent/query`, data)
+export const agentChat = (id, data) => request('POST', `/api/databases/${id}/agent/chat`, data)
+
+// History
+export const getHistory = (id) => request('GET', `/api/databases/${id}/history`)
+
+// API keys
+export const getApiKeys = () => request('GET', '/api/keys')
+export const setApiKeys = (data) => request('PUT', '/api/keys', data)

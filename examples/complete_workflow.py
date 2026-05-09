@@ -19,12 +19,12 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from eco_policy_agent.utils.pdf_parser import PDFParser
-from eco_policy_agent.rag.chunker import DocumentChunker, ChunkingStrategy
-from eco_policy_agent.rag.embeddings import EmbeddingModel
-from eco_policy_agent.rag.vector_store import VectorStore
-from eco_policy_agent.rag.bm25 import BM25Search
-from eco_policy_agent.rag.hybrid_search import HybridSearcher
+from schema_to_workforce.utils.pdf_parser import PDFParser
+from schema_to_workforce.rag.chunker import DocumentChunker, ChunkingStrategy
+from schema_to_workforce.rag.embeddings import EmbeddingModel
+from schema_to_workforce.rag.vector_store import VectorStore
+from schema_to_workforce.rag.bm25 import BM25Search
+from schema_to_workforce.rag.hybrid_search import HybridSearcher
 
 
 def print_section(title):
@@ -231,8 +231,8 @@ def demonstrate_workflow():
 
     print("\n💡 Next Steps:")
     print("  - Add OpenAI API key to enable LLM agent")
-    print("  - Use 'eco-policy-agent query' to ask questions")
-    print("  - Use 'eco-policy-agent interactive' for chat mode")
+    print("  - Use 'schema-to-workforce query' to ask questions")
+    print("  - Use 'schema-to-workforce interactive' for chat mode")
     print("  - Adjust alpha for different query types")
 
     print("\n" + "=" * 80)

@@ -10,7 +10,7 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from eco_policy_agent.rag.pipeline import RAGPipeline
+from schema_to_workforce.rag.pipeline import RAGPipeline
 
 
 def evaluate_retrieval_quality(pipeline: RAGPipeline) -> dict:

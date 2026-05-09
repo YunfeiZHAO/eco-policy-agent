@@ -1,0 +1,138 @@
+"""
+FastAPI application entry point.
+
+Run with::
+
+    uv run uvicorn schema_to_workforce.backend.app:app --reload
+"""
+
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from pydantic import BaseModel
+
+from schema_to_workforce.backend import deps
+from schema_to_workforce.backend.routes import agent, databases, history, retrieval
+from schema_to_workforce.rag.database_manager import DatabaseManager
+
+load_dotenv()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    deps.db_manager = DatabaseManager(base_path="data/databases")
+    yield
+    deps.pipelines.clear()
+    deps.agents.clear()
+
+
+app = FastAPI(
+    title="Schema-to-Workforce RAG API",
+    description="REST API for querying policy documents via RAG pipelines and CamelAI agents.",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+# CORS — allow the Vue dev server and production builds
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Register routers
+app.include_router(databases.router)
+app.include_router(retrieval.router)
+app.include_router(agent.router)
+app.include_router(history.router)
+
+
+# ── API key management ────────────────────────────────────────────────────────
+
+_ENV_FILE = Path(__file__).resolve().parent.parent.parent.parent / ".env"
+
+_KEY_ENV_MAP = {
+    "openai_api_key": "OPENAI_API_KEY",
+    "google_api_key": "GOOGLE_API_KEY",
+    "zhipu_api_key": "ZHIPU_API_KEY",
+}
+
+
+def _write_env_file() -> None:
+    """Write current API keys to .env so they survive server restarts."""
+    lines: list[str] = []
+    # Preserve existing non-key lines
+    if _ENV_FILE.exists():
+        for line in _ENV_FILE.read_text().splitlines():
+            key = line.split("=", 1)[0].strip()
+            if key not in _KEY_ENV_MAP.values():
+                lines.append(line)
+    # Append current key values
+    for env_var in _KEY_ENV_MAP.values():
+        val = os.getenv(env_var, "")
+        if val:
+            lines.append(f"{env_var}={val}")
+    _ENV_FILE.write_text("\n".join(lines) + "\n")
+
+
+class ApiKeysPayload(BaseModel):
+    openai_api_key: str | None = None
+    google_api_key: str | None = None
+    zhipu_api_key: str | None = None
+
+
+@app.get("/api/keys", tags=["system"])
+def get_api_keys():
+    """Return which API keys are currently configured (masked)."""
+    def _mask(key: str | None) -> str | None:
+        if not key:
+            return None
+        return key[:4] + "..." + key[-4:] if len(key) > 8 else "****"
+
+    return {
+        "openai_api_key": _mask(os.getenv("OPENAI_API_KEY")),
+        "google_api_key": _mask(os.getenv("GOOGLE_API_KEY")),
+        "zhipu_api_key": _mask(os.getenv("ZHIPU_API_KEY")),
+    }
+
+
+@app.put("/api/keys", tags=["system"])
+def set_api_keys(payload: ApiKeysPayload):
+    """Set API keys at runtime and persist to .env file."""
+    # Clear cached agents since keys changed
+    deps.agents.clear()
+
+    for field, env_var in _KEY_ENV_MAP.items():
+        val = getattr(payload, field)
+        if val is not None:
+            os.environ[env_var] = val
+
+    _write_env_file()
+    return {"detail": "API keys updated"}
+
+
+@app.get("/health", tags=["system"])
+def health():
+    return {"status": "ok"}
+
+
+# ── Serve Vue frontend (production build) ─────────────────────────────────────
+
+_FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent.parent.parent / "frontend" / "dist"
+if _FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="frontend")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("schema_to_workforce.backend.app:app", host="0.0.0.0", port=8000, reload=True)

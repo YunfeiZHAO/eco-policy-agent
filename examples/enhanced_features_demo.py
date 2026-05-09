@@ -16,7 +16,7 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline
+from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 
 
 def demo_enhanced_features():
@@ -148,7 +148,7 @@ def demo_enhanced_features():
     print("  5. Adaptive Strategy: Selects best approach per query")
 
     print("\n🚀 Usage:")
-    print("  from eco_policy_agent.rag.enhanced_pipeline import EnhancedRAGPipeline")
+    print("  from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline")
     print("  pipeline = EnhancedRAGPipeline(")
     print("      use_query_expansion=True,")
     print("      use_reranking=True,")
