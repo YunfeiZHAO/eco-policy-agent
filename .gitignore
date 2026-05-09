@@ -151,3 +151,10 @@ cython_debug/
 # OS
 .DS_Store
 Thumbs.db
+
+# data
+data/
+
+# frontend
+node_modules/
+dist/

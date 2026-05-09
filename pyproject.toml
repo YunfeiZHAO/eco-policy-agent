@@ -1,41 +1,96 @@
 [project]
 name = "eco-policy-agent"
-version = "0.1.0"
-description = "Build agent for economy policy documents"
-authors = [
-    { name = "yunfei", email = "moizhaoyunfei@gmail.com" },
-]
+version = "0.2.0"
+description = "Multi agents workforce for economie documents."
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.12"
+authors = [{ name = "Yunfei" }]
+keywords = ["rag", "retrieval", "policy", "chromadb", "langchain", "camel-ai", "fastapi"]
+
 dependencies = [
-    "camel-ai>=0.2.82",
-    "chromadb>=0.6.0",
-    "langchain>=0.3.0",
-    "langchain-community>=0.3.0",
-    "langchain-text-splitters>=0.3.0",
-    "langchain-chroma>=0.1.1",
-    "sentence-transformers>=3.0.0",
-    "PyPDF2>=3.0.0",
-    "pypdf>=5.0.0",
-    "rank-bm25>=0.2.2",
-    "numpy>=1.24.0",
-    "python-dotenv>=1.0.0",
-    "streamlit>=1.53.1",
-    "plotly>=5.0.0",
-    "spacy>=3.8.11",
-    "ipykernel>=7.2.0",
-    "pip>=26.0.1",
-    "langchain-openai>=1.1.11",
-    "langchain-google-genai>=4.2.1",
+    # LangChain stack
+    "langchain-core>=1.3.0",
+    "langchain-text-splitters",
+    "langchain-chroma",
+    "langchain-openai",
+    "langchain-google-genai",
+    # Vector store
+    "chromadb",
+    # PDF parsing
+    "pypdf",
+    # Numerics
+    "numpy",
+    # Keyword search
+    "rank-bm25",
+    # Configuration / env
+    "python-dotenv",
+    # Agents
+    "camel-ai>=0.2.90",
+    # Web API
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "python-multipart",
+    "honcho>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "mypy>=1.10.0",
+    "ruff>=0.5.0",
+    "ipykernel>=6.29.0",
+]
+local = [
+    "langchain-huggingface",
+    "sentence-transformers",
+    "torch",
 ]
 
 [project.scripts]
-eco-policy-agent = "eco_policy_agent:main"
+schema-to-workforce = "schema_to_workforce:main"
+
 
 [build-system]
-requires = ["uv_build>=0.9.26,<0.10.0"]
-build-backend = "uv_build"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
-[dependency-groups]
-dev = [
-    "pytest>=9.0.2",
+[tool.hatch.build.targets.wheel]
+packages = ["src/schema_to_workforce"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/schema_to_workforce",
+    "README.md",
+    "LICENSE",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra"
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
+
+[tool.mypy]
+python_version = "3.13"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_return_any = false
+check_untyped_defs = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]

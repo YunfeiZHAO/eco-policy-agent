@@ -10,17 +10,17 @@ import tempfile
 import shutil
 import numpy as np
 
-from eco_policy_agent.utils.pdf_parser import PDFParser
-from eco_policy_agent.rag.chunker import (
+from schema_to_workforce.utils.pdf_parser import PDFParser
+from schema_to_workforce.rag.chunker import (
     DocumentChunker,
     ChunkingStrategy,
     DocumentChunk,
 )
-from eco_policy_agent.rag.embeddings import EmbeddingModel, EmbeddingCache
-from eco_policy_agent.rag.vector_store import VectorStore
-from eco_policy_agent.rag.bm25 import BM25Search
-from eco_policy_agent.rag.hybrid_search import HybridSearcher
-from eco_policy_agent.rag.pipeline import RAGPipeline
+from schema_to_workforce.rag.embeddings import EmbeddingModel, EmbeddingCache
+from schema_to_workforce.rag.vector_store import VectorStore
+from schema_to_workforce.rag.bm25 import BM25Search
+from schema_to_workforce.rag.hybrid_search import HybridSearcher
+from schema_to_workforce.rag.pipeline import RAGPipeline
 
 
 @pytest.fixture
