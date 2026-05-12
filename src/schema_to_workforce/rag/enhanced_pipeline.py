@@ -189,7 +189,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_expansion: bool | None = None,
         use_rerank: bool | None = None,
         bypass_cache: bool = False,
-        hybrid_alpha: float = 0.5,
+        hybrid_alpha: float | None = None,
     ) -> list[dict[str, Any]]:
         saved_exp, saved_rrk = self.use_query_expansion, self.use_reranking
         if use_expansion is not None:
@@ -197,7 +197,8 @@ class EnhancedRAGPipeline(RAGPipeline):
             self.use_multi_query = use_expansion and self.use_multi_query
         if use_rerank is not None:
             self.use_reranking = use_rerank
-        self.set_hybrid_alpha(hybrid_alpha)
+        if hybrid_alpha is not None:
+            self.set_hybrid_alpha(hybrid_alpha)
         try:
             docs = self.retrieval_chain(method=method, top_k=top_k, bypass_cache=bypass_cache).invoke(query_text)
         finally:

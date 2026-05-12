@@ -33,6 +33,7 @@ def query_documents(db_id: str, req: QueryRequest):
         "top_k": req.top_k,
         "method": req.method,
         "bypass_cache": req.bypass_cache,
+        "hybrid_alpha": req.hybrid_alpha,
     }
     if isinstance(pipeline, EnhancedRAGPipeline):
         if req.use_reranking is not None:
