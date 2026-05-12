@@ -92,8 +92,20 @@
             <span class="result-score" v-else-if="r.score != null">
               Score: {{ r.score.toFixed(4) }}
             </span>
+            <button
+              v-if="r.metadata && Object.keys(r.metadata).length > 0"
+              class="btn-meta-toggle"
+              @click="toggleMeta(i)"
+              :title="expandedMeta[i] ? 'Hide metadata' : 'Show metadata'"
+            >{{ expandedMeta[i] ? '&#9660;' : '&#9654;' }}</button>
           </div>
           <p class="result-content">{{ r.content }}</p>
+          <div v-if="expandedMeta[i] && r.metadata" class="result-meta">
+            <div v-for="(val, key) in r.metadata" :key="key" class="meta-item">
+              <span class="meta-key">{{ key }}</span>
+              <span class="meta-val">{{ val }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -151,6 +163,9 @@ const props = defineProps({ id: String })
 // Mode
 const mode = ref('rag')
 
+// UI state
+const expandedMeta = ref({})
+
 // RAG
 const ragQuery = ref('')
 const searchMethod = ref('hybrid')
@@ -204,6 +219,10 @@ onMounted(async () => {
 
 function renderMarkdown(text) {
   return marked.parse(text || '')
+}
+
+function toggleMeta(i) {
+  expandedMeta.value[i] = !expandedMeta.value[i]
 }
 
 async function onFeatureChange() {
@@ -432,6 +451,45 @@ function scrollToBottom() {
   font-size: 14px;
   line-height: 1.7;
   white-space: pre-wrap;
+}
+
+.btn-meta-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 2px 4px;
+  margin-left: 4px;
+  border-radius: 3px;
+}
+
+.btn-meta-toggle:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.result-meta {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+}
+
+.meta-key {
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.meta-val {
+  color: var(--text);
+  word-break: break-all;
 }
 
 /* Agent Chat */
