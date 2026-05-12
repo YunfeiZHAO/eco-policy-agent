@@ -28,7 +28,7 @@
           placeholder="Search policy documents…"
           @keydown.enter="onSearch"
         />
-        <select v-model="searchMethod" class="method-select">
+        <select v-model="searchMethod" class="method-select" title="Search method: Hybrid (vector + keyword), Vector (semantic similarity), or Keyword (BM25 text matching)">
           <option value="hybrid">Hybrid</option>
           <option value="vector">Vector</option>
           <option value="bm25">Keyword</option>
@@ -39,7 +39,7 @@
           min="1"
           max="20"
           class="topk-input"
-          title="Top K"
+          title="Number of top results to return (1–20)"
         />
         <button class="btn-primary" @click="onSearch" :disabled="!ragQuery || searching">
           <span v-if="searching" class="spinner"></span>
@@ -49,23 +49,23 @@
 
       <!-- Advanced controls -->
       <div class="advanced-controls">
-        <label class="slider-control" v-if="searchMethod === 'hybrid'">
+        <label class="slider-control" v-if="searchMethod === 'hybrid'" title="Weight between vector (semantic) and BM25 (keyword) search. 0 = keyword only, 1 = vector only">
           <span class="slider-label">Alpha (Vector {{ (hybridAlpha * 100).toFixed(0) }}% / BM25 {{ ((1 - hybridAlpha) * 100).toFixed(0) }}%)</span>
           <input type="range" v-model.number="hybridAlpha" min="0" max="1" step="0.1" class="slider-input" />
         </label>
-        <label class="slider-control">
+        <label class="slider-control" title="Minimum relevance score for results. 0 = show all, increase to filter low-quality matches">
           <span class="slider-label">Threshold: {{ scoreThreshold.toFixed(2) }}</span>
           <input type="range" v-model.number="scoreThreshold" min="0" max="1" step="0.05" class="slider-input" />
         </label>
-        <label class="context-toggle">
+        <label class="context-toggle" title="Skip the result cache and force a fresh retrieval">
           <input type="checkbox" v-model="bypassCache" />
           Bypass cache
         </label>
-        <label class="context-toggle" v-if="features.enhanced">
+        <label class="context-toggle" v-if="features.enhanced" title="Re-rank retrieved results using a cross-encoder for improved relevance">
           <input type="checkbox" v-model="useReranking" @change="onFeatureChange" />
           Reranking
         </label>
-        <label class="context-toggle" v-if="features.enhanced">
+        <label class="context-toggle" v-if="features.enhanced" title="Automatically generate query variations to improve recall">
           <input type="checkbox" v-model="useExpansion" @change="onFeatureChange" />
           Query Expansion
         </label>
@@ -84,10 +84,10 @@
             <span class="result-rank">#{{ i + 1 }}</span>
             <span class="result-source">{{ r.source || r.metadata?.source || 'Unknown' }}</span>
             <span class="result-scores" v-if="r.combined_score != null">
-              <span class="score-tag combined">Combined: {{ r.combined_score.toFixed(4) }}</span>
-              <span class="score-tag" v-if="r.vector_score != null">Vector: {{ r.vector_score.toFixed(4) }}</span>
-              <span class="score-tag" v-if="r.bm25_score != null">BM25: {{ r.bm25_score.toFixed(4) }}</span>
-              <span class="score-tag" v-if="r.rerank_score != null">Rerank: {{ r.rerank_score.toFixed(4) }}</span>
+              <span class="score-tag combined" title="Weighted combination of Vector and BM25 scores via Reciprocal Rank Fusion">Combined: {{ r.combined_score.toFixed(4) }}</span>
+              <span class="score-tag" v-if="r.vector_score != null" title="Semantic similarity score from vector embedding search">Vector: {{ r.vector_score.toFixed(4) }}</span>
+              <span class="score-tag" v-if="r.bm25_score != null" title="Text matching score from BM25 keyword search">BM25: {{ r.bm25_score.toFixed(4) }}</span>
+              <span class="score-tag" v-if="r.rerank_score != null" title="Relevance score after cross-encoder re-ranking">Rerank: {{ r.rerank_score.toFixed(4) }}</span>
             </span>
             <span class="result-score" v-else-if="r.score != null">
               Score: {{ r.score.toFixed(4) }}
@@ -120,7 +120,7 @@
       </div>
 
       <div class="chat-input-bar">
-        <label class="context-toggle">
+        <label class="context-toggle" title="Use RAG retrieval to ground the agent's answer in your indexed documents">
           <input type="checkbox" v-model="useContext" />
           Use RAG context
         </label>
@@ -129,7 +129,7 @@
           placeholder="Ask the agent…"
           @keydown.enter="onChat"
         />
-        <select v-model="agentModel" class="model-select" v-if="availableModels.length > 0">
+        <select v-model="agentModel" class="model-select" v-if="availableModels.length > 0" title="LLM model used by the agent to generate answers">
           <option value="">Default</option>
           <option v-for="m in availableModels" :key="m.key" :value="m.key">{{ m.label }}</option>
         </select>
