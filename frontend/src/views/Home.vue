@@ -87,9 +87,9 @@
       </n-gi>
     </n-grid>
 
-    <n-text v-if="refreshing" depth="3" style="display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px">
+    <div v-if="refreshing" style="display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; font-size: 12px; opacity: 0.6">
       <n-spin size="tiny" /> Refreshing…
-    </n-text>
+    </div>
     </template>
   </div>
 </template>
