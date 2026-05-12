@@ -136,6 +136,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         top_k: int = 3,
         max_context_length: int = 2000,
         method: str = "hybrid",
+        hybrid_alpha: float = 0.5,
     ) -> str:
         """
         Answer a question using RAG-enhanced context.
@@ -145,12 +146,14 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             top_k: Number of context chunks to retrieve
             max_context_length: Maximum context length
             method: Search method ('hybrid', 'vector', 'bm25')
+            hybrid_alpha: Vector weight for hybrid search (0=BM25, 1=Vector)
 
         Returns:
             Agent's response
         """
         # Retrieve relevant context
         print(f"Retrieving context for: {question}")
+        self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
         context = self.rag_pipeline.get_context(
             question,
             top_k=top_k,

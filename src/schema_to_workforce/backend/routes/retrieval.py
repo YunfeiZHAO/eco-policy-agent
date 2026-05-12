@@ -13,6 +13,11 @@ from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 router = APIRouter(prefix="/api/databases/{db_id}", tags=["retrieval"])
 
 
+def _get_result_score(r: dict) -> float:
+    """Get the best available score from a result dict."""
+    return r.get("combined_score", r.get("rerank_score", r.get("score", 0)))
+
+
 # ── Core retrieval ────────────────────────────────────────────────────────────
 
 
@@ -20,12 +25,33 @@ router = APIRouter(prefix="/api/databases/{db_id}", tags=["retrieval"])
 def query_documents(db_id: str, req: QueryRequest):
     """Query a database using the RAG pipeline."""
     pipeline = get_or_create_pipeline(db_id)
+    pipeline.set_hybrid_alpha(req.hybrid_alpha)
     t0 = time.perf_counter()
-    results = pipeline.query(req.query, top_k=req.top_k, method=req.method)
+
+    # Build kwargs for enhanced pipeline query
+    query_kwargs: dict = {
+        "top_k": req.top_k,
+        "method": req.method,
+        "bypass_cache": req.bypass_cache,
+    }
+    if isinstance(pipeline, EnhancedRAGPipeline):
+        if req.use_reranking is not None:
+            query_kwargs["use_rerank"] = req.use_reranking
+        if req.use_query_expansion is not None:
+            query_kwargs["use_expansion"] = req.use_query_expansion
+
+    results = pipeline.query(req.query, **query_kwargs)
     elapsed = time.perf_counter() - t0
+
+    # Score threshold filter
+    if req.score_threshold > 0:
+        results = [r for r in results if _get_result_score(r) >= req.score_threshold]
+
     return {
         "query": req.query,
         "method": req.method,
+        "hybrid_alpha": req.hybrid_alpha,
+        "score_threshold": req.score_threshold,
         "num_results": len(results),
         "elapsed_seconds": round(elapsed, 4),
         "results": results,
@@ -36,8 +62,16 @@ def query_documents(db_id: str, req: QueryRequest):
 def get_context(db_id: str, req: QueryRequest):
     """Get formatted context string for a query."""
     pipeline = get_or_create_pipeline(db_id)
+    pipeline.set_hybrid_alpha(req.hybrid_alpha)
     ctx = pipeline.get_context(req.query, top_k=req.top_k)
     return {"query": req.query, "context": ctx}
+
+
+@router.get("/alpha")
+def get_hybrid_alpha(db_id: str):
+    """Get the current hybrid search alpha value."""
+    pipeline = get_or_create_pipeline(db_id)
+    return {"alpha": pipeline.hybrid_alpha}
 
 
 @router.put("/alpha")
@@ -49,6 +83,36 @@ def set_hybrid_alpha(db_id: str, req: HybridAlphaRequest):
 
 
 # ── Enhanced pipeline features ────────────────────────────────────────────────
+
+
+@router.get("/features")
+def get_pipeline_features(db_id: str):
+    """Get current feature flags for enhanced pipeline."""
+    pipeline = get_or_create_pipeline(db_id)
+    if not isinstance(pipeline, EnhancedRAGPipeline):
+        return {"enhanced": False}
+    return {
+        "enhanced": True,
+        "use_query_expansion": pipeline.use_query_expansion,
+        "use_multi_query": pipeline.use_multi_query,
+        "use_reranking": pipeline.use_reranking,
+        "hybrid_alpha": pipeline.hybrid_alpha,
+    }
+
+
+@router.put("/features")
+def set_pipeline_features(db_id: str, body: dict):
+    """Update feature flags for enhanced pipeline."""
+    pipeline = get_or_create_pipeline(db_id)
+    if not isinstance(pipeline, EnhancedRAGPipeline):
+        raise HTTPException(status_code=400, detail="Database does not use enhanced pipeline")
+    if "use_query_expansion" in body:
+        pipeline.use_query_expansion = bool(body["use_query_expansion"])
+    if "use_multi_query" in body:
+        pipeline.use_multi_query = bool(body["use_multi_query"])
+    if "use_reranking" in body:
+        pipeline.use_reranking = bool(body["use_reranking"])
+    return get_pipeline_features(db_id)
 
 
 @router.post("/explain")
