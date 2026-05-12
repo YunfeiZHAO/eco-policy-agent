@@ -15,18 +15,22 @@ router = APIRouter(prefix="/api/databases/{db_id}/agent", tags=["agent"])
 @router.post("/query")
 def agent_query(db_id: str, req: AgentQueryRequest):
     """Ask the CamelAI policy agent a question (RAG-backed)."""
-    agent = get_or_create_agent(db_id)
+    agent = get_or_create_agent(db_id, model_name=req.model_name)
     t0 = time.perf_counter()
     answer = agent.query(
         req.question,
         top_k=req.top_k,
         max_context_length=req.max_context_length,
         method=req.method,
+        hybrid_alpha=req.hybrid_alpha,
     )
     elapsed = time.perf_counter() - t0
     return {
         "question": req.question,
         "answer": answer,
+        "method": req.method,
+        "hybrid_alpha": req.hybrid_alpha,
+        "top_k": req.top_k,
         "elapsed_seconds": round(elapsed, 4),
     }
 
@@ -35,12 +39,18 @@ def agent_query(db_id: str, req: AgentQueryRequest):
 def agent_chat(db_id: str, req: AgentChatRequest):
     """Chat with the policy agent."""
     agent = get_or_create_agent(db_id)
+    t0 = time.perf_counter()
     answer = agent.chat(req.message, retrieve_context=req.use_context)
-    return {"message": req.message, "answer": answer}
+    elapsed = time.perf_counter() - t0
+    return {
+        "message": req.message,
+        "answer": answer,
+        "elapsed_seconds": round(elapsed, 4),
+    }
 
 
 @router.post("/compare")
 def agent_compare_methods(db_id: str, req: AgentQueryRequest):
     """Compare search methods via the agent."""
-    agent = get_or_create_agent(db_id)
+    agent = get_or_create_agent(db_id, model_name=req.model_name)
     return agent.compare_search_methods(req.question, top_k=req.top_k)

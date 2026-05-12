@@ -84,7 +84,7 @@ class EnhancedRAGPipeline(RAGPipeline):
             if use_cache else None
         )
 
-    def retrieval_chain(self, method: str = "hybrid", top_k: int | None = None) -> Runnable:
+    def retrieval_chain(self, method: str = "hybrid", top_k: int | None = None, bypass_cache: bool = False) -> Runnable:
         """LCEL Runnable: str - list[Document].
 
         Transparently applies: cache read - query expansion / multi-query -
@@ -96,13 +96,13 @@ class EnhancedRAGPipeline(RAGPipeline):
         pipeline = self
         cache = self._cache
         reranker = self._reranker if self.use_reranking else None
+        _bypass = bypass_cache
 
         @chain
         def enhanced_retrieve(query: str) -> list[Document]:
             # 1. Cache read (early return)
-            if cache:
-                # FIXME: Pass hybrid_alpha if using a hybrid cache that needs it for key generation
-                cached = cache.get(query, method, _top_k, hybrid_alpha=0.5)
+            if cache and not _bypass:
+                cached = cache.get(query, method, _top_k, hybrid_alpha=pipeline.hybrid_alpha)
                 if cached is not None:
                     print("[cache hit]")
                     return pipeline._results_to_docs(cached[:_top_k])
@@ -137,8 +137,8 @@ class EnhancedRAGPipeline(RAGPipeline):
                 docs = docs[:_top_k]
 
             # 4. Cache write
-            if cache:
-                cache.set(query, pipeline._docs_to_results(docs, _top_k), method)
+            if cache and not _bypass:
+                cache.set(query, pipeline._docs_to_results(docs, _top_k), method, _top_k, pipeline.hybrid_alpha)
 
             return docs
 
@@ -189,7 +189,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_expansion: bool | None = None,
         use_rerank: bool | None = None,
         bypass_cache: bool = False,
-        hybrid_alpha: float = 0.5,
+        hybrid_alpha: float | None = None,
     ) -> list[dict[str, Any]]:
         saved_exp, saved_rrk = self.use_query_expansion, self.use_reranking
         if use_expansion is not None:
@@ -197,8 +197,10 @@ class EnhancedRAGPipeline(RAGPipeline):
             self.use_multi_query = use_expansion and self.use_multi_query
         if use_rerank is not None:
             self.use_reranking = use_rerank
+        if hybrid_alpha is not None:
+            self.set_hybrid_alpha(hybrid_alpha)
         try:
-            docs = self.retrieval_chain(method=method, top_k=top_k).invoke(query_text)
+            docs = self.retrieval_chain(method=method, top_k=top_k, bypass_cache=bypass_cache).invoke(query_text)
         finally:
             self.use_query_expansion, self.use_reranking = saved_exp, saved_rrk
         return self._docs_to_results(docs, top_k)

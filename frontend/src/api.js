@@ -61,6 +61,10 @@ export const listChunks = (id, source, offset = 0, limit = 50) =>
 export const queryDocuments = (id, data) => request('POST', `/api/databases/${id}/query`, data)
 export const getContext = (id, data) => request('POST', `/api/databases/${id}/context`, data)
 export const explainQuery = (id, data) => request('POST', `/api/databases/${id}/explain`, data)
+export const getAlpha = (id) => request('GET', `/api/databases/${id}/alpha`)
+export const setAlpha = (id, alpha) => request('PUT', `/api/databases/${id}/alpha`, { alpha })
+export const getFeatures = (id) => request('GET', `/api/databases/${id}/features`)
+export const setFeatures = (id, data) => request('PUT', `/api/databases/${id}/features`, data)
 
 // Agent
 export const agentQuery = (id, data) => request('POST', `/api/databases/${id}/agent/query`, data)
@@ -68,7 +72,11 @@ export const agentChat = (id, data) => request('POST', `/api/databases/${id}/age
 
 // History
 export const getHistory = (id) => request('GET', `/api/databases/${id}/history`)
+export const annotateResult = (id, queryId, resultId, isGood) =>
+  request('PUT', `/api/databases/${id}/history/${queryId}/results/${resultId}/annotate`, { is_good: isGood })
 
-// API keys
+// System
 export const getApiKeys = () => request('GET', '/api/keys')
 export const setApiKeys = (data) => request('PUT', '/api/keys', data)
+export const getModels = () => request('GET', '/api/models')
+export const getConfigOptions = () => request('GET', '/api/config')

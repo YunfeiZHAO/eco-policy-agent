@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from schema_to_workforce.backend import deps
 from schema_to_workforce.backend.routes import agent, databases, history, retrieval
+from schema_to_workforce.backend.schemas import EMBEDDING_MODELS, CHUNKING_STRATEGIES, LLM_MODELS
 from schema_to_workforce.rag.database_manager import DatabaseManager
 
 load_dotenv()
@@ -123,6 +124,31 @@ def set_api_keys(payload: ApiKeysPayload):
 @app.get("/health", tags=["system"])
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/models", tags=["system"])
+def get_available_models():
+    """Return available LLM models grouped by provider."""
+    from schema_to_workforce.backend.deps import _detect_platform_and_key
+    platform, default_model, _ = _detect_platform_and_key()
+    provider = None
+    if platform is not None:
+        provider = platform.value if hasattr(platform, "value") else str(platform)
+    return {
+        "provider": provider,
+        "default_model": default_model.value if default_model and hasattr(default_model, "value") else str(default_model) if default_model else None,
+        "models": LLM_MODELS,
+    }
+
+
+@app.get("/api/config", tags=["system"])
+def get_config_options():
+    """Return all configurable options for database creation."""
+    return {
+        "embedding_models": EMBEDDING_MODELS,
+        "chunking_strategies": CHUNKING_STRATEGIES,
+        "llm_models": LLM_MODELS,
+    }
 
 
 # ── Serve Vue frontend (production build) ─────────────────────────────────────

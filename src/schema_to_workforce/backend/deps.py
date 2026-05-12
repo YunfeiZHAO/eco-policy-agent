@@ -64,33 +64,56 @@ def get_or_create_pipeline(db_id: str) -> RAGPipeline | EnhancedRAGPipeline:
     return pipeline
 
 
-def get_or_create_agent(db_id: str) -> Any:
-    """Return a cached PolicyDocumentAgent, creating one on first access."""
-    if db_id in agents:
-        return agents[db_id]
+def _detect_platform_and_key():
+    """Detect the best available LLM platform, model, and API key."""
+    if os.getenv("ZHIPU_API_KEY"):
+        from camel.types import ModelPlatformType, ModelType
+        return ModelPlatformType.ZHIPU, ModelType.GLM_4_AIR, os.getenv("ZHIPU_API_KEY")
+    if os.getenv("OPENAI_API_KEY"):
+        from camel.types import ModelPlatformType, ModelType
+        return ModelPlatformType.OPENAI, ModelType.GPT_4O, os.getenv("OPENAI_API_KEY")
+    if os.getenv("GOOGLE_API_KEY"):
+        from camel.types import ModelPlatformType, ModelType
+        return ModelPlatformType.GEMINI, ModelType.GEMINI_2_0_FLASH, os.getenv("GOOGLE_API_KEY")
+    return None, None, None
+
+
+def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
+    """Return a cached PolicyDocumentAgent, creating one on first access.
+
+    Args:
+        db_id: Database ID
+        model_name: Optional LLM model name override (e.g. "GLM_4_AIR", "GPT_4O").
+                    If changed from the cached agent, a new agent is created.
+    """
+    # If agent exists and no model override, return cached
+    cache_key = f"{db_id}:{model_name or 'default'}"
+    if cache_key in agents:
+        return agents[cache_key]
 
     from camel.types import ModelPlatformType, ModelType
 
     from schema_to_workforce.agents.policy_agent import PolicyDocumentAgent
 
     pipeline = get_or_create_pipeline(db_id)
-    api_key = (
-        os.getenv("ZHIPU_API_KEY")
-        or os.getenv("OPENAI_API_KEY")
-        or os.getenv("GOOGLE_API_KEY")
-    )
+    platform, default_model, api_key = _detect_platform_and_key()
+
     if not api_key:
         raise HTTPException(
-            status_code=500,
+            status_code=503,
             detail="No API key configured. Set ZHIPU_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY.",
         )
 
-    if os.getenv("ZHIPU_API_KEY"):
-        platform, model = ModelPlatformType.ZHIPU, ModelType.GLM_4_AIR
-    elif os.getenv("OPENAI_API_KEY"):
-        platform, model = ModelPlatformType.OPENAI, ModelType.GPT_4O
-    else:
-        platform, model = ModelPlatformType.GEMINI, ModelType.GEMINI_2_0_FLASH
+    # Resolve model from name override
+    model = default_model
+    if model_name:
+        try:
+            model = getattr(ModelType, model_name)
+        except AttributeError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown model: {model_name}. Check /api/models for available models.",
+            )
 
     agent = PolicyDocumentAgent(
         rag_pipeline=pipeline,
@@ -98,5 +121,5 @@ def get_or_create_agent(db_id: str) -> Any:
         model_platform=platform,
         api_key=api_key,
     )
-    agents[db_id] = agent
+    agents[cache_key] = agent
     return agent
