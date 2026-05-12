@@ -93,19 +93,21 @@
 
       <n-space vertical :size="12">
         <n-card v-for="(r, i) in searchResults?.results" :key="i" size="small">
-          <n-space align="center" style="margin-bottom: 8px; font-size: 13px">
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px">
             <n-text strong type="primary">#{{ i + 1 }}</n-text>
-            <n-text depth="3">{{ r.source || r.metadata?.source || 'Unknown' }}</n-text>
-            <n-space v-if="r.combined_score != null" size="small" style="margin-left: auto">
+            <n-text depth="3" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+              {{ r.source || r.metadata?.source || 'Unknown' }}
+            </n-text>
+            <n-space v-if="r.combined_score != null" size="small" align="center" style="flex-shrink: 0">
               <n-tag type="primary" size="small">Combined: {{ r.combined_score.toFixed(4) }}</n-tag>
               <n-tag v-if="r.vector_score != null" size="small">Vector: {{ r.vector_score.toFixed(4) }}</n-tag>
               <n-tag v-if="r.bm25_score != null" size="small">BM25: {{ r.bm25_score.toFixed(4) }}</n-tag>
               <n-tag v-if="r.rerank_score != null" size="small">Rerank: {{ r.rerank_score.toFixed(4) }}</n-tag>
             </n-space>
-            <n-text v-else-if="r.score != null" depth="3" style="margin-left: auto">
+            <n-text v-else-if="r.score != null" depth="3" style="flex-shrink: 0">
               Score: {{ r.score.toFixed(4) }}
             </n-text>
-          </n-space>
+          </div>
           <n-text style="font-size: 14px; line-height: 1.7; white-space: pre-wrap">{{ r.content }}</n-text>
           <n-collapse v-if="r.metadata && Object.keys(r.metadata).length > 0" style="margin-top: 12px">
             <n-collapse-item title="Metadata">
@@ -248,6 +250,9 @@ onMounted(async () => {
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
+    if (models.length > 0 && !agentModel.value) {
+      agentModel.value = models[0].key
+    }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
   }
