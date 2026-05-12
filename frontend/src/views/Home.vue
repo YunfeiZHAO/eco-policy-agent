@@ -51,13 +51,16 @@
     <!-- Error -->
     <n-alert v-if="error" type="error" style="margin-bottom: 16px">{{ error }}</n-alert>
 
-    <!-- Loading -->
-    <n-spin v-if="loading" size="medium" style="margin-top: 40px" />
+    <!-- Initial loading -->
+    <div v-if="loading" style="display: flex; justify-content: center; padding-top: 80px">
+      <n-spin size="medium" />
+    </div>
 
     <!-- Database list -->
-    <n-empty v-else-if="databases.length === 0" description="No databases yet. Create one to get started." style="margin-top: 40px" />
+    <template v-else>
+      <n-empty v-if="databases.length === 0" description="No databases yet. Create one to get started." style="margin-top: 40px" />
 
-    <n-grid v-else :cols="1" :y-gap="16">
+      <n-grid :cols="1" :y-gap="16">
       <n-gi v-for="db in databases" :key="db.db_id">
         <n-card hoverable>
           <n-space justify="space-between" align="flex-start">
@@ -83,6 +86,11 @@
         </n-card>
       </n-gi>
     </n-grid>
+
+    <n-text v-if="refreshing" depth="3" style="display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px">
+      <n-spin size="tiny" /> Refreshing…
+    </n-text>
+    </template>
   </div>
 </template>
 
@@ -97,6 +105,7 @@ const dialog = useDialog()
 
 const databases = ref([])
 const loading = ref(true)
+const refreshing = ref(false)
 const error = ref('')
 const showCreate = ref(false)
 const creating = ref(false)
@@ -124,8 +133,12 @@ const chunkingOptions = [
   { label: 'Hybrid', value: 'hybrid' },
 ]
 
-async function load() {
-  loading.value = true
+async function load(silent = false) {
+  if (silent) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+  }
   error.value = ''
   try {
     databases.value = await listDatabases()
@@ -133,6 +146,7 @@ async function load() {
     error.value = e.message
   } finally {
     loading.value = false
+    refreshing.value = false
   }
 }
 
@@ -145,7 +159,7 @@ async function onCreate() {
     form.value.name = ''
     form.value.description = ''
     message.success('Database created')
-    await load()
+    await load(true)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -163,7 +177,7 @@ async function onDelete(id) {
       try {
         await deleteDatabase(id)
         message.success('Deleted')
-        await load()
+        await load(true)
       } catch (e) {
         error.value = e.message
       }
