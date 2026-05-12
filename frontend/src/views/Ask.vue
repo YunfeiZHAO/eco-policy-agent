@@ -100,12 +100,12 @@
             >{{ expandedMeta[i] ? '&#9660;' : '&#9654;' }}</button>
           </div>
           <p class="result-content">{{ r.content }}</p>
-          <div v-if="expandedMeta[i] && r.metadata" class="result-meta">
-            <div v-for="(val, key) in r.metadata" :key="key" class="meta-item">
-              <span class="meta-key">{{ key }}</span>
-              <span class="meta-val">{{ val }}</span>
-            </div>
-          </div>
+          <table v-if="expandedMeta[i] && r.metadata" class="result-meta">
+            <tr v-for="(val, key) in r.metadata" :key="key" class="meta-row">
+              <td class="meta-key">{{ key }}</td>
+              <td class="meta-val">{{ val }}</td>
+            </tr>
+          </table>
         </div>
       </div>
     </div>
@@ -470,26 +470,30 @@ function scrollToBottom() {
 }
 
 .result-meta {
-  margin-top: 10px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  margin-top: 16px;
+  border-collapse: collapse;
+  width: 100%;
   font-size: 12px;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
+}
+
+.result-meta tr:not(:last-child) td {
+  border-bottom: 1px solid var(--border);
 }
 
 .meta-key {
   font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
+  padding: 6px 16px 6px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
 }
 
 .meta-val {
   color: var(--text);
   word-break: break-all;
+  padding: 6px 12px;
+  background: var(--surface);
 }
 
 /* Agent Chat */
