@@ -20,6 +20,7 @@
     </div>
 
     <!-- RAG Search mode -->
+    <div v-if="initError" class="error-msg">{{ initError }}</div>
     <div v-if="mode === 'rag'" class="search-section">
       <div class="search-bar">
         <input
@@ -173,6 +174,8 @@ const agentModel = ref('')
 const availableModels = ref([])
 const chatContainer = ref(null)
 
+const initError = ref('')
+
 onMounted(async () => {
   try {
     const f = await getFeatures(props.id)
@@ -181,7 +184,9 @@ onMounted(async () => {
       useReranking.value = f.use_reranking
       useExpansion.value = f.use_query_expansion
     }
-  } catch (e) { /* ignore */ }
+  } catch (e) {
+    initError.value = `Failed to load pipeline features: ${e.message}`
+  }
 
   try {
     const m = await getModels()
@@ -192,7 +197,9 @@ onMounted(async () => {
       }
     }
     availableModels.value = models
-  } catch (e) { /* ignore */ }
+  } catch (e) {
+    initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
+  }
 })
 
 function renderMarkdown(text) {
@@ -201,11 +208,17 @@ function renderMarkdown(text) {
 
 async function onFeatureChange() {
   try {
-    await setFeatures(props.id, {
+    const updated = await setFeatures(props.id, {
       use_reranking: useReranking.value,
       use_query_expansion: useExpansion.value,
     })
-  } catch (e) { /* ignore */ }
+    features.value = updated
+  } catch (e) {
+    // Revert UI to actual backend state
+    useReranking.value = features.value.use_reranking
+    useExpansion.value = features.value.use_query_expansion
+    searchError.value = `Failed to update features: ${e.message}`
+  }
 }
 
 async function onSearch() {
