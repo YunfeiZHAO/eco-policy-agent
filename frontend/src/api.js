@@ -1,4 +1,4 @@
-const BASE = ''
+const BASE = import.meta.env.VITE_BACKEND_URL || ''
 const MAX_RETRIES = 5
 const RETRY_DELAY = 1000
 

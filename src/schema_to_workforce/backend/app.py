@@ -10,17 +10,17 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pathlib import Path
 from pydantic import BaseModel
 
 from schema_to_workforce.backend import deps
 from schema_to_workforce.backend.routes import agent, databases, history, retrieval
-from schema_to_workforce.backend.schemas import EMBEDDING_MODELS, CHUNKING_STRATEGIES, LLM_MODELS
+from schema_to_workforce.backend.schemas import CHUNKING_STRATEGIES, EMBEDDING_MODELS, LLM_MODELS
 from schema_to_workforce.rag.database_manager import DatabaseManager
 
 load_dotenv()
@@ -161,4 +161,9 @@ if _FRONTEND_DIR.is_dir():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("schema_to_workforce.backend.app:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(
+        "schema_to_workforce.backend.app:app",
+        host=os.getenv("BACKEND_HOST", "0.0.0.0"),
+        port=int(os.getenv("BACKEND_PORT", "8000")),
+        reload=True,
+    )

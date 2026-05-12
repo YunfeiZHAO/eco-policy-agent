@@ -226,12 +226,10 @@ An incremental migration path is:
 ## Local Setup
 
 ```bash
-# Install Python dependencies
-uv sync --extra dev
-
-# Install frontend dependencies
-cd frontend && npm install && cd ..
+make setup
 ```
+
+This installs both backend Python dependencies and frontend npm dependencies.
 
 For local HuggingFace embeddings (optional — pulls PyTorch):
 
@@ -246,6 +244,11 @@ Create a `.env` file or export at least one API key for the agent:
 - `OPENAI_API_KEY` — for GPT-4o
 - `GOOGLE_API_KEY` — for Gemini
 - `ZHIPU_API_KEY` — for GLM-4
+- `BACKEND_HOST` — backend bind host, default `0.0.0.0`
+- `BACKEND_PORT` — backend port, default `8000`
+- `FRONTEND_HOST` — Vite dev server bind host, default `0.0.0.0`
+- `FRONTEND_PORT` — Vite dev server port, default `5173`
+- `VITE_BACKEND_URL` — frontend API base URL. Leave empty for same-origin serving or Vite proxy; set it for separated frontend/backend deployments.
 
 You can also set keys at runtime via the Settings page in the UI.
 
@@ -254,7 +257,7 @@ You can also set keys at runtime via the Settings page in the UI.
 Start both the FastAPI backend and Vue.js frontend with one command:
 
 ```bash
-uv run honcho start -f Procfile.dev
+make run
 ```
 
 This launches:
@@ -264,14 +267,16 @@ This launches:
 
 Press `Ctrl+C` to stop both.
 
+`make dev` is kept as an alias for the same command.
+
 You can also run them separately:
 
 ```bash
 # Backend only
-uv run uvicorn schema_to_workforce.backend.app:app --reload
+make backend
 
 # Frontend only
-cd frontend && npx vite
+make frontend
 ```
 
 ### Production Build
@@ -279,8 +284,8 @@ cd frontend && npx vite
 Build the Vue frontend and serve it directly from FastAPI:
 
 ```bash
-cd frontend && npm run build && cd ..
-uv run uvicorn schema_to_workforce.backend.app:app --host 0.0.0.0 --port 8000
+make build
+make start
 ```
 
 The built files in `frontend/dist/` are served automatically at `/`.
