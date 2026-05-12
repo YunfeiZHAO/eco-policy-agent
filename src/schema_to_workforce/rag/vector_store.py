@@ -3,6 +3,7 @@ Vector database implementation
 """
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,14 @@ class VectorStore:
             collection_metadata={"hnsw:space": "cosine"},
         )
 
+    @property
+    def max_batch_size(self) -> int:
+        """Load max_batch_size from environment, with a safe default."""
+        try:
+            return int(os.getenv("CHROMA_MAX_BATCH_SIZE", "5000"))
+        except ValueError:
+            return 5000
+
     def add_chunks(
         self,
         chunks: list[DocumentChunk],
@@ -68,11 +77,13 @@ class VectorStore:
         ]
 
         ids = [chunk.chunk_id for chunk in chunks]
-        self.vectorstore.add_documents(
-            documents=documents,
-            ids=ids,
-            embeddings=embeddings,
-        )
+        batch_size = self.max_batch_size
+        for i in range(0, len(documents), batch_size):
+            self.vectorstore.add_documents(
+                documents=documents[i : i + batch_size],
+                ids=ids[i : i + batch_size],
+                embeddings=embeddings[i : i + batch_size] if embeddings else None,
+            )
 
     def query(
         self,

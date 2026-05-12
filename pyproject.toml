@@ -52,8 +52,8 @@ schema-to-workforce = "schema_to_workforce:main"
 
 
 [build-system]
-requires = ["uv_build>=0.9.26"]
-build-backend = "uv_build"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/schema_to_workforce"]
