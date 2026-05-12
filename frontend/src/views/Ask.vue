@@ -89,6 +89,10 @@
         <n-tag v-if="searchResults.hybrid_alpha != null" size="small" style="margin-left: 8px">
           Alpha: {{ searchResults.hybrid_alpha }}
         </n-tag>
+        <n-tag v-if="searchResults.score_threshold != null && searchResults.score_threshold > 0" size="small" style="margin-left: 4px">
+          Threshold: {{ searchResults.score_threshold }}
+        </n-tag>
+        <n-tag size="small" style="margin-left: 4px">{{ searchMethod }}</n-tag>
       </n-text>
 
       <n-space vertical :size="12">
