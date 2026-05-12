@@ -172,7 +172,7 @@
                 v-if="availableModels.length > 0"
                 v-model:value="agentModel"
                 :options="modelOptions"
-                style="width: 160px"
+                style="min-width: 220px; max-width: 320px"
                 size="small"
                 clearable
                 placeholder="Default model"
