@@ -57,13 +57,13 @@
           <n-collapse-item title="Advanced Options">
             <n-grid :cols="2" :x-gap="16" :y-gap="12">
               <n-gi v-if="searchMethod === 'hybrid'">
-                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">
+                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px; min-width: 240px; white-space: nowrap">
                   Alpha: Vector {{ (hybridAlpha * 100).toFixed(0) }}% / BM25 {{ ((1 - hybridAlpha) * 100).toFixed(0) }}%
                 </n-text>
                 <n-slider v-model:value="hybridAlpha" :min="0" :max="1" :step="0.1" />
               </n-gi>
               <n-gi>
-                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">
+                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px; min-width: 160px; white-space: nowrap">
                   Score Threshold: {{ scoreThreshold.toFixed(2) }}
                 </n-text>
                 <n-slider v-model:value="scoreThreshold" :min="0" :max="1" :step="0.05" />
@@ -120,74 +120,64 @@
       </n-space>
     </template>
 
-    <!-- Agent Chat mode -->
+    <!-- Agent Chat mode (ChatGPT-style layout) -->
     <template v-if="mode === 'agent'">
-      <n-card style="height: calc(100vh - 200px); display: flex; flex-direction: column">
-        <div ref="chatContainer" style="flex: 1; overflow-y: auto; padding: 8px 0">
-          <n-empty v-if="chatMessages.length === 0" description="Ask the policy agent any question. It uses RAG to ground its answers in your documents." />
-          <n-space vertical :size="12">
+      <div class="chat-wrapper">
+        <!-- Messages area (scrollable middle) -->
+        <div ref="chatContainer" class="chat-messages">
+          <div v-if="chatMessages.length === 0" class="chat-empty">
+            <n-empty description="Ask the policy agent any question. It uses RAG to ground its answers in your documents." />
+          </div>
+          <div v-else class="chat-messages-inner">
             <div
               v-for="(msg, i) in chatMessages"
               :key="i"
-              :style="{
-                maxWidth: '85%',
-                marginLeft: msg.role === 'user' ? 'auto' : '0',
-              }"
+              class="chat-bubble"
+              :class="msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'"
             >
-              <n-card
-                :style="{
-                  background: msg.role === 'user' ? 'var(--primary-color)' : undefined,
-                }"
-                size="small"
-              >
-                <n-text depth="3" style="font-size: 11px; font-weight: 600; text-transform: uppercase; display: block; margin-bottom: 4px">
-                  {{ msg.role === 'user' ? 'You' : 'Agent' }}
-                </n-text>
-                <!-- eslint-disable-next-line vue/no-v-html -->
-                <div v-html="renderMarkdown(msg.text)" style="font-size: 14px; line-height: 1.6" />
-                <n-text v-if="msg.elapsed" depth="3" style="font-size: 11px; display: block; margin-top: 4px">
-                  {{ msg.elapsed }}s
-                </n-text>
-              </n-card>
+              <div class="chat-bubble-label">{{ msg.role === 'user' ? 'You' : 'Agent' }}</div>
+              <!-- eslint-disable-next-line vue/no-v-html -->
+              <div v-html="renderMarkdown(msg.text)" class="chat-bubble-text bubble-text" />
+              <div v-if="msg.elapsed" class="chat-bubble-meta">{{ msg.elapsed }}s</div>
             </div>
-            <div v-if="agentThinking" style="max-width: 85%">
-              <n-card size="small">
-                <n-text depth="3" style="font-size: 11px; font-weight: 600; text-transform: uppercase">Agent</n-text>
-                <n-spin size="small" style="margin-left: 8px" />
-                <n-text depth="3" style="margin-left: 8px">Thinking…</n-text>
-              </n-card>
+            <div v-if="agentThinking" class="chat-bubble chat-bubble-agent">
+              <div class="chat-bubble-label">Agent</div>
+              <n-spin size="small" />
+              <n-text depth="3" style="margin-left: 8px">Thinking…</n-text>
             </div>
-          </n-space>
+          </div>
         </div>
 
-        <n-divider style="margin: 12px 0" />
-
-        <!-- Chat input: textarea on top, controls below -->
-        <n-input
-          v-model:value="chatInput"
-          type="textarea"
-          :rows="3"
-          placeholder="Ask the agent… (Ctrl+Enter to send)"
-          @keydown.ctrl.enter="onChat"
-          @keydown.meta.enter="onChat"
-        />
-        <n-space align="center" justify="space-between" style="margin-top: 8px">
-          <n-space align="center" size="small">
-            <n-checkbox v-model:checked="useContext">Use RAG context</n-checkbox>
-            <n-select
-              v-if="availableModels.length > 0"
-              v-model:value="agentModel"
-              :options="modelOptions"
-              style="width: 180px"
-              clearable
-              placeholder="Default model"
-            />
-          </n-space>
-          <n-button type="primary" :disabled="!chatInput || agentThinking" @click="onChat">
-            Send
-          </n-button>
-        </n-space>
-      </n-card>
+        <!-- Input area (fixed bottom) -->
+        <div class="chat-input-area">
+          <n-input
+            v-model:value="chatInput"
+            type="textarea"
+            :rows="2"
+            placeholder="Ask the agent… (Ctrl+Enter to send)"
+            style="flex: 1"
+            @keydown.ctrl.enter="onChat"
+            @keydown.meta.enter="onChat"
+          />
+          <div class="chat-controls">
+            <n-space align="center" size="small">
+              <n-checkbox v-model:checked="useContext">RAG</n-checkbox>
+              <n-select
+                v-if="availableModels.length > 0"
+                v-model:value="agentModel"
+                :options="modelOptions"
+                style="width: 160px"
+                size="small"
+                clearable
+                placeholder="Default model"
+              />
+            </n-space>
+            <n-button type="primary" size="small" :disabled="!chatInput || agentThinking" @click="onChat">
+              Send
+            </n-button>
+          </div>
+        </div>
+      </div>
     </template>
   </div>
 </template>
@@ -344,3 +334,85 @@ function scrollToBottom() {
   }
 }
 </script>
+
+<style scoped>
+.chat-wrapper {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 130px);
+}
+
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 0;
+}
+
+.chat-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.chat-messages-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chat-bubble {
+  padding: 12px 16px;
+  border-radius: 8px;
+  max-width: 85%;
+}
+
+.chat-bubble-user {
+  align-self: flex-end;
+  background: var(--n-color-primary);
+  color: #fff;
+}
+
+.chat-bubble-agent {
+  align-self: flex-start;
+}
+
+.chat-bubble-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+  opacity: 0.6;
+}
+
+.chat-bubble-text {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.chat-bubble-meta {
+  font-size: 11px;
+  opacity: 0.5;
+  margin-top: 4px;
+}
+
+.chat-input-area {
+  flex-shrink: 0;
+  padding: 16px 0 0;
+  border-top: 1px solid rgba(128, 128, 128, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 780px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.chat-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+</style>
