@@ -52,7 +52,7 @@
     <n-alert v-if="error" type="error" style="margin-bottom: 16px">{{ error }}</n-alert>
 
     <!-- Initial loading -->
-    <div v-if="loading" style="display: flex; justify-content: center; padding-top: 80px">
+    <div v-if="loading" style="display: flex; justify-content: center; align-items: center; min-height: 300px">
       <n-spin size="medium" />
     </div>
 
