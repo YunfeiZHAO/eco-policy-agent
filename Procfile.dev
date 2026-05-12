@@ -1,2 +1,2 @@
-backend: uv run uvicorn schema_to_workforce.backend.app:app --reload --reload-exclude .env --port 8000
-frontend: cd frontend && npx vite --port 5173
+backend: uv run uvicorn schema_to_workforce.backend.app:app --reload --reload-exclude .env --host ${BACKEND_HOST:-0.0.0.0} --port ${BACKEND_PORT:-8000}
+frontend: cd frontend && npm run dev -- --host ${FRONTEND_HOST:-0.0.0.0} --port ${FRONTEND_PORT:-5173}
