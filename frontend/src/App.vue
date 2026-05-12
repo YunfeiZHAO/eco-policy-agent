@@ -9,7 +9,7 @@
         :native-scrollbar="false"
         content-style="display: flex; flex-direction: column; height: 100%;"
       >
-        <div style="padding: 20px 20px 16px; border-bottom: 1px solid var(--border)">
+        <div style="padding: 20px 20px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.09)">
           <n-text strong style="font-size: 20px">📄 S2W</n-text>
           <br />
           <n-text depth="3" style="font-size: 12px">Policy RAG</n-text>
@@ -23,7 +23,7 @@
           @update:value="onMenuSelect"
         />
 
-        <div style="padding: 12px 20px; border-top: 1px solid var(--border)">
+        <div style="padding: 12px 20px; border-top: 1px solid rgba(255, 255, 255, 0.09)">
           <n-text
             :type="healthy ? 'success' : 'error'"
             style="font-size: 12px"

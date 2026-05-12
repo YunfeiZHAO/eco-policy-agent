@@ -90,7 +90,6 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listDatabases, createDatabase, deleteDatabase } from '../api.js'
-import { useMessage, useDialog } from 'naive-ui'
 
 const router = useRouter()
 const message = useMessage()
