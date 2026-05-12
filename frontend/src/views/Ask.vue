@@ -15,39 +15,71 @@
 
     <!-- RAG Search mode -->
     <template v-if="mode === 'rag'">
+      <!-- Query input -->
       <n-card size="small" style="margin-bottom: 16px">
-        <n-space>
-          <n-input
-            v-model:value="ragQuery"
-            placeholder="Search policy documents…"
-            style="flex: 1"
-            @keydown.enter="onSearch"
-          />
-          <n-select v-model:value="searchMethod" :options="methodOptions" style="width: 120px" />
-          <n-input-number v-model:value="topK" :min="1" :max="20" style="width: 80px" />
-          <n-button type="primary" :loading="searching" :disabled="!ragQuery" @click="onSearch">
-            Search
-          </n-button>
-        </n-space>
+        <n-input
+          v-model:value="ragQuery"
+          type="textarea"
+          :rows="3"
+          placeholder="Search policy documents…"
+          @keydown.ctrl.enter="onSearch"
+          @keydown.meta.enter="onSearch"
+        />
+        <n-text depth="3" style="font-size: 11px; margin-top: 4px; display: block">
+          Ctrl+Enter to search
+        </n-text>
+      </n-card>
+
+      <!-- Parameters -->
+      <n-card size="small" title="Parameters" style="margin-bottom: 16px">
+        <n-grid :cols="3" :x-gap="16">
+          <n-gi>
+            <n-form-item label="Method">
+              <n-select v-model:value="searchMethod" :options="methodOptions" />
+            </n-form-item>
+          </n-gi>
+          <n-gi>
+            <n-form-item label="Top K">
+              <n-input-number v-model:value="topK" :min="1" :max="20" style="width: 100%" />
+            </n-form-item>
+          </n-gi>
+          <n-gi>
+            <n-form-item label=" "><!-- empty label for alignment -->
+              <n-button type="primary" block :loading="searching" :disabled="!ragQuery" @click="onSearch">
+                Search
+              </n-button>
+            </n-form-item>
+          </n-gi>
+        </n-grid>
 
         <!-- Advanced controls -->
-        <n-space style="margin-top: 12px" wrap>
-          <template v-if="searchMethod === 'hybrid'">
-            <n-text depth="3" style="font-size: 12px; white-space: nowrap">
-              Alpha: Vector {{ (hybridAlpha * 100).toFixed(0) }}% / BM25 {{ ((1 - hybridAlpha) * 100).toFixed(0) }}%
-            </n-text>
-            <n-slider v-model:value="hybridAlpha" :min="0" :max="1" :step="0.1" style="width: 180px" />
-          </template>
-          <n-text depth="3" style="font-size: 12px; white-space: nowrap">
-            Threshold: {{ scoreThreshold.toFixed(2) }}
-          </n-text>
-          <n-slider v-model:value="scoreThreshold" :min="0" :max="1" :step="0.05" style="width: 140px" />
-          <n-checkbox v-model:checked="bypassCache">Bypass cache</n-checkbox>
-          <template v-if="features.enhanced">
-            <n-checkbox v-model:checked="useReranking" @update:checked="onFeatureChange">Reranking</n-checkbox>
-            <n-checkbox v-model:checked="useExpansion" @update:checked="onFeatureChange">Query Expansion</n-checkbox>
-          </template>
-        </n-space>
+        <n-collapse style="margin-top: 8px">
+          <n-collapse-item title="Advanced Options">
+            <n-grid :cols="2" :x-gap="16" :y-gap="12">
+              <n-gi v-if="searchMethod === 'hybrid'">
+                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">
+                  Alpha: Vector {{ (hybridAlpha * 100).toFixed(0) }}% / BM25 {{ ((1 - hybridAlpha) * 100).toFixed(0) }}%
+                </n-text>
+                <n-slider v-model:value="hybridAlpha" :min="0" :max="1" :step="0.1" />
+              </n-gi>
+              <n-gi>
+                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">
+                  Score Threshold: {{ scoreThreshold.toFixed(2) }}
+                </n-text>
+                <n-slider v-model:value="scoreThreshold" :min="0" :max="1" :step="0.05" />
+              </n-gi>
+              <n-gi>
+                <n-space vertical size="small">
+                  <n-checkbox v-model:checked="bypassCache">Bypass cache</n-checkbox>
+                  <template v-if="features.enhanced">
+                    <n-checkbox v-model:checked="useReranking" @update:checked="onFeatureChange">Reranking</n-checkbox>
+                    <n-checkbox v-model:checked="useExpansion" @update:checked="onFeatureChange">Query Expansion</n-checkbox>
+                  </template>
+                </n-space>
+              </n-gi>
+            </n-grid>
+          </n-collapse-item>
+        </n-collapse>
       </n-card>
 
       <n-alert v-if="searchError" type="error" style="margin-bottom: 16px">{{ searchError }}</n-alert>
@@ -130,16 +162,30 @@
 
         <n-divider style="margin: 12px 0" />
 
-        <n-space align="center">
-          <n-checkbox v-model:checked="useContext">Use RAG context</n-checkbox>
-          <n-input
-            v-model:value="chatInput"
-            placeholder="Ask the agent…"
-            style="flex: 1"
-            @keydown.enter="onChat"
-          />
-          <n-select v-if="availableModels.length > 0" v-model:value="agentModel" :options="modelOptions" style="width: 160px" clearable placeholder="Default" />
-          <n-button type="primary" :disabled="!chatInput || agentThinking" @click="onChat">Send</n-button>
+        <!-- Chat input: textarea on top, controls below -->
+        <n-input
+          v-model:value="chatInput"
+          type="textarea"
+          :rows="3"
+          placeholder="Ask the agent… (Ctrl+Enter to send)"
+          @keydown.ctrl.enter="onChat"
+          @keydown.meta.enter="onChat"
+        />
+        <n-space align="center" justify="space-between" style="margin-top: 8px">
+          <n-space align="center" size="small">
+            <n-checkbox v-model:checked="useContext">Use RAG context</n-checkbox>
+            <n-select
+              v-if="availableModels.length > 0"
+              v-model:value="agentModel"
+              :options="modelOptions"
+              style="width: 180px"
+              clearable
+              placeholder="Default model"
+            />
+          </n-space>
+          <n-button type="primary" :disabled="!chatInput || agentThinking" @click="onChat">
+            Send
+          </n-button>
         </n-space>
       </n-card>
     </template>

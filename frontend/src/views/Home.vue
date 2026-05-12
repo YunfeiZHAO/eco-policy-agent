@@ -9,17 +9,17 @@
 
     <!-- Create form -->
     <n-card v-if="showCreate" title="Create Database" style="margin-bottom: 24px">
+      <!-- Basic info -->
+      <n-form-item label="Name">
+        <n-input v-model:value="form.name" placeholder="e.g. australia-policy" />
+      </n-form-item>
+      <n-form-item label="Description" style="margin-bottom: 20px">
+        <n-input v-model:value="form.description" type="textarea" :rows="2" placeholder="Optional description" />
+      </n-form-item>
+
+      <!-- Technical config -->
+      <n-divider title-placement="left" style="margin: 0 0 16px">Configuration</n-divider>
       <n-grid :cols="2" :x-gap="16" :y-gap="16">
-        <n-gi>
-          <n-form-item label="Name">
-            <n-input v-model:value="form.name" placeholder="e.g. australia-policy" />
-          </n-form-item>
-        </n-gi>
-        <n-gi>
-          <n-form-item label="Description">
-            <n-input v-model:value="form.description" placeholder="Optional description" />
-          </n-form-item>
-        </n-gi>
         <n-gi>
           <n-form-item label="Embedding Model">
             <n-select v-model:value="form.embedding_model" :options="embeddingOptions" />
