@@ -30,7 +30,7 @@
         <select v-model="searchMethod" class="method-select">
           <option value="hybrid">Hybrid</option>
           <option value="vector">Vector</option>
-          <option value="bm25">BM25</option>
+          <option value="bm25">Keyword</option>
         </select>
         <input
           type="number"
