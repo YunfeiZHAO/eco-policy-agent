@@ -1,76 +1,59 @@
 <template>
   <div>
-    <h2>Settings</h2>
+    <n-text tag="h2" style="font-size: 22px; font-weight: 600; display: block; margin-bottom: 24px">Settings</n-text>
 
-    <div class="card api-keys-card">
-      <h3>API Keys</h3>
-      <p class="hint">
-        Keys are saved to the <code>.env</code> file and persist across server restarts.
-      </p>
+    <n-card title="API Keys" style="max-width: 560px">
+      <n-text depth="3" style="font-size: 13px; display: block; margin-bottom: 20px">
+        Keys are saved to the <n-code code=".env" /> file and persist across server restarts.
+      </n-text>
 
-      <div v-if="loadError" class="error-msg">{{ loadError }}</div>
+      <n-alert v-if="loadError" type="error" style="margin-bottom: 16px">{{ loadError }}</n-alert>
 
-      <div class="key-field">
-        <label>OpenAI API Key</label>
-        <div class="key-row">
-          <input
-            :type="showKeys.openai ? 'text' : 'password'"
-            v-model="keys.openai_api_key"
+      <n-form label-placement="left" label-width="140">
+        <n-form-item label="OpenAI API Key">
+          <n-input
+            v-model:value="keys.openai_api_key"
+            type="password"
+            show-password-on="click"
             placeholder="sk-..."
           />
-          <button class="btn-ghost btn-sm" @click="showKeys.openai = !showKeys.openai">
-            {{ showKeys.openai ? 'Hide' : 'Show' }}
-          </button>
-        </div>
-        <div class="current-val" :class="{ 'key-set': current.openai_api_key }">
-          {{ current.openai_api_key ? '✓ ' + current.openai_api_key : '✗ Not set' }}
-        </div>
-      </div>
+          <n-text depth="3" style="font-size: 12px; margin-top: 4px; display: block" :type="current.openai_api_key ? 'success' : 'warning'">
+            {{ current.openai_api_key ? '✓ ' + current.openai_api_key : '✗ Not set' }}
+          </n-text>
+        </n-form-item>
 
-      <div class="key-field">
-        <label>Google (Gemini) API Key</label>
-        <div class="key-row">
-          <input
-            :type="showKeys.google ? 'text' : 'password'"
-            v-model="keys.google_api_key"
+        <n-form-item label="Google (Gemini)">
+          <n-input
+            v-model:value="keys.google_api_key"
+            type="password"
+            show-password-on="click"
             placeholder="AI..."
           />
-          <button class="btn-ghost btn-sm" @click="showKeys.google = !showKeys.google">
-            {{ showKeys.google ? 'Hide' : 'Show' }}
-          </button>
-        </div>
-        <div class="current-val" :class="{ 'key-set': current.google_api_key }">
-          {{ current.google_api_key ? '✓ ' + current.google_api_key : '✗ Not set' }}
-        </div>
-      </div>
+          <n-text depth="3" style="font-size: 12px; margin-top: 4px; display: block" :type="current.google_api_key ? 'success' : 'warning'">
+            {{ current.google_api_key ? '✓ ' + current.google_api_key : '✗ Not set' }}
+          </n-text>
+        </n-form-item>
 
-      <div class="key-field">
-        <label>Zhipu API Key</label>
-        <div class="key-row">
-          <input
-            :type="showKeys.zhipu ? 'text' : 'password'"
-            v-model="keys.zhipu_api_key"
+        <n-form-item label="Zhipu API Key">
+          <n-input
+            v-model:value="keys.zhipu_api_key"
+            type="password"
+            show-password-on="click"
             placeholder=""
           />
-          <button class="btn-ghost btn-sm" @click="showKeys.zhipu = !showKeys.zhipu">
-            {{ showKeys.zhipu ? 'Hide' : 'Show' }}
-          </button>
-        </div>
-        <div class="current-val" :class="{ 'key-set': current.zhipu_api_key }">
-          {{ current.zhipu_api_key ? '✓ ' + current.zhipu_api_key : '✗ Not set' }}
-        </div>
-      </div>
+          <n-text depth="3" style="font-size: 12px; margin-top: 4px; display: block" :type="current.zhipu_api_key ? 'success' : 'warning'">
+            {{ current.zhipu_api_key ? '✓ ' + current.zhipu_api_key : '✗ Not set' }}
+          </n-text>
+        </n-form-item>
+      </n-form>
 
-      <div v-if="saveError" class="error-msg">{{ saveError }}</div>
-      <div v-if="saveOk" class="success-msg">Keys updated.</div>
+      <n-alert v-if="saveError" type="error" style="margin-bottom: 16px">{{ saveError }}</n-alert>
+      <n-alert v-if="saveOk" type="success" style="margin-bottom: 16px">Keys updated.</n-alert>
 
-      <div class="form-actions">
-        <button class="btn-primary" @click="onSave" :disabled="saving">
-          <span v-if="saving" class="spinner"></span>
-          {{ saving ? 'Saving…' : 'Save Keys' }}
-        </button>
-      </div>
-    </div>
+      <n-space justify="end" style="margin-top: 20px">
+        <n-button type="primary" :loading="saving" @click="onSave">Save Keys</n-button>
+      </n-space>
+    </n-card>
   </div>
 </template>
 
@@ -90,7 +73,6 @@ const current = ref({
   zhipu_api_key: null,
 })
 
-const showKeys = ref({ openai: false, google: false, zhipu: false })
 const loadError = ref('')
 const saveError = ref('')
 const saveOk = ref(false)
@@ -109,7 +91,6 @@ async function onSave() {
   saveError.value = ''
   saveOk.value = false
   try {
-    // Only send non-empty keys
     const payload = {}
     if (keys.value.openai_api_key) payload.openai_api_key = keys.value.openai_api_key
     if (keys.value.google_api_key) payload.google_api_key = keys.value.google_api_key
@@ -127,79 +108,3 @@ async function onSave() {
 
 onMounted(load)
 </script>
-
-<style scoped>
-h2 {
-  margin-bottom: 24px;
-}
-
-.api-keys-card {
-  max-width: 560px;
-}
-
-.api-keys-card h3 {
-  margin-bottom: 4px;
-}
-
-.hint {
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 20px;
-}
-
-.key-field {
-  margin-bottom: 16px;
-}
-
-.key-field label {
-  display: block;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.key-row {
-  display: flex;
-  gap: 8px;
-}
-
-.key-row input {
-  flex: 1;
-}
-
-.btn-sm {
-  padding: 6px 10px;
-  font-size: 12px;
-}
-
-.current-val {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
-  font-family: monospace;
-}
-
-.current-val.key-set {
-  color: var(--success);
-}
-
-.form-actions {
-  margin-top: 20px;
-}
-
-.error-msg {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  padding: 10px 14px;
-  border-radius: 6px;
-  margin-bottom: 16px;
-  font-size: 14px;
-}
-
-.success-msg {
-  color: var(--success);
-  margin-bottom: 12px;
-  font-size: 14px;
-}
-</style>

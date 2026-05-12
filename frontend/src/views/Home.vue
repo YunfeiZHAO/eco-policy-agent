@@ -1,92 +1,100 @@
 <template>
   <div>
-    <div class="page-header">
-      <h2>Databases</h2>
-      <button class="btn-primary" @click="showCreate = !showCreate">
+    <n-space justify="space-between" align="center" style="margin-bottom: 24px">
+      <n-text tag="h2" style="font-size: 22px; font-weight: 600; margin: 0">Databases</n-text>
+      <n-button type="primary" @click="showCreate = !showCreate">
         {{ showCreate ? 'Cancel' : '+ New Database' }}
-      </button>
-    </div>
+      </n-button>
+    </n-space>
 
     <!-- Create form -->
-    <div v-if="showCreate" class="card create-form">
-      <h3>Create Database</h3>
-      <div class="form-grid">
-        <div class="field">
-          <label>Name</label>
-          <input v-model="form.name" placeholder="e.g. australia-policy" />
-        </div>
-        <div class="field">
-          <label>Description</label>
-          <input v-model="form.description" placeholder="Optional description" />
-        </div>
-        <div class="field">
-          <label>Embedding Model</label>
-          <select v-model="form.embedding_model">
-            <option value="all-MiniLM-L6-v2">MiniLM-L6 (fast, 80 MB)</option>
-            <option value="all-mpnet-base-v2">MPNet-Base (higher quality)</option>
-            <option value="paraphrase-multilingual-MiniLM-L12-v2">Multilingual MiniLM</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Chunking Strategy</label>
-          <select v-model="form.chunking_strategy">
-            <option value="hierarchical">Hierarchical</option>
-            <option value="fixed_size">Fixed Size</option>
-            <option value="semantic">Semantic</option>
-            <option value="hybrid">Hybrid</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Chunk Size</label>
-          <input type="number" v-model.number="form.chunk_size" />
-        </div>
-        <div class="field">
-          <label>Chunk Overlap</label>
-          <input type="number" v-model.number="form.chunk_overlap" />
-        </div>
-      </div>
-      <div class="form-actions">
-        <button class="btn-primary" @click="onCreate" :disabled="!form.name || creating">
-          <span v-if="creating" class="spinner"></span>
-          {{ creating ? 'Creating…' : 'Create' }}
-        </button>
-      </div>
-    </div>
+    <n-card v-if="showCreate" title="Create Database" style="margin-bottom: 24px">
+      <n-grid :cols="2" :x-gap="16" :y-gap="16">
+        <n-gi>
+          <n-form-item label="Name">
+            <n-input v-model:value="form.name" placeholder="e.g. australia-policy" />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Description">
+            <n-input v-model:value="form.description" placeholder="Optional description" />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Embedding Model">
+            <n-select v-model:value="form.embedding_model" :options="embeddingOptions" />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Chunking Strategy">
+            <n-select v-model:value="form.chunking_strategy" :options="chunkingOptions" />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Chunk Size">
+            <n-input-number v-model:value="form.chunk_size" :min="64" :max="4096" style="width: 100%" />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Chunk Overlap">
+            <n-input-number v-model:value="form.chunk_overlap" :min="0" :max="1024" style="width: 100%" />
+          </n-form-item>
+        </n-gi>
+      </n-grid>
+      <n-space justify="end" style="margin-top: 16px">
+        <n-button type="primary" :loading="creating" :disabled="!form.name" @click="onCreate">
+          Create
+        </n-button>
+      </n-space>
+    </n-card>
 
     <!-- Error -->
-    <div v-if="error" class="error-msg">{{ error }}</div>
+    <n-alert v-if="error" type="error" style="margin-bottom: 16px">{{ error }}</n-alert>
 
     <!-- Loading -->
-    <div v-if="loading" class="loading"><span class="spinner"></span> Loading databases…</div>
+    <n-spin v-if="loading" size="medium" style="margin-top: 40px" />
 
     <!-- Database list -->
-    <div v-else class="db-grid">
-      <div v-for="db in databases" :key="db.db_id" class="card db-card">
-        <div class="db-card-header">
-          <h3>{{ db.name }}</h3>
-          <button class="btn-danger btn-sm" @click="onDelete(db.db_id)" title="Delete">✕</button>
-        </div>
-        <p v-if="db.description" class="db-desc">{{ db.description }}</p>
-        <div class="db-meta">
-          <span class="badge badge-success">{{ db.embedding_model }}</span>
-          <span class="badge badge-warning">{{ db.chunking_strategy }}</span>
-          <span class="meta-text">{{ db.document_count || 0 }} docs</span>
-        </div>
-        <div class="db-actions">
-          <router-link :to="`/database/${db.db_id}`" class="btn-ghost">Manage</router-link>
-          <router-link :to="`/ask/${db.db_id}`" class="btn-primary">Ask</router-link>
-        </div>
-      </div>
-      <div v-if="databases.length === 0" class="empty-state">
-        No databases yet. Create one to get started.
-      </div>
-    </div>
+    <n-empty v-else-if="databases.length === 0" description="No databases yet. Create one to get started." style="margin-top: 40px" />
+
+    <n-grid v-else :cols="1" :y-gap="16">
+      <n-gi v-for="db in databases" :key="db.db_id">
+        <n-card hoverable>
+          <n-space justify="space-between" align="flex-start">
+            <div>
+              <n-text strong style="font-size: 16px">{{ db.name }}</n-text>
+              <n-text v-if="db.description" depth="3" style="display: block; font-size: 13px; margin-top: 4px">
+                {{ db.description }}
+              </n-text>
+            </div>
+            <n-button text type="error" @click="onDelete(db.db_id)" title="Delete">✕</n-button>
+          </n-space>
+
+          <n-space style="margin-top: 12px" size="small">
+            <n-tag type="info" size="small">{{ db.embedding_model }}</n-tag>
+            <n-tag type="warning" size="small">{{ db.chunking_strategy }}</n-tag>
+            <n-text depth="3" style="font-size: 12px">{{ db.document_count || 0 }} docs</n-text>
+          </n-space>
+
+          <n-space justify="end" style="margin-top: 12px" size="small">
+            <n-button quaternary size="small" @click="router.push(`/database/${db.db_id}`)">Manage</n-button>
+            <n-button type="primary" size="small" @click="router.push(`/ask/${db.db_id}`)">Ask</n-button>
+          </n-space>
+        </n-card>
+      </n-gi>
+    </n-grid>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { listDatabases, createDatabase, deleteDatabase } from '../api.js'
+import { useMessage, useDialog } from 'naive-ui'
+
+const router = useRouter()
+const message = useMessage()
+const dialog = useDialog()
 
 const databases = ref([])
 const loading = ref(true)
@@ -103,6 +111,19 @@ const form = ref({
   chunk_overlap: 50,
   use_enhanced: true,
 })
+
+const embeddingOptions = [
+  { label: 'MiniLM-L6 (fast, 80 MB)', value: 'all-MiniLM-L6-v2' },
+  { label: 'MPNet-Base (higher quality)', value: 'all-mpnet-base-v2' },
+  { label: 'Multilingual MiniLM', value: 'paraphrase-multilingual-MiniLM-L12-v2' },
+]
+
+const chunkingOptions = [
+  { label: 'Hierarchical', value: 'hierarchical' },
+  { label: 'Fixed Size', value: 'fixed_size' },
+  { label: 'Semantic', value: 'semantic' },
+  { label: 'Hybrid', value: 'hybrid' },
+]
 
 async function load() {
   loading.value = true
@@ -124,6 +145,7 @@ async function onCreate() {
     showCreate.value = false
     form.value.name = ''
     form.value.description = ''
+    message.success('Database created')
     await load()
   } catch (e) {
     error.value = e.message
@@ -133,123 +155,22 @@ async function onCreate() {
 }
 
 async function onDelete(id) {
-  if (!confirm('Delete this database? This cannot be undone.')) return
-  try {
-    await deleteDatabase(id)
-    await load()
-  } catch (e) {
-    error.value = e.message
-  }
+  dialog.warning({
+    title: 'Delete Database',
+    content: 'This cannot be undone. Are you sure?',
+    positiveText: 'Delete',
+    negativeText: 'Cancel',
+    onPositiveClick: async () => {
+      try {
+        await deleteDatabase(id)
+        message.success('Deleted')
+        await load()
+      } catch (e) {
+        error.value = e.message
+      }
+    },
+  })
 }
 
 onMounted(load)
 </script>
-
-<style scoped>
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-}
-
-.create-form {
-  margin-bottom: 24px;
-}
-
-.create-form h3 {
-  margin-bottom: 16px;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.field label {
-  display: block;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.db-grid {
-  display: grid;
-  gap: 16px;
-}
-
-.db-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-}
-
-.db-card-header h3 {
-  font-size: 16px;
-}
-
-.btn-sm {
-  padding: 4px 8px;
-  font-size: 12px;
-}
-
-.db-desc {
-  color: var(--text-muted);
-  font-size: 13px;
-  margin: 6px 0;
-}
-
-.db-meta {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 12px 0;
-}
-
-.meta-text {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.db-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.db-actions a {
-  padding: 6px 14px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-.error-msg {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  padding: 10px 14px;
-  border-radius: 6px;
-  margin-bottom: 16px;
-  font-size: 14px;
-}
-
-.loading {
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.empty-state {
-  color: var(--text-muted);
-  text-align: center;
-  padding: 40px;
-}
-</style>
