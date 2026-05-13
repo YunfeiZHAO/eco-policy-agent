@@ -1,4 +1,5 @@
-.PHONY: setup install dev run backend frontend build start test
+.PHONY: setup install dev run backend frontend build start test \
+       docker-build docker-run docker-stop
 
 setup:
 	uv sync --all-extras --dev
@@ -25,3 +26,22 @@ start:
 
 test:
 	uv run pytest
+
+# ── Docker ──────────────────────────────────────────────────
+
+IMAGE_NAME := eco-policy-agent
+
+docker-build:
+	docker build -t $(IMAGE_NAME) .
+
+docker-run: docker-build
+	docker run -d \
+	  --name eco-policy-agent \
+	  --restart unless-stopped \
+	  -p 8000:8000 \
+	  -v $$(pwd)/data:/app/data \
+	  --env-file .env \
+	  $(IMAGE_NAME)
+
+docker-stop:
+	docker stop eco-policy-agent && docker rm eco-policy-agent
