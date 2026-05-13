@@ -74,8 +74,19 @@
                   <template v-if="features.enhanced">
                     <n-checkbox v-model:checked="useReranking" @update:checked="onFeatureChange">Reranking</n-checkbox>
                     <n-checkbox v-model:checked="useExpansion" @update:checked="onFeatureChange">Query Expansion</n-checkbox>
+                    <n-checkbox v-model:checked="useJudgeAgent" @update:checked="onFeatureChange">Judge Agent</n-checkbox>
                   </template>
                 </n-space>
+              </n-gi>
+              <n-gi v-if="features.enhanced && useJudgeAgent">
+                <n-form-item label="Judge Rounds">
+                  <n-input-number v-model:value="maxJudgeRounds" :min="1" :max="5" style="width: 100%" />
+                </n-form-item>
+              </n-gi>
+              <n-gi v-if="features.enhanced && useJudgeAgent">
+                <n-form-item label="Min Relevant Chunks">
+                  <n-input-number v-model:value="minRelevantChunks" :min="1" :max="10" style="width: 100%" />
+                </n-form-item>
               </n-gi>
             </n-grid>
           </n-collapse-item>
@@ -93,6 +104,9 @@
           Threshold: {{ searchResults.score_threshold }}
         </n-tag>
         <n-tag size="small" style="margin-left: 4px">{{ searchMethod }}</n-tag>
+        <n-tag v-if="useJudgeAgent" type="warning" size="small" style="margin-left: 4px">
+          Judge {{ maxJudgeRounds }}r / min {{ minRelevantChunks }}
+        </n-tag>
       </n-text>
 
       <n-space vertical :size="12">
@@ -112,6 +126,23 @@
               Score: {{ r.score.toFixed(4) }}
             </n-text>
           </div>
+          <n-space v-if="r.metadata?.judge_round != null || r.metadata?.judge_score != null" size="small" style="margin-bottom: 8px">
+            <n-tag v-if="r.metadata?.judge_passed != null" :type="r.metadata.judge_passed ? 'success' : 'error'" size="small">
+              {{ r.metadata.judge_passed ? 'Judge Passed' : 'Judge Rejected' }}
+            </n-tag>
+            <n-tag v-if="r.metadata?.judge_round != null" size="small">Round {{ r.metadata.judge_round }}</n-tag>
+            <n-tag v-if="r.metadata?.judge_alpha != null" size="small">Alpha {{ Number(r.metadata.judge_alpha).toFixed(2) }}</n-tag>
+            <n-tag v-if="r.metadata?.judge_score != null" size="small">Judge {{ Number(r.metadata.judge_score).toFixed(3) }}</n-tag>
+            <n-tag v-if="r.metadata?.judge_method" size="small">{{ String(r.metadata.judge_method).toUpperCase() }}</n-tag>
+          </n-space>
+          <n-alert
+            v-if="r.metadata?.judge_reason"
+            type="info"
+            :show-icon="false"
+            style="margin-bottom: 8px"
+          >
+            {{ r.metadata.judge_reason }}
+          </n-alert>
           <n-text style="font-size: 14px; line-height: 1.7; white-space: pre-wrap">{{ r.content }}</n-text>
           <n-collapse v-if="r.metadata && Object.keys(r.metadata).length > 0" style="margin-top: 12px">
             <n-collapse-item title="Metadata">
@@ -208,6 +239,9 @@ const scoreThreshold = ref(0.0)
 const bypassCache = ref(false)
 const useReranking = ref(true)
 const useExpansion = ref(true)
+const useJudgeAgent = ref(false)
+const maxJudgeRounds = ref(3)
+const minRelevantChunks = ref(1)
 const searching = ref(false)
 const searchResults = ref(null)
 const searchError = ref('')
@@ -239,6 +273,9 @@ onMounted(async () => {
     if (f.enhanced) {
       useReranking.value = f.use_reranking
       useExpansion.value = f.use_query_expansion
+      useJudgeAgent.value = !!f.use_judge_agent
+      maxJudgeRounds.value = f.max_judge_rounds || 3
+      minRelevantChunks.value = f.min_relevant_chunks || 1
     }
   } catch (e) {
     initError.value = `Failed to load pipeline features: ${e.message}`
@@ -271,11 +308,17 @@ async function onFeatureChange() {
     const updated = await setFeatures(props.id, {
       use_reranking: useReranking.value,
       use_query_expansion: useExpansion.value,
+      use_judge_agent: useJudgeAgent.value,
+      max_judge_rounds: maxJudgeRounds.value,
+      min_relevant_chunks: minRelevantChunks.value,
     })
     features.value = updated
   } catch (e) {
     useReranking.value = features.value.use_reranking
     useExpansion.value = features.value.use_query_expansion
+    useJudgeAgent.value = !!features.value.use_judge_agent
+    maxJudgeRounds.value = features.value.max_judge_rounds || 3
+    minRelevantChunks.value = features.value.min_relevant_chunks || 1
     searchError.value = `Failed to update features: ${e.message}`
   }
 }
@@ -295,6 +338,9 @@ async function onSearch() {
       bypass_cache: bypassCache.value,
       use_reranking: features.value.enhanced ? useReranking.value : null,
       use_query_expansion: features.value.enhanced ? useExpansion.value : null,
+      use_judge_agent: features.value.enhanced ? useJudgeAgent.value : null,
+      max_judge_rounds: features.value.enhanced && useJudgeAgent.value ? maxJudgeRounds.value : null,
+      min_relevant_chunks: features.value.enhanced && useJudgeAgent.value ? minRelevantChunks.value : null,
     })
   } catch (e) {
     searchError.value = e.message

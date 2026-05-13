@@ -40,6 +40,12 @@ def query_documents(db_id: str, req: QueryRequest):
             query_kwargs["use_rerank"] = req.use_reranking
         if req.use_query_expansion is not None:
             query_kwargs["use_expansion"] = req.use_query_expansion
+        if req.use_judge_agent is not None:
+            query_kwargs["use_judge_agent"] = req.use_judge_agent
+        if req.max_judge_rounds is not None:
+            query_kwargs["max_judge_rounds"] = req.max_judge_rounds
+        if req.min_relevant_chunks is not None:
+            query_kwargs["min_relevant_chunks"] = req.min_relevant_chunks
 
     results = pipeline.query(req.query, **query_kwargs)
     elapsed = time.perf_counter() - t0
@@ -97,6 +103,9 @@ def get_pipeline_features(db_id: str):
         "use_query_expansion": pipeline.use_query_expansion,
         "use_multi_query": pipeline.use_multi_query,
         "use_reranking": pipeline.use_reranking,
+        "use_judge_agent": pipeline.use_judge_agent,
+        "max_judge_rounds": pipeline.max_judge_rounds,
+        "min_relevant_chunks": pipeline.min_relevant_chunks,
         "hybrid_alpha": pipeline.hybrid_alpha,
     }
 
@@ -113,6 +122,13 @@ def set_pipeline_features(db_id: str, body: dict):
         pipeline.use_multi_query = bool(body["use_multi_query"])
     if "use_reranking" in body:
         pipeline.use_reranking = bool(body["use_reranking"])
+    if "use_judge_agent" in body:
+        pipeline.use_judge_agent = bool(body["use_judge_agent"])
+    if "max_judge_rounds" in body:
+        pipeline.max_judge_rounds = max(1, int(body["max_judge_rounds"]))
+    if "min_relevant_chunks" in body:
+        pipeline.min_relevant_chunks = max(1, int(body["min_relevant_chunks"]))
+        pipeline._judge_agent.min_relevant_chunks = pipeline.min_relevant_chunks
     return get_pipeline_features(db_id)
 
 

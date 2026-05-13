@@ -64,6 +64,9 @@ class QueryRequest(BaseModel):
     bypass_cache: bool = Field(default=False, description="Skip cache and execute fresh query")
     use_reranking: bool | None = Field(default=None, description="Override reranking (enhanced pipeline only)")
     use_query_expansion: bool | None = Field(default=None, description="Override query expansion (enhanced pipeline only)")
+    use_judge_agent: bool | None = Field(default=None, description="Enable judge-guided retrieval retry loop (enhanced pipeline only)")
+    max_judge_rounds: int | None = Field(default=None, ge=1, le=5, description="Maximum judge retry rounds")
+    min_relevant_chunks: int | None = Field(default=None, ge=1, le=10, description="Minimum relevant chunks required before judge stops retrying")
 
 
 # ── Agent ───────────────────────────────────────────────────────────────────
