@@ -1,38 +1,107 @@
 <template>
-  <div class="app-layout">
-    <nav class="sidebar">
-      <div class="sidebar-header">
-        <h1>📄 S2W</h1>
-        <span class="subtitle">Policy RAG</span>
-      </div>
-      <ul class="nav-links">
-        <li>
-          <router-link to="/" class="nav-link">
-            <span class="icon">🏠</span> Databases
-          </router-link>
-        </li>
-        <li>
-          <router-link to="/settings" class="nav-link">
-            <span class="icon">⚙️</span> Settings
-          </router-link>
-        </li>
-      </ul>
-      <div class="sidebar-footer">
-        <div class="health-indicator" :class="{ connected: healthy }">
-          {{ healthy ? 'API Connected' : 'Disconnected' }}
+  <n-config-provider :theme="isDark ? darkTheme : null">
+    <n-message-provider>
+    <n-dialog-provider>
+    <n-layout has-sider style="height: 100vh">
+      <n-layout-sider
+        bordered
+        :width="220"
+        :native-scrollbar="false"
+        content-style="display: flex; flex-direction: column; height: 100%;"
+      >
+        <div class="sider-divider-top">
+          <n-text strong style="font-size: 20px">📄 S2W</n-text>
+          <br />
+          <n-text depth="3" style="font-size: 12px">Policy RAG</n-text>
         </div>
-      </div>
-    </nav>
-    <main class="main-content">
-      <router-view />
-    </main>
-  </div>
+
+        <n-menu
+          :value="activeKey"
+          :options="menuOptions"
+          :indent="24"
+          style="flex: 1"
+          @update:value="onMenuSelect"
+        />
+
+        <div class="sider-divider-bottom">
+          <n-space justify="space-between" align="center">
+            <n-text
+              :type="healthy ? 'success' : 'error'"
+              style="font-size: 12px"
+            >
+              {{ healthy ? 'API Connected' : 'Disconnected' }}
+            </n-text>
+            <n-radio-group
+              :value="themeMode"
+              size="tiny"
+              @update:value="onThemeChange"
+            >
+              <n-radio-button value="light">☀️</n-radio-button>
+              <n-radio-button value="system">💻</n-radio-button>
+              <n-radio-button value="dark">🌙</n-radio-button>
+            </n-radio-group>
+          </n-space>
+        </div>
+      </n-layout-sider>
+
+      <n-layout content-style="padding: 32px 40px;" :native-scrollbar="false">
+        <div style="max-width: 1000px">
+          <router-view />
+        </div>
+      </n-layout>
+    </n-layout>
+    </n-dialog-provider>
+    </n-message-provider>
+  </n-config-provider>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, h, computed } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { darkTheme, NIcon, useOsTheme } from 'naive-ui'
+import { HomeOutline, SettingsOutline } from '@vicons/ionicons5'
 
+const osTheme = useOsTheme()
+const router = useRouter()
+const route = useRoute()
 const healthy = ref(false)
+
+// Theme management: 'system' | 'dark' | 'light'
+const themeMode = ref(localStorage.getItem('theme-mode') || 'system')
+
+const isDark = computed(() => {
+  if (themeMode.value === 'dark') return true
+  if (themeMode.value === 'light') return false
+  return osTheme.value === 'dark'
+})
+
+function onThemeChange(mode) {
+  themeMode.value = mode
+  localStorage.setItem('theme-mode', mode)
+}
+
+const activeKey = computed(() => {
+  if (route.path === '/') return '/'
+  if (route.path.startsWith('/settings')) return '/settings'
+  return route.path
+})
+
+const menuOptions = [
+  {
+    label: 'Databases',
+    key: '/',
+    icon: () => h(NIcon, null, { default: () => h(HomeOutline) }),
+  },
+  {
+    label: 'Settings',
+    key: '/settings',
+    icon: () => h(NIcon, null, { default: () => h(SettingsOutline) }),
+  },
+]
+
+function onMenuSelect(key) {
+  router.push(key)
+}
 
 async function checkHealth() {
   try {
@@ -50,80 +119,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.app-layout {
-  display: flex;
-  min-height: 100vh;
+.sider-divider-top {
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid v-bind("isDark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)'");
 }
-
-.sidebar {
-  width: 220px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  padding: 20px 0;
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-}
-
-.sidebar-header {
-  padding: 0 20px 20px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sidebar-header h1 {
-  font-size: 20px;
-  margin-bottom: 2px;
-}
-
-.subtitle {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.nav-links {
-  list-style: none;
-  padding: 12px 10px;
-  flex: 1;
-}
-
-.nav-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  color: var(--text-muted);
-  font-size: 14px;
-  transition: all 0.2s;
-}
-
-.nav-link:hover,
-.nav-link.router-link-active {
-  background: var(--surface-alt);
-  color: var(--text);
-}
-
-.sidebar-footer {
+.sider-divider-bottom {
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
-}
-
-.health-indicator {
-  font-size: 12px;
-  color: var(--danger);
-}
-
-.health-indicator.connected {
-  color: var(--success);
-}
-
-.main-content {
-  flex: 1;
-  margin-left: 220px;
-  padding: 32px 40px;
-  max-width: 1000px;
+  border-top: 1px solid v-bind("isDark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)'");
 }
 </style>
