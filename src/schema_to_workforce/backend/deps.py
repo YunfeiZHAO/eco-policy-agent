@@ -19,6 +19,7 @@ from schema_to_workforce.rag.pipeline import RAGPipeline
 db_manager: DatabaseManager | None = None
 pipelines: dict[str, RAGPipeline | EnhancedRAGPipeline] = {}
 agents: dict[str, Any] = {}
+multi_agent_pipelines: dict[str, Any] = {}
 
 
 def get_db_manager() -> DatabaseManager:
@@ -123,3 +124,24 @@ def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
     )
     agents[cache_key] = agent
     return agent
+
+
+def get_or_create_multi_agent_pipeline(db_id: str) -> Any:
+    """Return a cached MultiAgentPipeline, creating one on first access."""
+    if db_id in multi_agent_pipelines:
+        return multi_agent_pipelines[db_id]
+
+    from schema_to_workforce.agents.multi_agent import MultiAgentPipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    _, _, api_key = _detect_platform_and_key()
+
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="No API key configured. Set ZHIPU_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY.",
+        )
+
+    multi_agent = MultiAgentPipeline(rag_pipeline=pipeline, api_key=api_key)
+    multi_agent_pipelines[db_id] = multi_agent
+    return multi_agent

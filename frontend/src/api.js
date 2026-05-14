@@ -65,6 +65,7 @@ export const getAlpha = (id) => request('GET', `/api/databases/${id}/alpha`)
 export const setAlpha = (id, alpha) => request('PUT', `/api/databases/${id}/alpha`, { alpha })
 export const getFeatures = (id) => request('GET', `/api/databases/${id}/features`)
 export const setFeatures = (id, data) => request('PUT', `/api/databases/${id}/features`, data)
+export const runWorkflow = (id, data) => request('POST', `/api/databases/${id}/workflow/run`, data)
 
 // Agent
 export const agentQuery = (id, data) => request('POST', `/api/databases/${id}/agent/query`, data)
