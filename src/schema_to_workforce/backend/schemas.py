@@ -53,6 +53,15 @@ class CreateDatabaseRequest(BaseModel):
     description: str = ""
 
 
+class UpdateDatabaseRequest(BaseModel):
+    name: str | None = None
+    embedding_model: str | None = None
+    chunking_strategy: str | None = None
+    chunk_size: int | None = None
+    chunk_overlap: int | None = None
+    description: str | None = None
+
+
 # ── Retrieval ───────────────────────────────────────────────────────────────
 
 class QueryRequest(BaseModel):
@@ -83,6 +92,20 @@ class AgentQueryRequest(BaseModel):
 class AgentChatRequest(BaseModel):
     message: str
     use_context: bool = True
+
+
+class AgentQueryWithResultsRequest(BaseModel):
+    question: str
+    results: list[dict]
+
+
+class MultiAgentAnalysisRequest(BaseModel):
+    question: str
+    results: list[dict]
+    answer_model_name: str | None = Field(default=None, description="Override model for the primary answer agent")
+    boundary_model_name: str | None = Field(default=None, description="Override model for the boundary agent")
+    challenge_model_name: str | None = Field(default=None, description="Override model for the challenge agent")
+    result_model_name: str | None = Field(default=None, description="Override model for the result agent")
 
 
 # ── Config ──────────────────────────────────────────────────────────────────

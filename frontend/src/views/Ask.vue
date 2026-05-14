@@ -13,9 +13,7 @@
 
     <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
 
-    <!-- RAG Search mode -->
     <template v-if="mode === 'rag'">
-      <!-- Query input -->
       <n-card size="small" style="margin-bottom: 16px">
         <n-input
           v-model:value="ragQuery"
@@ -30,7 +28,6 @@
         </n-text>
       </n-card>
 
-      <!-- Parameters -->
       <n-card size="small" title="Parameters" style="margin-bottom: 16px">
         <n-grid :cols="3" :x-gap="16">
           <n-gi>
@@ -44,7 +41,7 @@
             </n-form-item>
           </n-gi>
           <n-gi>
-            <n-form-item label=" "><!-- empty label for alignment -->
+            <n-form-item label=" ">
               <n-button type="primary" block :loading="searching" :disabled="!ragQuery" @click="onSearch">
                 Search
               </n-button>
@@ -52,7 +49,6 @@
           </n-gi>
         </n-grid>
 
-        <!-- Advanced controls -->
         <n-collapse style="margin-top: 8px">
           <n-collapse-item title="Advanced Options">
             <n-grid :cols="2" :x-gap="16" :y-gap="12">
@@ -74,93 +70,403 @@
                   <template v-if="features.enhanced">
                     <n-checkbox v-model:checked="useReranking" @update:checked="onFeatureChange">Reranking</n-checkbox>
                     <n-checkbox v-model:checked="useExpansion" @update:checked="onFeatureChange">Query Expansion</n-checkbox>
-                    <n-checkbox v-model:checked="useJudgeAgent" @update:checked="onFeatureChange">Judge Agent</n-checkbox>
                   </template>
                 </n-space>
-              </n-gi>
-              <n-gi v-if="features.enhanced && useJudgeAgent">
-                <n-form-item label="Judge Rounds">
-                  <n-input-number v-model:value="maxJudgeRounds" :min="1" :max="5" style="width: 100%" />
-                </n-form-item>
-              </n-gi>
-              <n-gi v-if="features.enhanced && useJudgeAgent">
-                <n-form-item label="Min Relevant Chunks">
-                  <n-input-number v-model:value="minRelevantChunks" :min="1" :max="10" style="width: 100%" />
-                </n-form-item>
               </n-gi>
             </n-grid>
           </n-collapse-item>
         </n-collapse>
       </n-card>
 
+      <n-grid :cols="1" :x-gap="16" style="margin-bottom: 16px">
+        <n-gi>
+          <n-card size="small" title="Judge Loop">
+            <n-space vertical :size="12">
+              <n-checkbox v-if="features.enhanced" v-model:checked="useJudgeAgent" @update:checked="onFeatureChange">
+                Enable Judge Agent
+              </n-checkbox>
+              <n-grid :cols="2" :x-gap="12">
+                <n-gi>
+                  <n-form-item label="Max Retry Rounds">
+                    <n-input-number
+                      v-model:value="maxJudgeRounds"
+                      :min="1"
+                      :max="5"
+                      :disabled="!useJudgeAgent"
+                      style="width: 100%"
+                      @update:value="onFeatureChange"
+                    />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item label="Min Relevant Chunks">
+                    <n-input-number
+                      v-model:value="minRelevantChunks"
+                      :min="1"
+                      :max="10"
+                      :disabled="!useJudgeAgent"
+                      style="width: 100%"
+                      @update:value="onFeatureChange"
+                    />
+                  </n-form-item>
+                </n-gi>
+              </n-grid>
+              <n-alert type="info" :show-icon="false">
+                The Judge Agent first evaluates candidate chunks from hybrid retrieval. Only after a chunk passes judge do we backfill definitions, scope, and exceptions from the same treaty source.
+              </n-alert>
+              <n-space v-if="searchResults?.results?.length" size="small" wrap>
+                <n-tag size="small">{{ useJudgeAgent ? 'Judge Enabled' : 'Judge Disabled' }}</n-tag>
+                <n-tag size="small">Selected {{ selectedResults.length }}</n-tag>
+                <n-tag size="small">Results {{ searchResults.num_results }}</n-tag>
+                <n-tag
+                  v-if="judgeSummary.maxRound"
+                  size="small"
+                  type="warning"
+                >
+                  Last Round {{ judgeSummary.maxRound }}
+                </n-tag>
+                <n-tag
+                  v-if="judgeSummary.passedCount"
+                  size="small"
+                  type="success"
+                >
+                  Passed {{ judgeSummary.passedCount }}
+                </n-tag>
+                <n-tag
+                  v-if="judgeSummary.rejectedCount"
+                  size="small"
+                  type="error"
+                >
+                  Rejected {{ judgeSummary.rejectedCount }}
+                </n-tag>
+              </n-space>
+            </n-space>
+          </n-card>
+        </n-gi>
+      </n-grid>
+
+      <n-card size="small" title="Retrieval Strategy" style="margin-bottom: 16px">
+        <n-grid :cols="3" :x-gap="16" :y-gap="12">
+          <n-gi>
+            <n-statistic label="Hybrid Alpha" :value="hybridAlpha" />
+          </n-gi>
+          <n-gi>
+            <n-statistic label="Top K" :value="topK" />
+          </n-gi>
+          <n-gi>
+            <n-space vertical size="small">
+              <n-tag size="small" :type="useExpansion ? 'success' : 'default'">
+                Query Expansion {{ useExpansion ? 'On' : 'Off' }}
+              </n-tag>
+              <n-tag size="small" :type="useJudgeAgent ? 'warning' : 'default'">
+                Judge Loop {{ useJudgeAgent ? 'On' : 'Off' }}
+              </n-tag>
+            </n-space>
+          </n-gi>
+        </n-grid>
+      </n-card>
+
       <n-alert v-if="searchError" type="error" style="margin-bottom: 16px">{{ searchError }}</n-alert>
 
-      <n-text v-if="searchResults" depth="3" style="font-size: 13px; display: block; margin-bottom: 12px">
-        {{ searchResults.num_results }} results in {{ searchResults.elapsed_seconds }}s
-        <n-tag v-if="searchResults.hybrid_alpha != null" size="small" style="margin-left: 8px">
-          Alpha: {{ searchResults.hybrid_alpha }}
-        </n-tag>
-        <n-tag v-if="searchResults.score_threshold != null && searchResults.score_threshold > 0" size="small" style="margin-left: 4px">
-          Threshold: {{ searchResults.score_threshold }}
-        </n-tag>
-        <n-tag size="small" style="margin-left: 4px">{{ searchMethod }}</n-tag>
-        <n-tag v-if="useJudgeAgent" type="warning" size="small" style="margin-left: 4px">
-          Judge {{ maxJudgeRounds }}r / min {{ minRelevantChunks }}
-        </n-tag>
-      </n-text>
+      <n-card v-if="searchResults" size="small" style="margin-bottom: 16px">
+        <n-space justify="space-between" align="center">
+          <n-text depth="3" style="font-size: 13px">
+            {{ searchResults.num_results }} results in {{ searchResults.elapsed_seconds }}s
+          </n-text>
+          <n-space>
+            <n-tag v-if="searchResults.hybrid_alpha != null" size="small">Alpha: {{ searchResults.hybrid_alpha }}</n-tag>
+            <n-tag size="small">{{ searchMethod }}</n-tag>
+            <n-tag v-if="useJudgeAgent" type="warning" size="small">Judge {{ maxJudgeRounds }}r / min {{ minRelevantChunks }}</n-tag>
+          </n-space>
+        </n-space>
+        <n-space justify="space-between" align="center" style="margin-top: 12px">
+          <n-space>
+            <n-checkbox
+              :checked="allSelected"
+              :indeterminate="someSelected"
+              @update:checked="toggleSelectAll"
+            >
+              Select all
+            </n-checkbox>
+            <n-button quaternary size="small" :disabled="!selectedResults.length" @click="clearSelection">Clear selection</n-button>
+          </n-space>
+          <n-space>
+            <n-button quaternary :disabled="!selectedResults.length" @click="moveSelectedToAgent">
+              Next Step
+            </n-button>
+            <n-button type="primary" :disabled="!selectedResults.length || importLoading" :loading="importLoading" @click="sendSelectedToAgent">
+              Send To Agent
+            </n-button>
+          </n-space>
+        </n-space>
+      </n-card>
 
       <n-space vertical :size="12">
-        <n-card v-for="(r, i) in searchResults?.results" :key="i" size="small">
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px">
-            <n-text strong type="primary">#{{ i + 1 }}</n-text>
-            <n-text depth="3" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
-              {{ r.source || r.metadata?.source || 'Unknown' }}
-            </n-text>
-            <n-space v-if="r.combined_score != null" size="small" align="center" style="flex-shrink: 0">
-              <n-tag type="primary" size="small">Combined: {{ r.combined_score.toFixed(4) }}</n-tag>
-              <n-tag v-if="r.vector_score != null" size="small">Vector: {{ r.vector_score.toFixed(4) }}</n-tag>
-              <n-tag v-if="r.bm25_score != null" size="small">BM25: {{ r.bm25_score.toFixed(4) }}</n-tag>
-              <n-tag v-if="r.rerank_score != null" size="small">Rerank: {{ r.rerank_score.toFixed(4) }}</n-tag>
-            </n-space>
-            <n-text v-else-if="r.score != null" depth="3" style="flex-shrink: 0">
-              Score: {{ r.score.toFixed(4) }}
-            </n-text>
+        <n-card v-for="(r, i) in searchResults?.results" :key="resultKey(r, i)" size="small">
+          <div style="display: flex; gap: 12px; align-items: flex-start">
+            <n-checkbox
+              :checked="isSelected(resultKey(r, i))"
+              style="margin-top: 2px"
+              @update:checked="toggleSelected(resultKey(r, i), r)"
+            />
+            <div style="flex: 1; min-width: 0">
+              <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px">
+                <n-text strong type="primary">#{{ i + 1 }}</n-text>
+                <n-text depth="3" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                  {{ r.source || r.metadata?.source || 'Unknown' }}
+                </n-text>
+                <n-space v-if="r.combined_score != null" size="small" align="center" style="flex-shrink: 0">
+                  <n-tag type="primary" size="small">Combined: {{ r.combined_score.toFixed(4) }}</n-tag>
+                  <n-tag v-if="r.vector_score != null" size="small">Vector: {{ r.vector_score.toFixed(4) }}</n-tag>
+                  <n-tag v-if="r.bm25_score != null" size="small">BM25: {{ r.bm25_score.toFixed(4) }}</n-tag>
+                  <n-tag v-if="r.rerank_score != null" size="small">Rerank: {{ r.rerank_score.toFixed(4) }}</n-tag>
+                </n-space>
+                <n-text v-else-if="r.score != null" depth="3" style="flex-shrink: 0">
+                  Score: {{ r.score.toFixed(4) }}
+                </n-text>
+              </div>
+              <n-space v-if="r.metadata?.judge_round != null || r.metadata?.judge_score != null" size="small" style="margin-bottom: 8px">
+                <n-tag v-if="r.metadata?.judge_passed != null" :type="r.metadata.judge_passed ? 'success' : 'error'" size="small">
+                  {{ r.metadata.judge_passed ? 'Judge Passed' : 'Judge Rejected' }}
+                </n-tag>
+                <n-tag v-if="r.metadata?.judge_round != null" size="small">Round {{ r.metadata.judge_round }}</n-tag>
+                <n-tag v-if="r.metadata?.judge_alpha != null" size="small">Alpha {{ Number(r.metadata.judge_alpha).toFixed(2) }}</n-tag>
+                <n-tag v-if="r.metadata?.judge_score != null" size="small">Judge {{ Number(r.metadata.judge_score).toFixed(3) }}</n-tag>
+                <n-tag v-if="r.metadata?.judge_method" size="small">{{ String(r.metadata.judge_method).toUpperCase() }}</n-tag>
+                <n-tag
+                  v-for="label in r.metadata?.context_labels || []"
+                  :key="`${resultKey(r, i)}:${label}`"
+                  size="small"
+                  type="info"
+                >
+                  {{ label }}
+                </n-tag>
+              </n-space>
+              <n-alert v-if="r.metadata?.judge_reason" type="info" :show-icon="false" style="margin-bottom: 8px">
+                {{ r.metadata.judge_reason }}
+              </n-alert>
+              <n-card
+                v-if="r.metadata?.judge_passed && hasLinkedContext(r)"
+                size="small"
+                embedded
+                style="margin-bottom: 10px"
+              >
+                <n-text strong style="font-size: 12px">Context Enrichment</n-text>
+                <n-text depth="3" style="display: block; font-size: 12px; margin: 4px 0 10px">
+                  This chunk passed Judge Agent. Definitions, scope, and exceptions below were attached afterwards from the same treaty source.
+                </n-text>
+                <n-space vertical :size="8">
+                  <div v-for="category in contextCategories" :key="`${resultKey(r, i)}:${category.key}`">
+                    <template v-if="r.metadata?.linked_treaty_context?.[category.key]?.length">
+                      <n-text strong style="font-size: 12px">{{ category.label }}</n-text>
+                      <n-space vertical :size="6" style="margin-top: 4px">
+                        <n-card
+                          v-for="item in r.metadata.linked_treaty_context[category.key]"
+                          :key="item.id"
+                          size="small"
+                          embedded
+                        >
+                          <n-text strong style="font-size: 12px">{{ item.section_title }}</n-text>
+                          <n-text depth="3" style="display: block; font-size: 12px; margin-top: 4px; white-space: pre-wrap">
+                            {{ item.content }}
+                          </n-text>
+                        </n-card>
+                      </n-space>
+                    </template>
+                  </div>
+                </n-space>
+              </n-card>
+              <n-text style="font-size: 14px; line-height: 1.7; white-space: pre-wrap">{{ r.content }}</n-text>
+              <n-collapse v-if="r.metadata && Object.keys(r.metadata).length > 0" style="margin-top: 12px">
+                <n-collapse-item title="Metadata">
+                  <n-descriptions :column="1" label-placement="left" bordered size="small">
+                    <n-descriptions-item v-for="(val, key) in r.metadata" :key="key" :label="key">
+                      {{ val }}
+                    </n-descriptions-item>
+                  </n-descriptions>
+                </n-collapse-item>
+              </n-collapse>
+            </div>
           </div>
-          <n-space v-if="r.metadata?.judge_round != null || r.metadata?.judge_score != null" size="small" style="margin-bottom: 8px">
-            <n-tag v-if="r.metadata?.judge_passed != null" :type="r.metadata.judge_passed ? 'success' : 'error'" size="small">
-              {{ r.metadata.judge_passed ? 'Judge Passed' : 'Judge Rejected' }}
-            </n-tag>
-            <n-tag v-if="r.metadata?.judge_round != null" size="small">Round {{ r.metadata.judge_round }}</n-tag>
-            <n-tag v-if="r.metadata?.judge_alpha != null" size="small">Alpha {{ Number(r.metadata.judge_alpha).toFixed(2) }}</n-tag>
-            <n-tag v-if="r.metadata?.judge_score != null" size="small">Judge {{ Number(r.metadata.judge_score).toFixed(3) }}</n-tag>
-            <n-tag v-if="r.metadata?.judge_method" size="small">{{ String(r.metadata.judge_method).toUpperCase() }}</n-tag>
-          </n-space>
-          <n-alert
-            v-if="r.metadata?.judge_reason"
-            type="info"
-            :show-icon="false"
-            style="margin-bottom: 8px"
-          >
-            {{ r.metadata.judge_reason }}
-          </n-alert>
-          <n-text style="font-size: 14px; line-height: 1.7; white-space: pre-wrap">{{ r.content }}</n-text>
-          <n-collapse v-if="r.metadata && Object.keys(r.metadata).length > 0" style="margin-top: 12px">
-            <n-collapse-item title="Metadata">
-              <n-descriptions :column="1" label-placement="left" bordered size="small">
-                <n-descriptions-item v-for="(val, key) in r.metadata" :key="key" :label="key">
-                  {{ val }}
-                </n-descriptions-item>
-              </n-descriptions>
-            </n-collapse-item>
-          </n-collapse>
         </n-card>
       </n-space>
     </template>
 
-    <!-- Agent Chat mode (ChatGPT-style layout) -->
     <template v-if="mode === 'agent'">
       <div class="chat-wrapper">
-        <!-- Messages area (scrollable middle) -->
+        <n-grid :cols="2" :x-gap="16" class="agent-workbench">
+          <n-gi>
+            <n-card size="small" title="Evidence Bundle" class="agent-panel">
+              <template v-if="selectedResults.length">
+                <n-text depth="3" style="display: block; font-size: 13px; margin-bottom: 12px">
+                  Selected validated chunks are bundled with source-linked definitions, scope, and exceptions before they are sent to the answer agents.
+                </n-text>
+                <n-space style="margin-bottom: 12px" size="small" wrap>
+                  <n-tag size="small">Chunks {{ evidenceBundle.validated_chunks.length }}</n-tag>
+                  <n-tag size="small" type="info">Definitions {{ evidenceBundle.definitions.length }}</n-tag>
+                  <n-tag size="small" type="info">Scope {{ evidenceBundle.scope.length }}</n-tag>
+                  <n-tag size="small" type="info">Exceptions {{ evidenceBundle.exceptions.length }}</n-tag>
+                  <n-tag v-for="source in evidenceBundle.sources" :key="source" size="small">{{ source }}</n-tag>
+                </n-space>
+                <n-space vertical :size="10">
+                  <n-card
+                    v-for="(chunk, index) in evidenceBundle.validated_chunks"
+                    :key="`selected-${chunk.id}`"
+                    size="small"
+                    embedded
+                  >
+                    <n-space justify="space-between" align="start" style="margin-bottom: 6px">
+                      <n-text strong>#{{ index + 1 }}</n-text>
+                      <n-text depth="3">{{ chunk.source }} · {{ chunk.section_title }}</n-text>
+                    </n-space>
+                    <n-text depth="3" style="display: block; font-size: 13px; white-space: pre-wrap">
+                      {{ chunk.content }}
+                    </n-text>
+                    <n-alert v-if="chunk.judge_reason" type="info" :show-icon="false" style="margin-top: 10px">
+                      {{ chunk.judge_reason }}
+                    </n-alert>
+                  </n-card>
+                </n-space>
+                <n-grid :cols="3" :x-gap="12" style="margin-top: 14px">
+                  <n-gi v-for="category in contextCategories" :key="`bundle-${category.key}`">
+                    <n-card size="small" embedded>
+                      <n-text strong>{{ category.label }}</n-text>
+                      <n-space vertical :size="8" style="margin-top: 8px">
+                        <template v-if="evidenceBundle[category.key].length">
+                          <n-card
+                            v-for="item in evidenceBundle[category.key]"
+                            :key="item.id"
+                            size="small"
+                            embedded
+                          >
+                            <n-text strong style="font-size: 12px">{{ item.section_title }}</n-text>
+                            <n-text depth="3" style="display: block; font-size: 12px; margin-top: 4px">
+                              {{ item.source }}
+                            </n-text>
+                            <n-text depth="3" style="display: block; font-size: 12px; margin-top: 6px; white-space: pre-wrap">
+                              {{ item.content }}
+                            </n-text>
+                          </n-card>
+                        </template>
+                        <n-empty v-else size="small" description="No linked context" />
+                      </n-space>
+                    </n-card>
+                  </n-gi>
+                </n-grid>
+              </template>
+              <n-empty v-else description="Select validated chunks in RAG Search, then move them here for multi-agent answering." />
+            </n-card>
+          </n-gi>
+
+          <n-gi>
+            <n-card size="small" title="Multi-Agent Analysis" class="agent-panel">
+              <n-space vertical :size="12">
+                <n-text depth="3" style="display: block; font-size: 13px">
+                  The evidence bundle is sent to three role-specific answer agents. Their answers and reasons are then synthesized by a final result agent.
+                </n-text>
+                <n-grid :cols="2" :x-gap="12" :y-gap="12">
+                  <n-gi>
+                    <n-form-item label="Answer Agent Model">
+                      <n-select v-model:value="answerAgentModel" :options="modelOptions" clearable />
+                    </n-form-item>
+                  </n-gi>
+                  <n-gi>
+                    <n-form-item label="Boundary Agent Model">
+                      <n-select v-model:value="boundaryAgentModel" :options="modelOptions" clearable />
+                    </n-form-item>
+                  </n-gi>
+                  <n-gi>
+                    <n-form-item label="Challenge Agent Model">
+                      <n-select v-model:value="challengeAgentModel" :options="modelOptions" clearable />
+                    </n-form-item>
+                  </n-gi>
+                  <n-gi>
+                    <n-form-item label="Result Agent Model">
+                      <n-select v-model:value="resultAgentModel" :options="modelOptions" clearable />
+                    </n-form-item>
+                  </n-gi>
+                </n-grid>
+                <n-space justify="space-between" align="center">
+                  <n-text depth="3" style="font-size: 12px">
+                    Run after you have validated chunks and attached source background context.
+                  </n-text>
+                  <n-button
+                    type="primary"
+                    :disabled="!selectedResults.length || multiAgentLoading"
+                    :loading="multiAgentLoading"
+                    @click="runMultiAgentAnalysis"
+                  >
+                    Run Multi-Agent Analysis
+                  </n-button>
+                </n-space>
+                <n-alert v-if="multiAgentError" type="error">{{ multiAgentError }}</n-alert>
+                <template v-if="multiAgentResult?.analysis">
+                  <n-grid :cols="3" :x-gap="12">
+                    <n-gi
+                      v-for="agentOutput in multiAgentResult.analysis.answer_agents"
+                      :key="agentOutput.role"
+                    >
+                      <n-card size="small" embedded>
+                        <n-space justify="space-between" align="center">
+                          <n-text strong>{{ agentOutput.title }}</n-text>
+                          <n-tag size="small">{{ agentOutput.model_name }}</n-tag>
+                        </n-space>
+                        <n-text depth="3" style="display: block; font-size: 12px; margin-top: 8px">Answer</n-text>
+                        <n-text style="display: block; white-space: pre-wrap; margin-top: 4px">{{ agentOutput.answer }}</n-text>
+                        <n-text depth="3" style="display: block; font-size: 12px; margin-top: 10px">Reason</n-text>
+                        <n-text depth="3" style="display: block; white-space: pre-wrap; margin-top: 4px">{{ agentOutput.rationale }}</n-text>
+                        <n-space size="small" style="margin-top: 10px" wrap>
+                          <n-tag size="small" type="success">Confidence {{ agentOutput.confidence || 'n/a' }}</n-tag>
+                          <n-tag size="small">Evidence {{ agentOutput.evidence_used || 'n/a' }}</n-tag>
+                        </n-space>
+                      </n-card>
+                    </n-gi>
+                  </n-grid>
+                  <n-card size="small" embedded style="margin-top: 12px">
+                    <n-space justify="space-between" align="center">
+                      <n-text strong>Result Agent</n-text>
+                      <n-tag size="small">{{ multiAgentResult.analysis.result_agent.model_name }}</n-tag>
+                    </n-space>
+                    <n-text depth="3" style="display: block; font-size: 12px; margin-top: 8px">Final Answer</n-text>
+                    <n-text style="display: block; white-space: pre-wrap; margin-top: 4px">
+                      {{ multiAgentResult.analysis.result_agent.final_answer }}
+                    </n-text>
+                    <n-text depth="3" style="display: block; font-size: 12px; margin-top: 10px">Decision Rationale</n-text>
+                    <n-text depth="3" style="display: block; white-space: pre-wrap; margin-top: 4px">
+                      {{ multiAgentResult.analysis.result_agent.decision_rationale }}
+                    </n-text>
+                    <n-text depth="3" style="display: block; font-size: 12px; margin-top: 10px">Agreement Summary</n-text>
+                    <n-text depth="3" style="display: block; white-space: pre-wrap; margin-top: 4px">
+                      {{ multiAgentResult.analysis.result_agent.agreement_summary }}
+                    </n-text>
+                    <n-tag size="small" type="warning" style="margin-top: 10px">
+                      Final Confidence {{ multiAgentResult.analysis.result_agent.final_confidence || 'n/a' }}
+                    </n-tag>
+                  </n-card>
+                </template>
+                <n-empty v-else description="Run the analysis to generate role-specific answers and a final synthesis." />
+              </n-space>
+            </n-card>
+          </n-gi>
+        </n-grid>
+
+        <div v-if="selectedResults.length" class="selected-context-banner">
+          <n-space justify="space-between" align="center">
+            <n-text depth="3" style="font-size: 13px">
+              {{ selectedResults.length }} selected chunk(s) ready for the agent
+            </n-text>
+            <n-space>
+              <n-button quaternary size="small" @click="clearSelection">Clear</n-button>
+              <n-button quaternary size="small" :disabled="!selectedResults.length || multiAgentLoading" @click="runMultiAgentAnalysis">
+                Run Multi-Agent Analysis
+              </n-button>
+              <n-button type="primary" size="small" :loading="importLoading" @click="sendSelectedToAgent">
+                Ask Agent With Selected Chunks
+              </n-button>
+            </n-space>
+          </n-space>
+        </div>
+
         <div ref="chatContainer" class="chat-messages">
           <div v-if="chatMessages.length === 0" class="chat-empty">
             <n-empty description="Ask the policy agent any question. It uses RAG to ground its answers in your documents." />
@@ -173,7 +479,6 @@
               :class="msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'"
             >
               <div class="chat-bubble-label">{{ msg.role === 'user' ? 'You' : 'Agent' }}</div>
-              <!-- eslint-disable-next-line vue/no-v-html -->
               <div v-html="renderMarkdown(msg.text)" class="chat-bubble-text bubble-text" />
               <div v-if="msg.elapsed" class="chat-bubble-meta">{{ msg.elapsed }}s</div>
             </div>
@@ -185,7 +490,6 @@
           </div>
         </div>
 
-        <!-- Input area (fixed bottom) -->
         <div class="chat-input-area">
           <n-input
             v-model:value="chatInput"
@@ -220,17 +524,16 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
-import { queryDocuments, agentChat, agentQuery, getFeatures, setFeatures, getModels } from '../api.js'
+import { computed, ref, onMounted, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { queryDocuments, agentQuery, agentQueryWithResults, agentMultiAnalysis, getFeatures, setFeatures, getModels } from '../api.js'
 import { marked } from 'marked'
 
 const router = useRouter()
+const route = useRoute()
 const props = defineProps({ id: String })
 
 const mode = ref('rag')
-
-// RAG
 const ragQuery = ref('')
 const searchMethod = ref('hybrid')
 const topK = ref(5)
@@ -247,14 +550,22 @@ const searchResults = ref(null)
 const searchError = ref('')
 const features = ref({ enhanced: false })
 
-// Agent
 const chatMessages = ref([])
 const chatInput = ref('')
 const agentThinking = ref(false)
+const importLoading = ref(false)
+const multiAgentLoading = ref(false)
+const multiAgentError = ref('')
+const multiAgentResult = ref(null)
 const useContext = ref(true)
 const agentModel = ref('')
+const answerAgentModel = ref('')
+const boundaryAgentModel = ref('')
+const challengeAgentModel = ref('')
+const resultAgentModel = ref('')
 const availableModels = ref([])
 const chatContainer = ref(null)
+const selectedMap = ref({})
 
 const initError = ref('')
 
@@ -263,8 +574,36 @@ const methodOptions = [
   { label: 'Vector', value: 'vector' },
   { label: 'Keyword', value: 'bm25' },
 ]
-
 const modelOptions = ref([])
+const contextCategories = [
+  { key: 'definitions', label: 'Definitions' },
+  { key: 'scope', label: 'Scope' },
+  { key: 'exceptions', label: 'Exceptions' },
+]
+const selectedResults = computed(() => Object.values(selectedMap.value))
+const evidenceBundle = computed(() => buildEvidenceBundle(selectedResults.value))
+const allSelected = computed(() => {
+  const results = searchResults.value?.results || []
+  return results.length > 0 && results.every((r, i) => selectedMap.value[resultKey(r, i)])
+})
+const someSelected = computed(() => {
+  const results = searchResults.value?.results || []
+  const selectedCount = results.filter((r, i) => selectedMap.value[resultKey(r, i)]).length
+  return selectedCount > 0 && selectedCount < results.length
+})
+const judgeSummary = computed(() => {
+  const results = searchResults.value?.results || []
+  const rounds = results
+    .map((r) => Number(r.metadata?.judge_round || 0))
+    .filter(Boolean)
+  const passedCount = results.filter((r) => r.metadata?.judge_passed === true).length
+  const rejectedCount = results.filter((r) => r.metadata?.judge_passed === false).length
+  return {
+    maxRound: rounds.length ? Math.max(...rounds) : 0,
+    passedCount,
+    rejectedCount,
+  }
+})
 
 onMounted(async () => {
   try {
@@ -293,14 +632,74 @@ onMounted(async () => {
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
     if (models.length > 0 && !agentModel.value) {
       agentModel.value = models[0].key
+      answerAgentModel.value = models[0].key
+      boundaryAgentModel.value = models[0].key
+      challengeAgentModel.value = models[0].key
+      resultAgentModel.value = models[0].key
     }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
+  }
+
+  if (route.query.mode === 'agent') mode.value = 'agent'
+  if (route.query.q) {
+    chatInput.value = String(route.query.q)
+    ragQuery.value = String(route.query.q)
   }
 })
 
 function renderMarkdown(text) {
   return marked.parse(text || '')
+}
+
+function hasLinkedContext(result) {
+  const context = result.metadata?.linked_treaty_context || {}
+  return ['definitions', 'scope', 'exceptions'].some((key) => (context[key] || []).length)
+}
+
+function resultKey(result, index) {
+  return result.id || result.metadata?.chunk_id || `${index}:${result.content?.slice(0, 40) || ''}`
+}
+
+function isSelected(key) {
+  return !!selectedMap.value[key]
+}
+
+function toggleSelected(key, result) {
+  multiAgentResult.value = null
+  multiAgentError.value = ''
+  if (selectedMap.value[key]) {
+    const next = { ...selectedMap.value }
+    delete next[key]
+    selectedMap.value = next
+  } else {
+    selectedMap.value = { ...selectedMap.value, [key]: result }
+  }
+}
+
+function toggleSelectAll(checked) {
+  multiAgentResult.value = null
+  multiAgentError.value = ''
+  if (!checked) {
+    selectedMap.value = {}
+    return
+  }
+  const next = {}
+  for (const [i, result] of (searchResults.value?.results || []).entries()) {
+    next[resultKey(result, i)] = result
+  }
+  selectedMap.value = next
+}
+
+function clearSelection() {
+  selectedMap.value = {}
+  multiAgentResult.value = null
+  multiAgentError.value = ''
+}
+
+function moveSelectedToAgent() {
+  mode.value = 'agent'
+  nextTick(scrollToBottom)
 }
 
 async function onFeatureChange() {
@@ -328,6 +727,9 @@ async function onSearch() {
   searching.value = true
   searchError.value = ''
   searchResults.value = null
+  selectedMap.value = {}
+  multiAgentResult.value = null
+  multiAgentError.value = ''
   try {
     searchResults.value = await queryDocuments(props.id, {
       query: ragQuery.value,
@@ -349,6 +751,60 @@ async function onSearch() {
   }
 }
 
+async function sendSelectedToAgent() {
+  if (!selectedResults.value.length || agentThinking.value) return
+  importLoading.value = true
+  agentThinking.value = true
+  mode.value = 'agent'
+  const question = ragQuery.value || chatInput.value || 'Please summarize the selected chunks.'
+  chatMessages.value.push({
+    role: 'user',
+    text: `Use the selected chunks to answer:\n\n${question}`,
+  })
+  await nextTick()
+  scrollToBottom()
+  try {
+    const res = await agentQueryWithResults(props.id, {
+      question,
+      results: selectedResults.value,
+    })
+    chatMessages.value.push({
+      role: 'assistant',
+      text: res.answer,
+      elapsed: res.elapsed_seconds,
+    })
+  } catch (e) {
+    chatMessages.value.push({ role: 'assistant', text: `Error: ${e.message}` })
+  } finally {
+    importLoading.value = false
+    agentThinking.value = false
+    await nextTick()
+    scrollToBottom()
+  }
+}
+
+async function runMultiAgentAnalysis() {
+  if (!selectedResults.value.length || multiAgentLoading.value) return
+  multiAgentLoading.value = true
+  multiAgentError.value = ''
+  multiAgentResult.value = null
+  mode.value = 'agent'
+  try {
+    multiAgentResult.value = await agentMultiAnalysis(props.id, {
+      question: ragQuery.value || chatInput.value || 'Answer the current policy question from the evidence bundle.',
+      results: selectedResults.value,
+      answer_model_name: answerAgentModel.value || null,
+      boundary_model_name: boundaryAgentModel.value || null,
+      challenge_model_name: challengeAgentModel.value || null,
+      result_model_name: resultAgentModel.value || null,
+    })
+  } catch (e) {
+    multiAgentError.value = e.message
+  } finally {
+    multiAgentLoading.value = false
+  }
+}
+
 async function onChat() {
   if (!chatInput.value || agentThinking.value) return
   const text = chatInput.value
@@ -365,9 +821,7 @@ async function onChat() {
       method: searchMethod.value,
       hybrid_alpha: hybridAlpha.value,
     }
-    if (agentModel.value) {
-      data.model_name = agentModel.value
-    }
+    if (agentModel.value) data.model_name = agentModel.value
     const res = await agentQuery(props.id, data)
     chatMessages.value.push({
       role: 'assistant',
@@ -388,6 +842,55 @@ function scrollToBottom() {
     chatContainer.value.scrollTop = chatContainer.value.scrollHeight
   }
 }
+
+function buildEvidenceBundle(results) {
+  const bundle = {
+    validated_chunks: [],
+    definitions: [],
+    scope: [],
+    exceptions: [],
+    sources: [],
+  }
+  const seenSources = new Set()
+  const seenContext = {
+    definitions: new Set(),
+    scope: new Set(),
+    exceptions: new Set(),
+  }
+
+  for (const [index, result] of results.entries()) {
+    const metadata = result.metadata || {}
+    const source = result.source || metadata.source || 'Unknown'
+    if (!seenSources.has(source)) {
+      seenSources.add(source)
+      bundle.sources.push(source)
+    }
+    bundle.validated_chunks.push({
+      id: result.id || metadata.chunk_id || `chunk-${index + 1}`,
+      source,
+      section_title: metadata.section_title || 'Unknown',
+      content: result.content || '',
+      judge_reason: metadata.judge_reason || '',
+    })
+
+    const linkedContext = metadata.linked_treaty_context || {}
+    for (const category of ['definitions', 'scope', 'exceptions']) {
+      for (const item of linkedContext[category] || []) {
+        const id = item.id || `${category}:${source}:${item.section_title || item.content?.slice(0, 40) || index}`
+        if (seenContext[category].has(id)) continue
+        seenContext[category].add(id)
+        bundle[category].push({
+          id,
+          source,
+          section_title: item.section_title || 'Unknown',
+          content: item.content || '',
+        })
+      }
+    }
+  }
+
+  return bundle
+}
 </script>
 
 <style scoped>
@@ -395,6 +898,14 @@ function scrollToBottom() {
   display: flex;
   flex-direction: column;
   height: calc(100vh - 130px);
+}
+
+.agent-workbench {
+  margin-bottom: 12px;
+}
+
+.agent-panel {
+  min-height: 220px;
 }
 
 .chat-messages {
@@ -451,6 +962,15 @@ function scrollToBottom() {
   font-size: 11px;
   opacity: 0.5;
   margin-top: 4px;
+}
+
+.selected-context-banner {
+  max-width: 780px;
+  margin: 0 auto 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+  border-radius: 10px;
 }
 
 .chat-input-area {

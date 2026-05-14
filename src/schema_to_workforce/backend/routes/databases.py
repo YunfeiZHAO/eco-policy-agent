@@ -14,7 +14,7 @@ from schema_to_workforce.backend.deps import (
     get_or_create_pipeline,
     pipelines,
 )
-from schema_to_workforce.backend.schemas import CreateDatabaseRequest
+from schema_to_workforce.backend.schemas import CreateDatabaseRequest, UpdateDatabaseRequest
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 
 router = APIRouter(prefix="/api/databases", tags=["databases"])
@@ -71,6 +71,27 @@ def get_database(db_id: str):
     except Exception:
         data["document_count"] = 0
     return data
+
+
+@router.put("/{db_id}")
+def update_database(db_id: str, req: UpdateDatabaseRequest):
+    """Update mutable database settings."""
+    mgr = get_db_manager()
+    config = mgr.update_database(
+        db_id,
+        name=req.name,
+        embedding_model=req.embedding_model,
+        chunking_strategy=req.chunking_strategy,
+        chunk_size=req.chunk_size,
+        chunk_overlap=req.chunk_overlap,
+        description=req.description,
+    )
+    if config is None:
+        raise HTTPException(status_code=404, detail="Database not found")
+
+    pipelines.pop(db_id, None)
+    agents.pop(db_id, None)
+    return config.to_dict()
 
 
 @router.delete("/{db_id}")

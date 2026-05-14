@@ -214,6 +214,42 @@ class DatabaseManager:
             return None
         return self.base_path / db_id
 
+    def update_database(
+        self,
+        db_id: str,
+        **updates: Any,
+    ) -> DatabaseConfig | None:
+        """Update mutable database configuration fields."""
+        config = self.registry.get(db_id)
+        if config is None:
+            return None
+
+        mutable_fields = {
+            "name",
+            "embedding_model",
+            "chunking_strategy",
+            "chunk_size",
+            "chunk_overlap",
+            "description",
+        }
+        changed = False
+        for field, value in updates.items():
+            if field in mutable_fields and value is not None and getattr(config, field) != value:
+                setattr(config, field, value)
+                changed = True
+
+        if not changed:
+            return config
+
+        db_path = self.base_path / db_id
+        config_path = db_path / "config.json"
+        with open(config_path, "w") as f:
+            json.dump(config.to_dict(), f, indent=2)
+
+        self.registry[db_id] = config
+        self._save_registry()
+        return config
+
     def save_query_record(self, db_id: str, record: QueryRecord) -> bool:
         """
         Save a query record to the database history.

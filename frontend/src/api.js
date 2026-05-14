@@ -50,6 +50,7 @@ async function upload(path, files) {
 export const listDatabases = () => request('GET', '/api/databases')
 export const createDatabase = (data) => request('POST', '/api/databases', data)
 export const getDatabase = (id) => request('GET', `/api/databases/${id}`)
+export const updateDatabase = (id, data) => request('PUT', `/api/databases/${id}`, data)
 export const deleteDatabase = (id) => request('DELETE', `/api/databases/${id}`)
 export const getDatabaseStats = (id) => request('GET', `/api/databases/${id}/stats`)
 export const indexDocuments = (id, files) => upload(`/api/databases/${id}/index`, files)
@@ -69,6 +70,8 @@ export const setFeatures = (id, data) => request('PUT', `/api/databases/${id}/fe
 // Agent
 export const agentQuery = (id, data) => request('POST', `/api/databases/${id}/agent/query`, data)
 export const agentChat = (id, data) => request('POST', `/api/databases/${id}/agent/chat`, data)
+export const agentQueryWithResults = (id, data) => request('POST', `/api/databases/${id}/agent/query-with-results`, data)
+export const agentMultiAnalysis = (id, data) => request('POST', `/api/databases/${id}/agent/multi-analysis`, data)
 
 // History
 export const getHistory = (id) => request('GET', `/api/databases/${id}/history`)

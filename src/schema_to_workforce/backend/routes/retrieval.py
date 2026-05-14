@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
@@ -12,10 +13,96 @@ from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 
 router = APIRouter(prefix="/api/databases/{db_id}", tags=["retrieval"])
 
+_TREATY_CONTEXT_PATTERNS = {
+    "definitions": [
+        "definition",
+        "defined terms",
+        "general definitions",
+        "interpretation",
+    ],
+    "scope": [
+        "scope",
+        "coverage",
+        "application",
+        "applicability",
+    ],
+    "exceptions": [
+        "exception",
+        "exceptions",
+        "reservation",
+        "limitations",
+        "non-conforming",
+    ],
+}
+
 
 def _get_result_score(r: dict) -> float:
     """Get the best available score from a result dict."""
     return r.get("combined_score", r.get("rerank_score", r.get("score", 0)))
+
+
+def _classify_treaty_context(section_title: str) -> str | None:
+    lowered = section_title.lower()
+    for label, patterns in _TREATY_CONTEXT_PATTERNS.items():
+        if any(pattern in lowered for pattern in patterns):
+            return label
+    return None
+
+
+def _collect_treaty_context_by_source(pipeline) -> dict[str, dict[str, list[dict]]]:
+    all_chunks = pipeline.vector_store.get_all_documents()
+    context_by_source: dict[str, dict[str, list[dict]]] = {}
+
+    for chunk in all_chunks:
+        metadata = chunk.get("metadata", {})
+        source = metadata.get("source")
+        section_title = str(metadata.get("section_title", ""))
+        if not source or not section_title:
+            continue
+
+        label = _classify_treaty_context(section_title)
+        if not label:
+            continue
+
+        source_bucket = context_by_source.setdefault(
+            source,
+            {"definitions": [], "scope": [], "exceptions": []},
+        )
+        if len(source_bucket[label]) >= 2:
+            continue
+
+        source_bucket[label].append(
+            {
+                "id": chunk.get("id"),
+                "section_title": section_title,
+                "content": chunk.get("content", "")[:700],
+                "source": source,
+                "source_name": Path(source).name,
+            }
+        )
+    return context_by_source
+
+
+def _enrich_relevant_results_with_context(
+    results: list[dict],
+    context_by_source: dict[str, dict[str, list[dict]]],
+) -> list[dict]:
+    for result in results:
+        metadata = result.setdefault("metadata", {})
+        source = metadata.get("source")
+        if metadata.get("judge_passed") is not True:
+            metadata["context_labels"] = []
+            metadata["linked_treaty_context"] = {}
+            continue
+
+        categories = context_by_source.get(
+            source,
+            {"definitions": [], "scope": [], "exceptions": []},
+        )
+        labels = [label for label, items in categories.items() if items]
+        metadata["context_labels"] = labels
+        metadata["linked_treaty_context"] = categories
+    return results
 
 
 # ── Core retrieval ────────────────────────────────────────────────────────────
@@ -53,6 +140,9 @@ def query_documents(db_id: str, req: QueryRequest):
     # Score threshold filter
     if req.score_threshold > 0:
         results = [r for r in results if _get_result_score(r) >= req.score_threshold]
+
+    context_by_source = _collect_treaty_context_by_source(pipeline)
+    results = _enrich_relevant_results_with_context(results, context_by_source)
 
     return {
         "query": req.query,

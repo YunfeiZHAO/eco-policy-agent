@@ -7,6 +7,7 @@ about policy documents using the RAG system for context retrieval.
 
 from typing import Any
 import os
+import re
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
@@ -59,6 +60,7 @@ class PolicyDocumentAgent:
                     "API key not found. Set ZHIPU_API_KEY or OPENAI_API_KEY environment variable "
                     "or pass api_key parameter."
                 )
+        self.api_key = api_key
 
         # Configure model with platform
         self.model = ModelFactory.create(
@@ -209,6 +211,67 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
 
         return response.msg.content
 
+    def analyze_with_multi_agents(
+        self,
+        question: str,
+        results: list[dict[str, Any]],
+        role_models: dict[str, str | None] | None = None,
+    ) -> dict[str, Any]:
+        """Run role-specific answer agents over a shared evidence bundle."""
+        evidence_bundle = self._build_evidence_bundle(results)
+        role_models = role_models or {}
+
+        answer_output = self._run_role_analysis(
+            role_key="answer",
+            role_title="Answer Agent",
+            role_instruction=(
+                "Produce the primary answer from the evidence bundle. Answer the question directly, "
+                "cite the strongest supporting evidence, and stay grounded in the validated chunks."
+            ),
+            question=question,
+            evidence_bundle=evidence_bundle,
+            model_name=role_models.get("answer"),
+        )
+        boundary_output = self._run_role_analysis(
+            role_key="boundary",
+            role_title="Boundary Agent",
+            role_instruction=(
+                "Focus on the limits of the answer. Check how definitions, scope, and exceptions "
+                "constrain the answer, and flag overreach or missing qualifications."
+            ),
+            question=question,
+            evidence_bundle=evidence_bundle,
+            model_name=role_models.get("boundary"),
+        )
+        challenge_output = self._run_role_analysis(
+            role_key="challenge",
+            role_title="Challenge Agent",
+            role_instruction=(
+                "Act as a critical reviewer. Identify weak points, ambiguity, alternative readings, "
+                "or missing evidentiary support in the current record."
+            ),
+            question=question,
+            evidence_bundle=evidence_bundle,
+            model_name=role_models.get("challenge"),
+        )
+
+        result_output = self._run_result_synthesis(
+            question=question,
+            evidence_bundle=evidence_bundle,
+            answer_outputs=[answer_output, boundary_output, challenge_output],
+            model_name=role_models.get("result"),
+        )
+
+        return {
+            "evidence_bundle": evidence_bundle,
+            "answer_agents": [
+                answer_output,
+                boundary_output,
+                challenge_output,
+            ],
+            "result_agent": result_output,
+        }
+
     def _construct_prompt(self, question: str, context: str) -> str:
         """
         Construct a prompt with the question and retrieved context.
@@ -230,6 +293,229 @@ Please answer the question using only the context provided above. Follow the gui
 Answer:"""
 
         return prompt
+
+    def _create_chat_agent(self, system_prompt: str, model_name: str | None = None) -> ChatAgent:
+        """Create a role-specific chat agent, optionally overriding the model."""
+        model = self.model
+        if model_name:
+            model_type = getattr(ModelType, model_name)
+            model_platform, api_key = self._resolve_platform_for_model(model_name)
+            model = ModelFactory.create(
+                model_platform=model_platform,
+                model_type=model_type,
+                api_key=api_key,
+            )
+
+        system_message = BaseMessage(
+            role_name="Policy Analyst",
+            role_type=RoleType.ASSISTANT,
+            meta_dict=None,
+            content=system_prompt,
+        )
+        return ChatAgent(system_message=system_message, model=model)
+
+    def _resolve_platform_for_model(self, model_name: str) -> tuple[ModelPlatformType, str]:
+        """Resolve platform and API key for an explicit model selection."""
+        if model_name.startswith("GPT_"):
+            api_key = os.getenv("OPENAI_API_KEY")
+            if not api_key:
+                raise ValueError("OPENAI_API_KEY is required for OpenAI answer-agent models.")
+            return ModelPlatformType.OPENAI, api_key
+        if model_name.startswith("GEMINI_"):
+            api_key = os.getenv("GOOGLE_API_KEY")
+            if not api_key:
+                raise ValueError("GOOGLE_API_KEY is required for Gemini answer-agent models.")
+            return ModelPlatformType.GEMINI, api_key
+
+        api_key = os.getenv("ZHIPU_API_KEY") or self.api_key
+        if not api_key:
+            raise ValueError("ZHIPU_API_KEY is required for GLM answer-agent models.")
+        return ModelPlatformType.ZHIPU, api_key
+
+    def _build_evidence_bundle(self, results: list[dict[str, Any]]) -> dict[str, Any]:
+        """Build a shared evidence bundle from validated chunks and linked context."""
+        validated_chunks = []
+        source_names = set()
+        context_map = {"definitions": {}, "scope": {}, "exceptions": {}}
+
+        for index, result in enumerate(results, 1):
+            metadata = result.get("metadata", {}) or {}
+            source = result.get("source") or metadata.get("source") or "Unknown"
+            source_names.add(source)
+            chunk_id = result.get("id") or metadata.get("chunk_id") or f"chunk-{index}"
+            validated_chunks.append(
+                {
+                    "id": chunk_id,
+                    "source": source,
+                    "section_title": metadata.get("section_title") or "Unknown",
+                    "judge_reason": metadata.get("judge_reason") or "",
+                    "judge_score": metadata.get("judge_score"),
+                    "content": result.get("content", ""),
+                }
+            )
+
+            linked_context = metadata.get("linked_treaty_context", {}) or {}
+            for category in ("definitions", "scope", "exceptions"):
+                for item in linked_context.get(category, []) or []:
+                    context_id = item.get("id") or f"{category}:{source}:{item.get('section_title', '')}"
+                    context_map[category][context_id] = {
+                        "id": context_id,
+                        "source": source,
+                        "section_title": item.get("section_title") or "Unknown",
+                        "content": item.get("content", ""),
+                    }
+
+        return {
+            "validated_chunks": validated_chunks,
+            "definitions": list(context_map["definitions"].values()),
+            "scope": list(context_map["scope"].values()),
+            "exceptions": list(context_map["exceptions"].values()),
+            "sources": sorted(source_names),
+        }
+
+    def _format_evidence_bundle(self, evidence_bundle: dict[str, Any]) -> str:
+        """Render the evidence bundle into a prompt-friendly text block."""
+        lines = ["Validated Chunks:"]
+        for chunk in evidence_bundle["validated_chunks"]:
+            lines.append(
+                f"- [{chunk['id']}] {chunk['source']} | {chunk['section_title']}\n"
+                f"  Content: {chunk['content']}\n"
+                f"  Judge Reason: {chunk['judge_reason'] or 'Not provided'}"
+            )
+
+        for category in ("definitions", "scope", "exceptions"):
+            label = category.capitalize()
+            lines.append(f"\n{label}:")
+            items = evidence_bundle.get(category, [])
+            if not items:
+                lines.append("- None attached")
+                continue
+            for item in items:
+                lines.append(
+                    f"- [{item['id']}] {item['source']} | {item['section_title']}\n"
+                    f"  Content: {item['content']}"
+                )
+
+        return "\n".join(lines)
+
+    def _run_role_analysis(
+        self,
+        role_key: str,
+        role_title: str,
+        role_instruction: str,
+        question: str,
+        evidence_bundle: dict[str, Any],
+        model_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Run a single answer-role agent and parse its structured output."""
+        system_prompt = (
+            "You are part of a multi-agent policy analysis workflow. "
+            "Only use the evidence bundle provided. If evidence is insufficient, say so clearly. "
+            "Respond with the exact sections ANSWER, RATIONALE, CONFIDENCE, and EVIDENCE_USED."
+        )
+        prompt = f"""Role: {role_title}
+
+Instruction:
+{role_instruction}
+
+Question:
+{question}
+
+Evidence Bundle:
+{self._format_evidence_bundle(evidence_bundle)}
+
+Return exactly this format:
+ANSWER: <direct answer>
+RATIONALE: <short explanation grounded in the evidence bundle>
+CONFIDENCE: <number between 0 and 1>
+EVIDENCE_USED: <comma-separated evidence ids, or 'none'>
+"""
+        agent = self._create_chat_agent(system_prompt, model_name=model_name)
+        response = agent.step(prompt)
+        parsed = self._parse_structured_sections(response.msg.content)
+        return {
+            "role": role_key,
+            "title": role_title,
+            "model_name": model_name or self.model_type.name,
+            "answer": parsed.get("answer", ""),
+            "rationale": parsed.get("rationale", ""),
+            "confidence": parsed.get("confidence", ""),
+            "evidence_used": parsed.get("evidence_used", ""),
+            "raw_output": response.msg.content,
+        }
+
+    def _run_result_synthesis(
+        self,
+        question: str,
+        evidence_bundle: dict[str, Any],
+        answer_outputs: list[dict[str, Any]],
+        model_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Run the final result agent over prior agent outputs."""
+        system_prompt = (
+            "You are the final result agent in a multi-agent policy analysis workflow. "
+            "Synthesize the answer agents' outputs into one decision. "
+            "Respond with the exact sections FINAL_ANSWER, DECISION_RATIONALE, AGREEMENT_SUMMARY, and FINAL_CONFIDENCE."
+        )
+        outputs_text = "\n\n".join(
+            (
+                f"{output['title']} ({output['model_name']}):\n"
+                f"ANSWER: {output['answer']}\n"
+                f"RATIONALE: {output['rationale']}\n"
+                f"CONFIDENCE: {output['confidence']}\n"
+                f"EVIDENCE_USED: {output['evidence_used']}"
+            )
+            for output in answer_outputs
+        )
+        prompt = f"""Question:
+{question}
+
+Evidence Bundle Summary:
+Validated chunks: {len(evidence_bundle['validated_chunks'])}
+Definitions: {len(evidence_bundle['definitions'])}
+Scope: {len(evidence_bundle['scope'])}
+Exceptions: {len(evidence_bundle['exceptions'])}
+
+Answer Agent Outputs:
+{outputs_text}
+
+Return exactly this format:
+FINAL_ANSWER: <best final answer>
+DECISION_RATIONALE: <why this answer is the best synthesis>
+AGREEMENT_SUMMARY: <where the agents agreed or disagreed>
+FINAL_CONFIDENCE: <number between 0 and 1>
+"""
+        agent = self._create_chat_agent(system_prompt, model_name=model_name)
+        response = agent.step(prompt)
+        parsed = self._parse_structured_sections(response.msg.content)
+        return {
+            "title": "Result Agent",
+            "model_name": model_name or self.model_type.name,
+            "final_answer": parsed.get("final_answer", parsed.get("answer", "")),
+            "decision_rationale": parsed.get("decision_rationale", parsed.get("rationale", "")),
+            "agreement_summary": parsed.get("agreement_summary", ""),
+            "final_confidence": parsed.get("final_confidence", parsed.get("confidence", "")),
+            "raw_output": response.msg.content,
+        }
+
+    def _parse_structured_sections(self, text: str) -> dict[str, str]:
+        """Parse KEY: value style sections from agent output."""
+        matches = list(
+            re.finditer(
+                r"(?im)^(ANSWER|RATIONALE|CONFIDENCE|EVIDENCE_USED|FINAL_ANSWER|DECISION_RATIONALE|AGREEMENT_SUMMARY|FINAL_CONFIDENCE):\s*",
+                text,
+            )
+        )
+        if not matches:
+            return {"answer": text.strip(), "rationale": "", "confidence": "", "evidence_used": ""}
+
+        parsed: dict[str, str] = {}
+        for idx, match in enumerate(matches):
+            key = match.group(1).lower()
+            start = match.end()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+            parsed[key] = text[start:end].strip()
+        return parsed
 
     def chat(
         self,
