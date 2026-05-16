@@ -3,6 +3,7 @@ import Home from './views/Home.vue'
 import Database from './views/Database.vue'
 import Ask from './views/Ask.vue'
 import Workflow from './views/Workflow.vue'
+import Workforce from './views/Workforce.vue'
 import Settings from './views/Settings.vue'
 
 const routes = [
@@ -10,6 +11,7 @@ const routes = [
   { path: '/database/:id', name: 'Database', component: Database, props: true },
   { path: '/ask/:id', name: 'Ask', component: Ask, props: true },
   { path: '/workflow/:id', name: 'Workflow', component: Workflow, props: true },
+  { path: '/workforce/:id', name: 'Workforce', component: Workforce, props: true },
   { path: '/settings', name: 'Settings', component: Settings },
 ]
 

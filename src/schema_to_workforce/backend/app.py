@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from schema_to_workforce.backend import deps
-from schema_to_workforce.backend.routes import agent, databases, history, retrieval, workflow
+from schema_to_workforce.backend.routes import agent, databases, history, retrieval, workflow, workforce
 from schema_to_workforce.backend.schemas import CHUNKING_STRATEGIES, EMBEDDING_MODELS, LLM_MODELS
 from schema_to_workforce.rag.database_manager import DatabaseManager
 
@@ -56,6 +56,7 @@ app.include_router(retrieval.router)
 app.include_router(agent.router)
 app.include_router(history.router)
 app.include_router(workflow.router)
+app.include_router(workforce.router)
 
 
 # ── API key management ────────────────────────────────────────────────────────
