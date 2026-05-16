@@ -66,6 +66,9 @@ class UpdateDatabaseRequest(BaseModel):
 
 class QueryRequest(BaseModel):
     query: str
+    raw_question: str | None = None
+    semantic_explanation: str | None = None
+    coding_scheme: str | None = None
     top_k: int = 5
     method: str = "hybrid"
     hybrid_alpha: float = Field(default=0.5, ge=0.0, le=1.0, description="Vector weight for hybrid search (0=BM25 only, 1=Vector only)")
@@ -82,6 +85,9 @@ class QueryRequest(BaseModel):
 
 class AgentQueryRequest(BaseModel):
     question: str
+    raw_question: str | None = None
+    semantic_explanation: str | None = None
+    coding_scheme: str | None = None
     top_k: int = 3
     method: str = "hybrid"
     hybrid_alpha: float = Field(default=0.5, ge=0.0, le=1.0, description="Vector weight for hybrid search")
@@ -96,11 +102,17 @@ class AgentChatRequest(BaseModel):
 
 class AgentQueryWithResultsRequest(BaseModel):
     question: str
+    raw_question: str | None = None
+    semantic_explanation: str | None = None
+    coding_scheme: str | None = None
     results: list[dict]
 
 
 class MultiAgentAnalysisRequest(BaseModel):
     question: str
+    raw_question: str | None = None
+    semantic_explanation: str | None = None
+    coding_scheme: str | None = None
     results: list[dict]
     answer_model_name: str | None = Field(default=None, description="Override model for the primary answer agent")
     boundary_model_name: str | None = Field(default=None, description="Override model for the boundary agent")

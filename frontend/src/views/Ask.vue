@@ -14,18 +14,86 @@
     <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
 
     <template v-if="mode === 'rag'">
-      <n-card size="small" style="margin-bottom: 16px">
+      <n-card size="small" title="Question Packet" style="margin-bottom: 16px">
         <n-input
-          v-model:value="ragQuery"
+          v-model:value="questionPacketInput"
           type="textarea"
-          :rows="3"
-          placeholder="Search policy documents…"
+          :rows="8"
+          placeholder="Paste the full codebook question here, including the core question, Explanation, and coding scheme…"
           @keydown.ctrl.enter="onSearch"
           @keydown.meta.enter="onSearch"
         />
         <n-text depth="3" style="font-size: 11px; margin-top: 4px; display: block">
-          Ctrl+Enter to search
+          Paste the full prompt once. The app will route different parts to retrieval, judge, and agent analysis automatically.
         </n-text>
+        <n-grid :cols="3" :x-gap="12" style="margin-top: 14px">
+          <n-gi>
+            <n-card size="small" embedded>
+              <n-text strong>Core Question</n-text>
+              <n-text depth="3" style="display: block; margin-top: 6px; white-space: pre-wrap">
+                {{ questionPacket.core_question || 'Not parsed yet' }}
+              </n-text>
+            </n-card>
+          </n-gi>
+          <n-gi>
+            <n-card size="small" embedded>
+              <n-text strong>Semantic Explanation</n-text>
+              <n-text depth="3" style="display: block; margin-top: 6px; white-space: pre-wrap">
+                {{ questionPacket.semantic_explanation || 'Not detected' }}
+              </n-text>
+            </n-card>
+          </n-gi>
+          <n-gi>
+            <n-card size="small" embedded>
+              <n-text strong>Coding Scheme</n-text>
+              <n-text depth="3" style="display: block; margin-top: 6px; white-space: pre-wrap">
+                {{ questionPacket.coding_scheme_text || 'Not detected' }}
+              </n-text>
+            </n-card>
+          </n-gi>
+        </n-grid>
+      </n-card>
+
+      <n-card size="small" title="Stage Mapping" style="margin-bottom: 16px">
+        <n-grid :cols="3" :x-gap="12">
+          <n-gi>
+            <n-card size="small" embedded>
+              <n-text strong>RAG Search Uses</n-text>
+              <n-space size="small" style="margin-top: 8px" wrap>
+                <n-tag size="small" type="primary">Core Question</n-tag>
+                <n-tag size="small">Compact Retrieval Query</n-tag>
+              </n-space>
+              <n-text depth="3" style="display: block; margin-top: 8px">
+                Current retrieval query: {{ questionPacket.core_question || 'Not ready' }}
+              </n-text>
+            </n-card>
+          </n-gi>
+          <n-gi>
+            <n-card size="small" embedded>
+              <n-text strong>Judge Agent Uses</n-text>
+              <n-space size="small" style="margin-top: 8px" wrap>
+                <n-tag size="small" type="warning">Core Question</n-tag>
+                <n-tag size="small" type="warning">Semantic Explanation</n-tag>
+              </n-space>
+              <n-text depth="3" style="display: block; margin-top: 8px">
+                Judge checks whether retrieved chunks match the intended meaning, not just the same words.
+              </n-text>
+            </n-card>
+          </n-gi>
+          <n-gi>
+            <n-card size="small" embedded>
+              <n-text strong>Agent Analysis Uses</n-text>
+              <n-space size="small" style="margin-top: 8px" wrap>
+                <n-tag size="small" type="success">Core Question</n-tag>
+                <n-tag size="small" type="success">Semantic Explanation</n-tag>
+                <n-tag size="small" type="success">Coding Scheme</n-tag>
+              </n-space>
+              <n-text depth="3" style="display: block; margin-top: 8px">
+                Downstream agents use the full question packet plus the validated evidence bundle.
+              </n-text>
+            </n-card>
+          </n-gi>
+        </n-grid>
       </n-card>
 
       <n-card size="small" title="Parameters" style="margin-bottom: 16px">
@@ -42,7 +110,7 @@
           </n-gi>
           <n-gi>
             <n-form-item label=" ">
-              <n-button type="primary" block :loading="searching" :disabled="!ragQuery" @click="onSearch">
+              <n-button type="primary" block :loading="searching" :disabled="!questionPacket.core_question" @click="onSearch">
                 Search
               </n-button>
             </n-form-item>
@@ -114,6 +182,11 @@
               <n-alert type="info" :show-icon="false">
                 The Judge Agent first evaluates candidate chunks from hybrid retrieval. Only after a chunk passes judge do we backfill definitions, scope, and exceptions from the same treaty source.
               </n-alert>
+              <n-space size="small" wrap>
+                <n-tag size="small" type="warning">Uses Core Question</n-tag>
+                <n-tag size="small" type="warning">Uses Semantic Explanation</n-tag>
+                <n-tag size="small">Ignores Coding Scheme</n-tag>
+              </n-space>
               <n-space v-if="searchResults?.results?.length" size="small" wrap>
                 <n-tag size="small">{{ useJudgeAgent ? 'Judge Enabled' : 'Judge Disabled' }}</n-tag>
                 <n-tag size="small">Selected {{ selectedResults.length }}</n-tag>
@@ -296,6 +369,33 @@
       <div class="chat-wrapper">
         <n-grid :cols="2" :x-gap="16" class="agent-workbench">
           <n-gi>
+            <n-card size="small" title="Question Packet" class="agent-panel" style="margin-bottom: 16px">
+              <n-space vertical :size="10">
+                <n-space size="small" wrap>
+                  <n-tag size="small" type="success">Uses Core Question</n-tag>
+                  <n-tag size="small" type="success">Uses Semantic Explanation</n-tag>
+                  <n-tag size="small" type="success">Uses Coding Scheme</n-tag>
+                </n-space>
+                <n-card size="small" embedded>
+                  <n-text strong>Core Question</n-text>
+                  <n-text depth="3" style="display: block; margin-top: 6px; white-space: pre-wrap">
+                    {{ questionPacket.core_question || 'Not provided' }}
+                  </n-text>
+                </n-card>
+                <n-card size="small" embedded>
+                  <n-text strong>Semantic Explanation</n-text>
+                  <n-text depth="3" style="display: block; margin-top: 6px; white-space: pre-wrap">
+                    {{ questionPacket.semantic_explanation || 'Not provided' }}
+                  </n-text>
+                </n-card>
+                <n-card size="small" embedded>
+                  <n-text strong>Coding Scheme</n-text>
+                  <n-text depth="3" style="display: block; margin-top: 6px; white-space: pre-wrap">
+                    {{ questionPacket.coding_scheme_text || 'Not provided' }}
+                  </n-text>
+                </n-card>
+              </n-space>
+            </n-card>
             <n-card size="small" title="Evidence Bundle" class="agent-panel">
               <template v-if="selectedResults.length">
                 <n-text depth="3" style="display: block; font-size: 13px; margin-bottom: 12px">
@@ -534,7 +634,7 @@ const route = useRoute()
 const props = defineProps({ id: String })
 
 const mode = ref('rag')
-const ragQuery = ref('')
+const questionPacketInput = ref('')
 const searchMethod = ref('hybrid')
 const topK = ref(5)
 const hybridAlpha = ref(0.5)
@@ -580,6 +680,7 @@ const contextCategories = [
   { key: 'scope', label: 'Scope' },
   { key: 'exceptions', label: 'Exceptions' },
 ]
+const questionPacket = computed(() => parseQuestionPacket(questionPacketInput.value))
 const selectedResults = computed(() => Object.values(selectedMap.value))
 const evidenceBundle = computed(() => buildEvidenceBundle(selectedResults.value))
 const allSelected = computed(() => {
@@ -644,7 +745,7 @@ onMounted(async () => {
   if (route.query.mode === 'agent') mode.value = 'agent'
   if (route.query.q) {
     chatInput.value = String(route.query.q)
-    ragQuery.value = String(route.query.q)
+    questionPacketInput.value = String(route.query.q)
   }
 })
 
@@ -723,7 +824,7 @@ async function onFeatureChange() {
 }
 
 async function onSearch() {
-  if (!ragQuery.value) return
+  if (!questionPacket.value.core_question) return
   searching.value = true
   searchError.value = ''
   searchResults.value = null
@@ -732,7 +833,10 @@ async function onSearch() {
   multiAgentError.value = ''
   try {
     searchResults.value = await queryDocuments(props.id, {
-      query: ragQuery.value,
+      query: questionPacket.value.core_question,
+      raw_question: questionPacket.value.raw_question,
+      semantic_explanation: questionPacket.value.semantic_explanation,
+      coding_scheme: questionPacket.value.coding_scheme_text,
       method: searchMethod.value,
       top_k: topK.value,
       hybrid_alpha: hybridAlpha.value,
@@ -756,16 +860,19 @@ async function sendSelectedToAgent() {
   importLoading.value = true
   agentThinking.value = true
   mode.value = 'agent'
-  const question = ragQuery.value || chatInput.value || 'Please summarize the selected chunks.'
+  const question = questionPacket.value.core_question || chatInput.value || 'Please summarize the selected chunks.'
   chatMessages.value.push({
     role: 'user',
-    text: `Use the selected chunks to answer:\n\n${question}`,
+    text: `Use the selected chunks to answer:\n\n${questionPacket.value.raw_question || question}`,
   })
   await nextTick()
   scrollToBottom()
   try {
     const res = await agentQueryWithResults(props.id, {
       question,
+      raw_question: questionPacket.value.raw_question,
+      semantic_explanation: questionPacket.value.semantic_explanation,
+      coding_scheme: questionPacket.value.coding_scheme_text,
       results: selectedResults.value,
     })
     chatMessages.value.push({
@@ -791,7 +898,10 @@ async function runMultiAgentAnalysis() {
   mode.value = 'agent'
   try {
     multiAgentResult.value = await agentMultiAnalysis(props.id, {
-      question: ragQuery.value || chatInput.value || 'Answer the current policy question from the evidence bundle.',
+      question: questionPacket.value.core_question || chatInput.value || 'Answer the current policy question from the evidence bundle.',
+      raw_question: questionPacket.value.raw_question,
+      semantic_explanation: questionPacket.value.semantic_explanation,
+      coding_scheme: questionPacket.value.coding_scheme_text,
       results: selectedResults.value,
       answer_model_name: answerAgentModel.value || null,
       boundary_model_name: boundaryAgentModel.value || null,
@@ -817,6 +927,9 @@ async function onChat() {
   try {
     const data = {
       question: text,
+      raw_question: questionPacket.value.raw_question,
+      semantic_explanation: questionPacket.value.semantic_explanation,
+      coding_scheme: questionPacket.value.coding_scheme_text,
       top_k: topK.value,
       method: searchMethod.value,
       hybrid_alpha: hybridAlpha.value,
@@ -890,6 +1003,60 @@ function buildEvidenceBundle(results) {
   }
 
   return bundle
+}
+
+function parseQuestionPacket(input) {
+  const raw = (input || '').trim()
+  if (!raw) {
+    return {
+      raw_question: '',
+      core_question: '',
+      semantic_explanation: '',
+      coding_scheme_text: '',
+      coding_scheme_lines: [],
+    }
+  }
+
+  const lines = raw.split(/\r?\n/).map((line) => line.trim())
+  const explanationIndex = lines.findIndex((line) => /^explanation\s*:/i.test(line))
+  const codingStartIndex = lines.findIndex((line) => /^\d+\s*:\s*/.test(line))
+
+  let questionLines = lines
+  let explanationLines = []
+  let codingLines = []
+
+  if (explanationIndex >= 0) {
+    questionLines = lines.slice(0, explanationIndex)
+    if (codingStartIndex > explanationIndex) {
+      explanationLines = lines.slice(explanationIndex, codingStartIndex)
+      codingLines = lines.slice(codingStartIndex)
+    } else {
+      explanationLines = lines.slice(explanationIndex)
+    }
+  } else if (codingStartIndex >= 0) {
+    questionLines = lines.slice(0, codingStartIndex)
+    codingLines = lines.slice(codingStartIndex)
+  }
+
+  const coreQuestion = questionLines
+    .join(' ')
+    .replace(/^\d+(?:\.\d+)*\.\s*/g, '')
+    .replace(/^\[[^\]]+\]\s*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  const semanticExplanation = explanationLines
+    .join('\n')
+    .replace(/^explanation\s*:/i, '')
+    .trim()
+
+  return {
+    raw_question: raw,
+    core_question: coreQuestion || raw,
+    semantic_explanation: semanticExplanation,
+    coding_scheme_text: codingLines.join('\n').trim(),
+    coding_scheme_lines: codingLines.filter(Boolean),
+  }
 }
 </script>
 

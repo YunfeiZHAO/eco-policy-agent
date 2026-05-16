@@ -100,6 +100,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_judge_agent: bool | None = None,
         max_judge_rounds: int | None = None,
         min_relevant_chunks: int | None = None,
+        semantic_explanation: str | None = None,
     ) -> Runnable:
         """LCEL Runnable: str - list[Document].
 
@@ -127,6 +128,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                     reranker=reranker,
                     max_rounds=judge_rounds,
                     min_relevant_chunks=judge_min_chunks,
+                    semantic_explanation=semantic_explanation,
                 )
 
             # 1. Cache read (early return)
@@ -222,6 +224,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_judge_agent: bool | None = None,
         max_judge_rounds: int | None = None,
         min_relevant_chunks: int | None = None,
+        semantic_explanation: str | None = None,
     ) -> list[dict[str, Any]]:
         saved_exp, saved_rrk = self.use_query_expansion, self.use_reranking
         if use_expansion is not None:
@@ -239,6 +242,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                 use_judge_agent=use_judge_agent,
                 max_judge_rounds=max_judge_rounds,
                 min_relevant_chunks=min_relevant_chunks,
+                semantic_explanation=semantic_explanation,
             ).invoke(query_text)
         finally:
             self.use_query_expansion, self.use_reranking = saved_exp, saved_rrk
@@ -356,6 +360,7 @@ class EnhancedRAGPipeline(RAGPipeline):
         reranker,
         max_rounds: int,
         min_relevant_chunks: int,
+        semantic_explanation: str | None = None,
     ) -> list[Document]:
         original_alpha = self.hybrid_alpha
         best_docs: list[Document] = []
@@ -376,7 +381,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                     reranker.top_k = top_k * 2
                     docs = list(reranker.compress_documents(docs, query))[: top_k * 2]
 
-                judged = self._judge_agent.judge(query, docs)
+                judged = self._judge_agent.judge(query, docs, semantic_explanation=semantic_explanation)
                 annotated_docs = self._annotate_judged_docs(
                     docs=judged.relevant_docs or docs[:top_k],
                     passed_docs=judged.relevant_docs,

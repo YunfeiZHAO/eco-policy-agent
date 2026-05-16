@@ -77,21 +77,33 @@ class JudgeAgent:
         self.llm_enabled = llm_enabled
         self._llm_agent = llm_agent
 
-    def judge(self, query: str, docs: list[Document]) -> Judgment:
+    def judge(self, query: str, docs: list[Document], semantic_explanation: str | None = None) -> Judgment:
         if self.llm_enabled:
-            llm_judgment = self._judge_with_llm(query, docs)
+            llm_judgment = self._judge_with_llm(query, docs, semantic_explanation=semantic_explanation)
             if llm_judgment is not None:
                 return llm_judgment
-        return self._judge_with_rules(query, docs)
+        return self._judge_with_rules(query, docs, semantic_explanation=semantic_explanation)
 
-    def _judge_with_rules(self, query: str, docs: list[Document]) -> Judgment:
+    def _judge_with_rules(
+        self,
+        query: str,
+        docs: list[Document],
+        semantic_explanation: str | None = None,
+    ) -> Judgment:
         query_tokens = _tokenize(query)
+        explanation_tokens = _tokenize(semantic_explanation or "")
         relevant_docs: list[Document] = []
         rejected_docs: list[Document] = []
         best_score = 0.0
 
         for doc in docs:
-            score, overlap_count = self._score_doc(query, query_tokens, doc)
+            score, overlap_count = self._score_doc(
+                query,
+                query_tokens,
+                explanation_tokens,
+                doc,
+                semantic_explanation=semantic_explanation,
+            )
             best_score = max(best_score, score)
             meta = dict(doc.metadata or {})
             meta["judge_score"] = float(score)
@@ -110,7 +122,12 @@ class JudgeAgent:
             best_score=best_score,
         )
 
-    def _judge_with_llm(self, query: str, docs: list[Document]) -> Judgment | None:
+    def _judge_with_llm(
+        self,
+        query: str,
+        docs: list[Document],
+        semantic_explanation: str | None = None,
+    ) -> Judgment | None:
         try:
             agent = self._get_llm_agent()
         except Exception:
@@ -124,7 +141,7 @@ class JudgeAgent:
 
         for doc in docs:
             try:
-                result = self._judge_doc_with_llm(agent, query, doc)
+                result = self._judge_doc_with_llm(agent, query, doc, semantic_explanation=semantic_explanation)
             except Exception:
                 return None
             score = float(result.get("score", 0.0))
@@ -146,7 +163,14 @@ class JudgeAgent:
             best_score=best_score,
         )
 
-    def _score_doc(self, query: str, query_tokens: set[str], doc: Document) -> tuple[float, int]:
+    def _score_doc(
+        self,
+        query: str,
+        query_tokens: set[str],
+        explanation_tokens: set[str],
+        doc: Document,
+        semantic_explanation: str | None = None,
+    ) -> tuple[float, int]:
         meta = dict(doc.metadata or {})
         haystack = "\n".join(
             [
@@ -157,7 +181,9 @@ class JudgeAgent:
         )
         doc_tokens = _tokenize(haystack)
         overlap = query_tokens & doc_tokens
+        explanation_overlap = explanation_tokens & doc_tokens
         overlap_score = len(overlap) / max(len(query_tokens), 1)
+        explanation_score = len(explanation_overlap) / max(len(explanation_tokens), 1) if explanation_tokens else 0.0
         retrieval_score = float(
             meta.get("rerank_score")
             or meta.get("relevance_score")
@@ -167,13 +193,13 @@ class JudgeAgent:
         phrase_bonus = max(
             (
                 0.25
-                for phrase in self._query_phrases(query)
+                for phrase in self._query_phrases(query, semantic_explanation=semantic_explanation)
                 if phrase and phrase in haystack.lower()
             ),
             default=0.0,
         )
-        score = 0.65 * overlap_score + 0.25 * retrieval_score + phrase_bonus
-        return score, len(overlap)
+        score = 0.55 * overlap_score + 0.15 * explanation_score + 0.2 * retrieval_score + phrase_bonus
+        return score, len(overlap | explanation_overlap)
 
     def _get_llm_agent(self):
         if self._llm_agent is not None:
@@ -221,11 +247,19 @@ class JudgeAgent:
         self._llm_agent = ChatAgent(system_message=system_message, model=model)
         return self._llm_agent
 
-    def _judge_doc_with_llm(self, agent, query: str, doc: Document) -> dict:
+    def _judge_doc_with_llm(
+        self,
+        agent,
+        query: str,
+        doc: Document,
+        semantic_explanation: str | None = None,
+    ) -> dict:
         meta = dict(doc.metadata or {})
         prompt = (
             "Question:\n"
             f"{query}\n\n"
+            "Semantic explanation (use this to disambiguate meaning):\n"
+            f"{semantic_explanation or 'None provided'}\n\n"
             "Chunk metadata:\n"
             f"source={meta.get('source', '')}\n"
             f"section_title={meta.get('section_title', '')}\n\n"
@@ -246,12 +280,17 @@ class JudgeAgent:
         }
 
     @staticmethod
-    def _query_phrases(query: str) -> list[str]:
+    def _query_phrases(query: str, semantic_explanation: str | None = None) -> list[str]:
         phrases: list[str] = [query.lower().strip()]
         for part in re.split(r"[?,]| and | or ", query.lower()):
             part = part.strip()
             if len(part.split()) >= 2:
                 phrases.append(part)
+        if semantic_explanation:
+            for part in re.split(r"[.;\n]| and | or ", semantic_explanation.lower()):
+                part = part.strip()
+                if 2 <= len(part.split()) <= 8:
+                    phrases.append(part)
         deduped: list[str] = []
         seen: set[str] = set()
         for phrase in phrases:

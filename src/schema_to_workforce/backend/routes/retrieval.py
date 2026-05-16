@@ -123,6 +123,7 @@ def query_documents(db_id: str, req: QueryRequest):
         "hybrid_alpha": req.hybrid_alpha,
     }
     if isinstance(pipeline, EnhancedRAGPipeline):
+        query_kwargs["semantic_explanation"] = req.semantic_explanation
         if req.use_reranking is not None:
             query_kwargs["use_rerank"] = req.use_reranking
         if req.use_query_expansion is not None:
@@ -146,6 +147,9 @@ def query_documents(db_id: str, req: QueryRequest):
 
     return {
         "query": req.query,
+        "raw_question": req.raw_question,
+        "semantic_explanation": req.semantic_explanation,
+        "coding_scheme": req.coding_scheme,
         "method": req.method,
         "hybrid_alpha": req.hybrid_alpha,
         "score_threshold": req.score_threshold,

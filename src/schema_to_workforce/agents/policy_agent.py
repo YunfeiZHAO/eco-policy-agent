@@ -139,6 +139,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         max_context_length: int = 2000,
         method: str = "hybrid",
         hybrid_alpha: float = 0.5,
+        semantic_explanation: str | None = None,
+        coding_scheme: str | None = None,
+        raw_question: str | None = None,
     ) -> str:
         """
         Answer a question using RAG-enhanced context.
@@ -163,7 +166,13 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         )
 
         # Construct prompt with context
-        prompt = self._construct_prompt(question, context)
+        prompt = self._construct_prompt(
+            question,
+            context,
+            semantic_explanation=semantic_explanation,
+            coding_scheme=coding_scheme,
+            raw_question=raw_question,
+        )
 
         # Query the agent
         print("Generating answer...")
@@ -175,6 +184,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         self,
         question: str,
         results: list,
+        semantic_explanation: str | None = None,
+        coding_scheme: str | None = None,
+        raw_question: str | None = None,
     ) -> str:
         """
         Answer a question using pre-filtered results.
@@ -203,7 +215,13 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         context = "\n".join(context_parts)
 
         # Construct prompt with context
-        prompt = self._construct_prompt(question, context)
+        prompt = self._construct_prompt(
+            question,
+            context,
+            semantic_explanation=semantic_explanation,
+            coding_scheme=coding_scheme,
+            raw_question=raw_question,
+        )
 
         # Query the agent
         print(f"Generating answer from {len(results)} filtered results...")
@@ -216,6 +234,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         question: str,
         results: list[dict[str, Any]],
         role_models: dict[str, str | None] | None = None,
+        semantic_explanation: str | None = None,
+        coding_scheme: str | None = None,
+        raw_question: str | None = None,
     ) -> dict[str, Any]:
         """Run role-specific answer agents over a shared evidence bundle."""
         evidence_bundle = self._build_evidence_bundle(results)
@@ -231,6 +252,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             question=question,
             evidence_bundle=evidence_bundle,
             model_name=role_models.get("answer"),
+            semantic_explanation=semantic_explanation,
+            coding_scheme=coding_scheme,
+            raw_question=raw_question,
         )
         boundary_output = self._run_role_analysis(
             role_key="boundary",
@@ -242,6 +266,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             question=question,
             evidence_bundle=evidence_bundle,
             model_name=role_models.get("boundary"),
+            semantic_explanation=semantic_explanation,
+            coding_scheme=coding_scheme,
+            raw_question=raw_question,
         )
         challenge_output = self._run_role_analysis(
             role_key="challenge",
@@ -253,6 +280,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             question=question,
             evidence_bundle=evidence_bundle,
             model_name=role_models.get("challenge"),
+            semantic_explanation=semantic_explanation,
+            coding_scheme=coding_scheme,
+            raw_question=raw_question,
         )
 
         result_output = self._run_result_synthesis(
@@ -260,6 +290,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             evidence_bundle=evidence_bundle,
             answer_outputs=[answer_output, boundary_output, challenge_output],
             model_name=role_models.get("result"),
+            semantic_explanation=semantic_explanation,
+            coding_scheme=coding_scheme,
+            raw_question=raw_question,
         )
 
         return {
@@ -272,7 +305,14 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             "result_agent": result_output,
         }
 
-    def _construct_prompt(self, question: str, context: str) -> str:
+    def _construct_prompt(
+        self,
+        question: str,
+        context: str,
+        semantic_explanation: str | None = None,
+        coding_scheme: str | None = None,
+        raw_question: str | None = None,
+    ) -> str:
         """
         Construct a prompt with the question and retrieved context.
 
@@ -283,7 +323,16 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         Returns:
             Complete prompt for the agent
         """
-        prompt = f"""Question: {question}
+        packet_lines = []
+        if raw_question:
+            packet_lines.append(f"Original Codebook Entry:\n{raw_question}")
+        packet_lines.append(f"Core Question:\n{question}")
+        if semantic_explanation:
+            packet_lines.append(f"Semantic Explanation:\n{semantic_explanation}")
+        if coding_scheme:
+            packet_lines.append(f"Coding Scheme:\n{coding_scheme}")
+
+        prompt = f"""{chr(10).join(packet_lines)}
 
 Relevant Context from Policy Documents:
 {context}
@@ -406,6 +455,9 @@ Answer:"""
         question: str,
         evidence_bundle: dict[str, Any],
         model_name: str | None = None,
+        semantic_explanation: str | None = None,
+        coding_scheme: str | None = None,
+        raw_question: str | None = None,
     ) -> dict[str, Any]:
         """Run a single answer-role agent and parse its structured output."""
         system_prompt = (
@@ -418,8 +470,11 @@ Answer:"""
 Instruction:
 {role_instruction}
 
-Question:
-{question}
+Question Packet:
+Original Entry: {raw_question or question}
+Core Question: {question}
+Semantic Explanation: {semantic_explanation or 'None provided'}
+Coding Scheme: {coding_scheme or 'None provided'}
 
 Evidence Bundle:
 {self._format_evidence_bundle(evidence_bundle)}
@@ -450,6 +505,9 @@ EVIDENCE_USED: <comma-separated evidence ids, or 'none'>
         evidence_bundle: dict[str, Any],
         answer_outputs: list[dict[str, Any]],
         model_name: str | None = None,
+        semantic_explanation: str | None = None,
+        coding_scheme: str | None = None,
+        raw_question: str | None = None,
     ) -> dict[str, Any]:
         """Run the final result agent over prior agent outputs."""
         system_prompt = (
@@ -467,8 +525,11 @@ EVIDENCE_USED: <comma-separated evidence ids, or 'none'>
             )
             for output in answer_outputs
         )
-        prompt = f"""Question:
-{question}
+        prompt = f"""Question Packet:
+Original Entry: {raw_question or question}
+Core Question: {question}
+Semantic Explanation: {semantic_explanation or 'None provided'}
+Coding Scheme: {coding_scheme or 'None provided'}
 
 Evidence Bundle Summary:
 Validated chunks: {len(evidence_bundle['validated_chunks'])}

@@ -28,6 +28,9 @@ def agent_query(db_id: str, req: AgentQueryRequest):
         max_context_length=req.max_context_length,
         method=req.method,
         hybrid_alpha=req.hybrid_alpha,
+        semantic_explanation=req.semantic_explanation,
+        coding_scheme=req.coding_scheme,
+        raw_question=req.raw_question,
     )
     elapsed = time.perf_counter() - t0
     return {
@@ -59,7 +62,13 @@ def agent_query_with_results(db_id: str, req: AgentQueryWithResultsRequest):
     """Ask the agent using pre-selected retrieval results."""
     agent = get_or_create_agent(db_id)
     t0 = time.perf_counter()
-    answer = agent.query_with_results(req.question, req.results)
+    answer = agent.query_with_results(
+        req.question,
+        req.results,
+        semantic_explanation=req.semantic_explanation,
+        coding_scheme=req.coding_scheme,
+        raw_question=req.raw_question,
+    )
     elapsed = time.perf_counter() - t0
     return {
         "question": req.question,
@@ -84,6 +93,9 @@ def agent_multi_analysis(db_id: str, req: MultiAgentAnalysisRequest):
                 "challenge": req.challenge_model_name,
                 "result": req.result_model_name,
             },
+            semantic_explanation=req.semantic_explanation,
+            coding_scheme=req.coding_scheme,
+            raw_question=req.raw_question,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
