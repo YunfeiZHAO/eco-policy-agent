@@ -511,8 +511,8 @@
                           <n-text strong>{{ agentOutput.title }}</n-text>
                           <n-tag size="small">{{ agentOutput.model_name }}</n-tag>
                         </n-space>
-                        <n-text depth="3" style="display: block; font-size: 12px; margin-top: 8px">Answer</n-text>
-                        <n-text style="display: block; white-space: pre-wrap; margin-top: 4px">{{ agentOutput.answer }}</n-text>
+                        <n-text depth="3" style="display: block; font-size: 12px; margin-top: 8px">Position</n-text>
+                        <n-text style="display: block; white-space: pre-wrap; margin-top: 4px">{{ agentOutput.position }}</n-text>
                         <n-text depth="3" style="display: block; font-size: 12px; margin-top: 10px">Reason</n-text>
                         <n-text depth="3" style="display: block; white-space: pre-wrap; margin-top: 4px">{{ agentOutput.rationale }}</n-text>
                         <n-space size="small" style="margin-top: 10px" wrap>
@@ -526,6 +526,10 @@
                     <n-space justify="space-between" align="center">
                       <n-text strong>Result Agent</n-text>
                       <n-tag size="small">{{ multiAgentResult.analysis.result_agent.model_name }}</n-tag>
+                    </n-space>
+                    <n-space size="small" style="margin-top: 10px" wrap>
+                      <n-tag type="warning" size="small">Final Code {{ multiAgentResult.analysis.result_agent.final_code || 'n/a' }}</n-tag>
+                      <n-tag type="info" size="small">{{ multiAgentResult.analysis.result_agent.final_label || 'No matched label' }}</n-tag>
                     </n-space>
                     <n-text depth="3" style="display: block; font-size: 12px; margin-top: 8px">Final Answer</n-text>
                     <n-text style="display: block; white-space: pre-wrap; margin-top: 4px">

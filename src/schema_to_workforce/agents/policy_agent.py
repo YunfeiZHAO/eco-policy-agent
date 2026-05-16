@@ -246,8 +246,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             role_key="answer",
             role_title="Answer Agent",
             role_instruction=(
-                "Produce the primary answer from the evidence bundle. Answer the question directly, "
-                "cite the strongest supporting evidence, and stay grounded in the validated chunks."
+                "Produce the primary substantive interpretation from the evidence bundle. "
+                "Explain whether the validated chunks support the presence or absence of the concept in question. "
+                "Do not assign a final code."
             ),
             question=question,
             evidence_bundle=evidence_bundle,
@@ -260,8 +261,9 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             role_key="boundary",
             role_title="Boundary Agent",
             role_instruction=(
-                "Focus on the limits of the answer. Check how definitions, scope, and exceptions "
-                "constrain the answer, and flag overreach or missing qualifications."
+                "Focus on the limits of the interpretation. Check how definitions, scope, and exceptions "
+                "constrain the meaning of the validated chunks, and flag overreach or missing qualifications. "
+                "Do not assign a final code."
             ),
             question=question,
             evidence_bundle=evidence_bundle,
@@ -275,7 +277,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             role_title="Challenge Agent",
             role_instruction=(
                 "Act as a critical reviewer. Identify weak points, ambiguity, alternative readings, "
-                "or missing evidentiary support in the current record."
+                "or missing evidentiary support in the current record. Do not assign a final code."
             ),
             question=question,
             evidence_bundle=evidence_bundle,
@@ -463,7 +465,8 @@ Answer:"""
         system_prompt = (
             "You are part of a multi-agent policy analysis workflow. "
             "Only use the evidence bundle provided. If evidence is insufficient, say so clearly. "
-            "Respond with the exact sections ANSWER, RATIONALE, CONFIDENCE, and EVIDENCE_USED."
+            "Respond with the exact sections POSITION, RATIONALE, CONFIDENCE, and EVIDENCE_USED. "
+            "Do not output a code."
         )
         prompt = f"""Role: {role_title}
 
@@ -480,7 +483,7 @@ Evidence Bundle:
 {self._format_evidence_bundle(evidence_bundle)}
 
 Return exactly this format:
-ANSWER: <direct answer>
+POSITION: <your substantive interpretation, not a code>
 RATIONALE: <short explanation grounded in the evidence bundle>
 CONFIDENCE: <number between 0 and 1>
 EVIDENCE_USED: <comma-separated evidence ids, or 'none'>
@@ -492,7 +495,7 @@ EVIDENCE_USED: <comma-separated evidence ids, or 'none'>
             "role": role_key,
             "title": role_title,
             "model_name": model_name or self.model_type.name,
-            "answer": parsed.get("answer", ""),
+            "position": parsed.get("position", parsed.get("answer", "")),
             "rationale": parsed.get("rationale", ""),
             "confidence": parsed.get("confidence", ""),
             "evidence_used": parsed.get("evidence_used", ""),
@@ -512,13 +515,14 @@ EVIDENCE_USED: <comma-separated evidence ids, or 'none'>
         """Run the final result agent over prior agent outputs."""
         system_prompt = (
             "You are the final result agent in a multi-agent policy analysis workflow. "
-            "Synthesize the answer agents' outputs into one decision. "
-            "Respond with the exact sections FINAL_ANSWER, DECISION_RATIONALE, AGREEMENT_SUMMARY, and FINAL_CONFIDENCE."
+            "Synthesize the answer agents' outputs into one coding decision. "
+            "You must map the evidence and the prior agents' reasoning onto the provided coding scheme. "
+            "Respond with the exact sections FINAL_CODE, FINAL_LABEL, FINAL_ANSWER, DECISION_RATIONALE, AGREEMENT_SUMMARY, and FINAL_CONFIDENCE."
         )
         outputs_text = "\n\n".join(
             (
                 f"{output['title']} ({output['model_name']}):\n"
-                f"ANSWER: {output['answer']}\n"
+                f"POSITION: {output['position']}\n"
                 f"RATIONALE: {output['rationale']}\n"
                 f"CONFIDENCE: {output['confidence']}\n"
                 f"EVIDENCE_USED: {output['evidence_used']}"
@@ -541,6 +545,8 @@ Answer Agent Outputs:
 {outputs_text}
 
 Return exactly this format:
+FINAL_CODE: <one code from the coding scheme, or 'uncertain'>
+FINAL_LABEL: <the matching coding-scheme label>
 FINAL_ANSWER: <best final answer>
 DECISION_RATIONALE: <why this answer is the best synthesis>
 AGREEMENT_SUMMARY: <where the agents agreed or disagreed>
@@ -552,6 +558,8 @@ FINAL_CONFIDENCE: <number between 0 and 1>
         return {
             "title": "Result Agent",
             "model_name": model_name or self.model_type.name,
+            "final_code": parsed.get("final_code", ""),
+            "final_label": parsed.get("final_label", ""),
             "final_answer": parsed.get("final_answer", parsed.get("answer", "")),
             "decision_rationale": parsed.get("decision_rationale", parsed.get("rationale", "")),
             "agreement_summary": parsed.get("agreement_summary", ""),
@@ -563,12 +571,12 @@ FINAL_CONFIDENCE: <number between 0 and 1>
         """Parse KEY: value style sections from agent output."""
         matches = list(
             re.finditer(
-                r"(?im)^(ANSWER|RATIONALE|CONFIDENCE|EVIDENCE_USED|FINAL_ANSWER|DECISION_RATIONALE|AGREEMENT_SUMMARY|FINAL_CONFIDENCE):\s*",
+                r"(?im)^(POSITION|ANSWER|RATIONALE|CONFIDENCE|EVIDENCE_USED|FINAL_CODE|FINAL_LABEL|FINAL_ANSWER|DECISION_RATIONALE|AGREEMENT_SUMMARY|FINAL_CONFIDENCE):\s*",
                 text,
             )
         )
         if not matches:
-            return {"answer": text.strip(), "rationale": "", "confidence": "", "evidence_used": ""}
+            return {"position": text.strip(), "rationale": "", "confidence": "", "evidence_used": ""}
 
         parsed: dict[str, str] = {}
         for idx, match in enumerate(matches):
