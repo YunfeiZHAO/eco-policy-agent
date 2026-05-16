@@ -30,17 +30,17 @@ def _get_model_and_platform() -> tuple[Any, str | None]:
     """
     Detect the best available LLM platform and API key.
 
-    Checks for:
-    1. ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN (Anthropic-compatible APIs like Minimax)
-    2. OPENAI_API_KEY (OpenAI)
-    3. ZHIPU_API_KEY (Zhipu AI)
+    Uses OpenAI-compatible endpoint for mimo (Xiaomi) or OpenAI.
     """
-    anthropic_base = os.getenv("ANTHROPIC_BASE_URL")
-    anthropic_token = os.getenv("ANTHROPIC_AUTH_TOKEN")
+    mimo_base = os.getenv("ANTHROPIC_BASE_URL")
+    mimo_token = os.getenv("ANTHROPIC_AUTH_TOKEN")
 
-    if anthropic_base and anthropic_token:
-        # Use Anthropic-compatible API (e.g., Minimax)
-        return "anthropic_compatible", anthropic_token
+    if mimo_base and mimo_token:
+        # Convert Anthropic endpoint to OpenAI v1 endpoint for CamelAI compatibility
+        openai_base = mimo_base.replace("/anthropic", "/v1") if "/anthropic" in mimo_base else mimo_base
+        os.environ["OPENAI_API_KEY"] = mimo_token
+        os.environ["OPENAI_BASE_URL"] = openai_base
+        return ModelPlatformType.OPENAI, mimo_token
 
     if os.getenv("OPENAI_API_KEY"):
         return ModelPlatformType.OPENAI, os.getenv("OPENAI_API_KEY")
@@ -53,24 +53,10 @@ def _get_model_and_platform() -> tuple[Any, str | None]:
 
 def _create_model(model_type: Any, api_key: str | None, platform: Any = None) -> Any:
     """Create a model instance based on platform."""
-    anthropic_base = os.getenv("ANTHROPIC_BASE_URL")
-
-    if platform == "anthropic_compatible" and anthropic_base:
-        # Use our custom MinimaxModel that handles the API quirks
-        from schema_to_workforce.agents.minimax_model import MinimaxModel
-
-        # Get model name from env or use default
-        model_name = os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
-
-        return MinimaxModel(
-            model_type=model_name,
-            api_key=api_key,
-            base_url=anthropic_base,
-        )
-
+    model_name = model_type or os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
     return ModelFactory.create(
-        model_platform=platform or ModelPlatformType.ZHIPU,
-        model_type=model_type or ModelType.GLM_4_AIR,
+        model_platform=platform or ModelPlatformType.OPENAI,
+        model_type=model_name,
         api_key=api_key,
     )
 
