@@ -67,6 +67,9 @@ def get_or_create_pipeline(db_id: str) -> RAGPipeline | EnhancedRAGPipeline:
 
 def _detect_platform_and_key():
     """Detect the best available LLM platform, model, and API key."""
+    # Check for Anthropic-compatible APIs (e.g., Minimax)
+    if os.getenv("ANTHROPIC_AUTH_TOKEN") and os.getenv("ANTHROPIC_BASE_URL"):
+        return "anthropic_compatible", None, os.getenv("ANTHROPIC_AUTH_TOKEN")
     if os.getenv("ZHIPU_API_KEY"):
         from camel.types import ModelPlatformType, ModelType
         return ModelPlatformType.ZHIPU, ModelType.GLM_4_AIR, os.getenv("ZHIPU_API_KEY")
@@ -134,12 +137,12 @@ def get_or_create_multi_agent_pipeline(db_id: str) -> Any:
     from schema_to_workforce.agents.multi_agent import MultiAgentPipeline
 
     pipeline = get_or_create_pipeline(db_id)
-    _, _, api_key = _detect_platform_and_key()
+    platform, _, api_key = _detect_platform_and_key()
 
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="No API key configured. Set ZHIPU_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY.",
+            detail="No API key configured. Set ANTHROPIC_AUTH_TOKEN, ZHIPU_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY.",
         )
 
     multi_agent = MultiAgentPipeline(rag_pipeline=pipeline, api_key=api_key)

@@ -7,7 +7,7 @@
 
     <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
 
-    <!-- Query Input -->
+    <!-- Query Input + Global Model Config -->
     <n-card size="small" style="margin-bottom: 16px">
       <n-input
         v-model:value="query"
@@ -17,9 +17,33 @@
         @keydown.ctrl.enter="onRun"
         @keydown.meta.enter="onRun"
       />
-      <n-space justify="space-between" align="center" style="margin-top: 8px">
-        <n-text depth="3" style="font-size: 11px">Ctrl+Enter to run pipeline</n-text>
-        <n-space size="small">
+      <!-- Global Model Selector -->
+      <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">
+        <n-gi>
+          <n-form-item label="Global Model" label-placement="left" size="small">
+            <n-select
+              v-model:value="globalModel"
+              :options="modelOptions"
+              size="small"
+              clearable
+              placeholder="Use API default"
+              :disabled="running"
+            />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Judges" label-placement="left" size="small">
+            <n-input-number
+              v-model:value="numJudges"
+              :min="1"
+              :max="5"
+              size="small"
+              style="width: 100%"
+              :disabled="running"
+            />
+          </n-form-item>
+        </n-gi>
+        <n-gi style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
           <n-button size="small" @click="onReset" :disabled="running">Reset</n-button>
           <n-button
             v-if="!running"
@@ -33,8 +57,8 @@
           <n-button v-else type="error" size="small" @click="onCancel">
             ■ Stop
           </n-button>
-        </n-space>
-      </n-space>
+        </n-gi>
+      </n-grid>
     </n-card>
 
     <!-- Main content: pipeline + side panel -->
@@ -98,7 +122,7 @@
 
             <!-- Expanded content -->
             <div v-if="step.expanded" class="agent-body">
-              <!-- Config section (only for Retriever) -->
+              <!-- Config section (Retriever) -->
               <template v-if="step.id === 'retriever'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
                   Configuration
@@ -127,13 +151,13 @@
                     </n-form-item>
                   </n-gi>
                   <n-gi>
-                    <n-form-item label="Model" label-placement="left" size="small">
+                    <n-form-item label="Model Override" label-placement="left" size="small">
                       <n-select
-                        v-model:value="agentModel"
+                        v-model:value="stageModels.retriever"
                         :options="modelOptions"
                         size="small"
                         clearable
-                        placeholder="Default"
+                        placeholder="Use global"
                         :disabled="running"
                       />
                     </n-form-item>
@@ -166,6 +190,48 @@
                     </n-grid>
                   </n-collapse-item>
                 </n-collapse>
+              </template>
+
+              <!-- Config section (non-retriever stages) -->
+              <template v-if="step.id !== 'retriever' && step.id !== 'judges'">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Configuration
+                </n-divider>
+                <n-form-item label="Model Override" label-placement="left" size="small">
+                  <n-select
+                    v-model:value="stageModels[step.id]"
+                    :options="modelOptions"
+                    size="small"
+                    clearable
+                    placeholder="Use global"
+                    :disabled="running"
+                    style="max-width: 300px"
+                  />
+                </n-form-item>
+              </template>
+
+              <!-- Config section (Judge Agents) -->
+              <template v-if="step.id === 'judges'">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Judge Configuration
+                </n-divider>
+                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                  Configure individual judge models (or leave empty to use global)
+                </n-text>
+                <n-space vertical :size="8">
+                  <div v-for="i in numJudges" :key="i" style="display: flex; align-items: center; gap: 8px;">
+                    <n-tag size="small" :bordered="false" style="min-width: 60px">Judge #{{ i }}</n-tag>
+                    <n-select
+                      v-model:value="judgeModels[i-1]"
+                      :options="modelOptions"
+                      size="small"
+                      clearable
+                      :placeholder="'Judge ' + i + ': use global'"
+                      :disabled="running"
+                      style="flex: 1; max-width: 280px"
+                    />
+                  </div>
+                </n-space>
               </template>
 
               <!-- Output section -->
@@ -268,7 +334,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getFeatures, getModels, runWorkflow } from '../api.js'
 
@@ -294,7 +360,36 @@ const scoreThreshold = ref(0.0)
 const bypassCache = ref(false)
 const useReranking = ref(true)
 const useExpansion = ref(true)
-const agentModel = ref('')
+
+// Model config
+const globalModel = ref('')
+const numJudges = ref(3)
+const stageModels = ref({
+  retriever: null,
+  relevance: null,
+  resolver: null,
+  judges: null,
+  result: null,
+  validation: null,
+})
+const judgeModels = ref([null, null, null])
+
+// Watch numJudges to adjust judgeModels array and update step display
+watch(numJudges, (newVal) => {
+  while (judgeModels.value.length < newVal) {
+    judgeModels.value.push(null)
+  }
+  if (judgeModels.value.length > newVal) {
+    judgeModels.value = judgeModels.value.slice(0, newVal)
+  }
+  // Update judges step name and description
+  const judgesStep = steps.value.find(s => s.id === 'judges')
+  if (judgesStep) {
+    judgesStep.name = `Judge Agents (×${newVal})`
+    judgesStep.description = `${newVal} parallel judge agents produce independent metrics`
+  }
+})
+
 const availableModels = ref([])
 const modelOptions = ref([])
 
@@ -409,13 +504,15 @@ onMounted(async () => {
     const models = []
     for (const [provider, opts] of Object.entries(m.models || {})) {
       for (const [key, label] of Object.entries(opts)) {
-        models.push({ key, label: `${label} (${provider})` })
+        models.push({ key, label: `${label} (${provider})`, provider })
       }
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
-    if (models.length > 0 && !agentModel.value) {
-      agentModel.value = models[0].key
+    // Set default to mimo-v2.5 if available, otherwise first model
+    if (!globalModel.value) {
+      const mimoModel = models.find(m => m.key === 'mimo-v2.5')
+      globalModel.value = mimoModel ? mimoModel.key : (models.length > 0 ? models[0].key : '')
     }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
@@ -507,7 +604,13 @@ async function onRun() {
       bypass_cache: bypassCache.value,
       use_reranking: features.value.enhanced ? useReranking.value : null,
       use_query_expansion: features.value.enhanced ? useExpansion.value : null,
-      model_name: agentModel.value || null,
+      // Model configuration
+      global_model: globalModel.value || null,
+      stage_models: Object.fromEntries(
+        Object.entries(stageModels.value).filter(([_, v]) => v !== null)
+      ),
+      num_judges: numJudges.value,
+      judge_models: judgeModels.value.filter(m => m !== null),
     }
 
     const result = await runWorkflow(props.id, data)
@@ -528,13 +631,12 @@ async function onRun() {
     }
 
     // Update each step from the API response
-    if (result.steps) {
+    if (result.stages) {
       for (const step of steps.value) {
-        const output = formatStepOutput(step.id, result.steps[step.id])
-        step.elapsed = step.id === 'retriever'
-          ? result.steps.retriever?.elapsed_seconds
-          : null
-        step.status = output ? 'done' : 'skipped'
+        const stage = result.stages[step.id]
+        const output = formatStageOutput(step.id, stage)
+        step.elapsed = stage?.elapsed_seconds
+        step.status = stage?.status || (output ? 'done' : 'skipped')
         step.output = output || 'No output returned from workflow backend.'
         addLog(`${step.name}: ${step.status}`, step.status === 'done' ? 'success' : 'warning')
       }
@@ -574,68 +676,15 @@ async function onRun() {
   }
 }
 
-function formatStepOutput(stepId, data) {
+function formatStageOutput(stepId, stage) {
+  if (!stage) return null
+  const data = stage.output
   if (!data) return null
   if (stepId === 'retriever') {
     return {
       ...data,
       method: searchMethod.value,
     }
-  }
-  if (stepId === 'relevance') {
-    return [
-      data.sufficient_evidence ? 'Evidence status: sufficient' : 'Evidence status: needs more support',
-      `Validated chunks: ${data.validated_count}`,
-      `Rejected chunks: ${data.rejected_count}`,
-      `Average relevance: ${data.average_relevance}`,
-      '',
-      data.rationale,
-    ].join('\n')
-  }
-  if (stepId === 'resolver') {
-    return [
-      data.summary,
-      '',
-      `Resolved chunks: ${data.resolved_count}`,
-      `Added same-source context chunks: ${data.added_context_count}`,
-    ].join('\n')
-  }
-  if (stepId === 'judges') {
-    const metricLines = data.metrics.map((m) =>
-      `${m.agent} (${m.metric}): ${m.score}\n  ${m.rationale}`
-    )
-    return [
-      data.summary,
-      `Aggregate score: ${data.aggregate_score}`,
-      '',
-      ...metricLines,
-    ].join('\n')
-  }
-  if (stepId === 'result') {
-    const evidenceLines = data.evidence.map((item, index) =>
-      `#${index + 1} ${item.title}\n  Source: ${item.source}\n  ${item.excerpt}`
-    )
-    return [
-      data.answer,
-      '',
-      `Confidence: ${data.confidence}`,
-      `Evidence excerpts: ${data.evidence.length}`,
-      '',
-      ...evidenceLines,
-    ].join('\n')
-  }
-  if (stepId === 'validation') {
-    const checks = data.checks.map((check) =>
-      `${check.passed ? 'PASS' : 'REVIEW'} ${check.name}: ${check.detail}`
-    )
-    return [
-      `Status: ${data.status}`,
-      `Confidence: ${data.confidence}`,
-      '',
-      ...checks,
-      '',
-      data.final_answer,
-    ].join('\n')
   }
   return JSON.stringify(data, null, 2)
 }

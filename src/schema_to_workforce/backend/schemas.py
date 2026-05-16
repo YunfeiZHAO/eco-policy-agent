@@ -22,6 +22,10 @@ CHUNKING_STRATEGIES = {
 }
 
 LLM_MODELS = {
+    "minimax": {
+        "mimo-v2.5": "MiMo v2.5 (Xiaomi, Fast)",
+        "mimo-v2-omni": "MiMo v2 Omni (Xiaomi, Multimodal)",
+    },
     "zhipu": {
         "GLM_4_AIR": "GLM-4 Air (Balanced)",
         "GLM_4": "GLM-4 (General Purpose)",
@@ -39,6 +43,32 @@ LLM_MODELS = {
         "GEMINI_1_5_PRO": "Gemini 1.5 Pro (Quality)",
     },
 }
+
+
+# ── Workflow ──────────────────────────────────────────────────────────────────
+
+class AgentModelConfig(BaseModel):
+    """Model configuration for a single agent/stage."""
+    model: str | None = None  # Model key (e.g., "mimo-v2.5"), null = use global default
+    provider: str | None = None  # Provider override (e.g., "minimax"), null = auto-detect
+
+
+class WorkflowRequest(BaseModel):
+    """Request to run the multi-agent workflow."""
+    query: str
+    top_k: int = 5
+    method: str = "hybrid"
+    hybrid_alpha: float = 0.5
+    score_threshold: float = 0.0
+    bypass_cache: bool = False
+    use_reranking: bool | None = None
+    use_query_expansion: bool | None = None
+    # Per-stage model configuration (optional)
+    global_model: str | None = None  # Global default model for all stages
+    stage_models: dict[str, AgentModelConfig] | None = None  # Per-stage overrides
+    # Judge agent configuration
+    num_judges: int = 3  # Number of judge agents (1-5)
+    judge_models: list[str] | None = None  # Specific model for each judge
 
 
 # ── Database ────────────────────────────────────────────────────────────────
