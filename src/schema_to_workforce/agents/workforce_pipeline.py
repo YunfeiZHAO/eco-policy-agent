@@ -1,31 +1,27 @@
 """
 Workforce-based multi-agent pipeline for policy document analysis.
 
-This module implements the same 6-stage workflow using CamelAI's Workforce
-orchestration instead of manual ChatAgent coordination.
-
-Stages:
-1. Retriever - Uses existing RAG pipeline
-2. Relevance Agent - Evaluate evidence sufficiency
-3. Scope & Context Resolver - Resolve scope/exception context
-4. Judge Agents (×N) - Parallel judge agents for metrics
-5. Result Agent - Aggregate metrics into results
-6. Validation Agent - Peer review and confidence assessment
+This module implements a "big task" mode where:
+1. User provides an objective
+2. Workforce coordinator decomposes the task
+3. General-purpose workers handle the analysis
+4. Results are aggregated into plan + artifacts + final_report
 """
 
 from __future__ import annotations
 
+import json
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
 from camel.models import ModelFactory
-from camel.tasks import Task
-from camel.types import ModelPlatformType, ModelType, RoleType
 from camel.societies.workforce import Workforce
+from camel.tasks import Task
+from camel.types import ModelPlatformType, RoleType
 
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
@@ -33,11 +29,16 @@ from schema_to_workforce.rag.pipeline import RAGPipeline
 
 def _get_model_and_platform() -> tuple[Any, str | None]:
     """Detect the best available LLM platform and API key."""
-    anthropic_base = os.getenv("ANTHROPIC_BASE_URL")
-    anthropic_token = os.getenv("ANTHROPIC_AUTH_TOKEN")
+    # Use OpenAI platform with mimo endpoint
+    mimo_base = os.getenv("ANTHROPIC_BASE_URL")
+    mimo_token = os.getenv("ANTHROPIC_AUTH_TOKEN")
 
-    if anthropic_base and anthropic_token:
-        return "anthropic_compatible", anthropic_token
+    if mimo_base and mimo_token:
+        # Convert Anthropic endpoint to OpenAI endpoint if needed
+        openai_base = mimo_base.replace("/anthropic", "/v1") if "/anthropic" in mimo_base else mimo_base
+        os.environ["OPENAI_API_KEY"] = mimo_token
+        os.environ["OPENAI_BASE_URL"] = openai_base
+        return ModelPlatformType.OPENAI, mimo_token
 
     if os.getenv("OPENAI_API_KEY"):
         return ModelPlatformType.OPENAI, os.getenv("OPENAI_API_KEY")
@@ -48,22 +49,12 @@ def _get_model_and_platform() -> tuple[Any, str | None]:
     return None, None
 
 
-def _create_model(model_type: Any, api_key: str | None, platform: Any = None) -> Any:
-    """Create a model instance based on platform."""
-    anthropic_base = os.getenv("ANTHROPIC_BASE_URL")
-
-    if platform == "anthropic_compatible" and anthropic_base:
-        from schema_to_workforce.agents.minimax_model import MinimaxModel
-        model_name = os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
-        return MinimaxModel(
-            model_type=model_name,
-            api_key=api_key,
-            base_url=anthropic_base,
-        )
-
+def _create_model(model_name: str | None, api_key: str, platform: Any) -> Any:
+    """Create a model instance."""
+    model = model_name or os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
     return ModelFactory.create(
-        model_platform=platform or ModelPlatformType.ZHIPU,
-        model_type=model_type or ModelType.GLM_4_AIR,
+        model_platform=platform or ModelPlatformType.OPENAI,
+        model_type=model,
         api_key=api_key,
     )
 
@@ -72,182 +63,112 @@ def _create_model(model_type: Any, api_key: str | None, platform: Any = None) ->
 class WorkerInfo:
     """Information about a workforce worker."""
     worker_id: str
-    worker_type: str  # relevance, resolver, judge, result, validation
+    worker_type: str
     description: str
-    status: str = "pending"  # pending, running, done, error
+    status: str = "pending"
     elapsed_seconds: float = 0.0
 
 
-RELEVANCE_PROMPT = """You are a relevance evaluation agent for policy document analysis.
+# General-purpose Policy Analyst
+POLICY_ANALYST_PROMPT = """You are a Policy Analyst AI agent.
 
-Your task is to evaluate whether the retrieved document chunks provide sufficient evidence to answer the user's question.
+Your role is to turn a broad policy objective into a concrete analysis plan and evidence-backed findings.
 
-For each chunk, assess:
-1. **Relevance Score** (0-1): How directly related is the content to the query?
-2. **Sufficiency** (0-1): Does this chunk alone contain enough information?
-3. **Key Points**: What specific information does this chunk provide?
+When given a task with document chunks and an objective, you should:
+1. Read and understand all provided document chunks
+2. Identify key information relevant to the objective
+3. Synthesize findings into a comprehensive analysis
+4. Provide evidence with citations to specific chunks
 
-Respond in JSON format:
+Always respond in JSON format with this structure:
 {
-    "overall_sufficient": true/false,
-    "sufficiency_score": 0.0-1.0,
-    "chunks": [
-        {
-            "index": 0,
-            "relevance_score": 0.0-1.0,
-            "sufficiency_score": 0.0-1.0,
-            "key_points": ["point1", "point2"]
-        }
-    ],
-    "recommendation": "sufficient" | "needs_more" | "try_expansion"
-}"""
-
-RESOLVER_PROMPT = """You are a scope and context resolver for policy document analysis.
-
-Your task is to identify and resolve:
-1. **Scope**: What is the scope of application? (geographic, temporal, entity types)
-2. **Exceptions**: What exceptions, exemptions, or special conditions apply?
-3. **Context Relationships**: How do different policy sections relate to each other?
-4. **Dependencies**: What other policies or regulations does this reference?
-
-Respond in JSON format:
-{
-    "scope": {
-        "geographic": ["list of applicable regions"],
-        "temporal": "time period of applicability",
-        "entities": ["types of entities covered"]
+    "analysis": {
+        "summary": "Brief summary of findings",
+        "key_findings": ["Finding 1 with citation", "Finding 2 with citation", ...],
+        "scope": "Geographic/temporal scope of the policy",
+        "exceptions": ["Any exceptions or limitations mentioned"],
+        "cross_references": ["Related policies or agreements mentioned"]
     },
-    "exceptions": [
-        {"condition": "...", "description": "..."}
-    ],
-    "cross_references": [
-        {"document": "...", "section": "...", "relevance": "..."}
-    ],
-    "enriched_context": "Summary of the policy context with scope and exceptions"
-}"""
-
-JUDGE_PROMPTS = {
-    "accuracy": """You are Judge Agent: Factual Accuracy Evaluator.
-Evaluate whether the analysis is factually accurate based on the provided documents.
-Score: 0-1 for factual accuracy.
-Identify: Any factual errors, unsupported claims, or missing citations.
-Respond in JSON: {"judge_type": "accuracy", "score": 0.0-1.0, "feedback": "...", "issues": [...]}""",
-
-    "compliance": """You are Judge Agent: Policy Compliance Assessor.
-Evaluate whether the analysis correctly interprets policy compliance requirements.
-Score: 0-1 for compliance accuracy.
-Identify: Compliance gaps, misinterpretations of requirements, or missing considerations.
-Respond in JSON: {"judge_type": "compliance", "score": 0.0-1.0, "feedback": "...", "issues": [...]}""",
-
-    "completeness": """You are Judge Agent: Completeness Reviewer.
-Evaluate whether the analysis covers all relevant aspects of the query.
-Score: 0-1 for completeness.
-Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.
-Respond in JSON: {"judge_type": "completeness", "score": 0.0-1.0, "feedback": "...", "issues": [...]}""",
-
-    "consistency": """You are Judge Agent: Consistency Checker.
-Evaluate whether the analysis is internally consistent and logically coherent.
-Score: 0-1 for consistency.
-Identify: Contradictions, logical gaps, or inconsistent reasoning.
-Respond in JSON: {"judge_type": "consistency", "score": 0.0-1.0, "feedback": "...", "issues": [...]}""",
-
-    "relevance": """You are Judge Agent: Relevance Evaluator.
-Evaluate whether the analysis directly addresses the user's question.
-Score: 0-1 for relevance.
-Identify: Off-topic content, tangential points, or missed key aspects.
-Respond in JSON: {"judge_type": "relevance", "score": 0.0-1.0, "feedback": "...", "issues": [...]}""",
-}
-
-RESULT_PROMPT = """You are a result aggregation agent for policy analysis.
-
-Your task is to:
-1. Collect metrics from multiple judge agents
-2. Weight and aggregate scores
-3. Compile supporting evidence with citations
-4. Generate a comprehensive policy analysis result
-
-Respond in JSON format:
-{
-    "overall_score": 0.0-1.0,
-    "metrics": {
-        "accuracy": {"score": 0.0-1.0, "summary": "..."},
-        "compliance": {"score": 0.0-1.0, "summary": "..."},
-        "completeness": {"score": 0.0-1.0, "summary": "..."}
+    "scores": {
+        "relevance": 0.0-1.0,
+        "completeness": 0.0-1.0,
+        "accuracy": 0.0-1.0
     },
-    "answer": "Comprehensive answer to the query",
     "evidence": [
-        {"source": "...", "content": "...", "relevance": "..."}
+        {"chunk_index": 0, "source": "...", "excerpt": "...", "relevance": "..."}
     ],
-    "citations": ["list of source citations"]
+    "confidence": 0.0-1.0
 }"""
 
-VALIDATION_PROMPT = """You are a validation and peer review agent for policy analysis.
+QUALITY_REVIEWER_PROMPT = """You are a Quality Reviewer AI agent.
 
-Your task is to:
-1. Review the aggregated result for consistency and logical coherence
-2. Verify citations match the actual content
-3. Assess overall confidence in the analysis
-4. Identify any remaining gaps or uncertainties
+Your role is to review policy analysis for quality, accuracy, and completeness.
 
-Respond in JSON format:
+When reviewing an analysis:
+1. Check factual accuracy against the source documents
+2. Assess completeness of coverage
+3. Verify evidence citations are correct
+4. Identify any gaps or issues
+5. Provide an overall quality score
+
+Always respond in JSON format:
 {
-    "validated": true/false,
-    "confidence": 0.0-1.0,
-    "peer_review": {
-        "strengths": ["list of strengths"],
-        "weaknesses": ["list of weaknesses or gaps"],
-        "recommendations": ["suggestions for improvement"]
+    "review": {
+        "strengths": ["List of strengths"],
+        "weaknesses": ["List of weaknesses or gaps"],
+        "recommendations": ["Suggestions for improvement"]
     },
-    "final_answer": "Validated and refined answer",
-    "confidence_notes": "Explanation of confidence level"
+    "quality_score": 0.0-1.0,
+    "verified": true/false,
+    "notes": "Additional review notes"
+}"""
+
+REPORT_WRITER_PROMPT = """You are a Report Writer AI agent.
+
+Your role is to assemble the Workforce output into a final policy report that is useful to a human reviewer.
+
+Return JSON only with this structure:
+{
+    "plan": ["Step 1", "Step 2"],
+    "artifacts": {
+        "summary": "Short executive summary",
+        "analysis": "Detailed analysis",
+        "recommendations": ["Recommendation 1"]
+    },
+    "final_report": "Complete final answer in readable prose",
+    "confidence": 0.0-1.0,
+    "evidence": [
+        {"chunk_index": 0, "source": "...", "excerpt": "...", "supports": "..."}
+    ],
+    "citations": ["Chunk 0: source"],
+    "risks_or_gaps": ["Known gap or uncertainty"]
 }"""
 
 
 class WorkforcePipeline:
     """
-    Workforce-based multi-agent pipeline for policy document analysis.
+    Workforce-based multi-agent pipeline using "big task" mode.
 
-    Uses CamelAI's Workforce for orchestration instead of manual agent coordination.
+    Instead of fixed 6-stage pipeline, this:
+    1. Gives a big task to Workforce with all context
+    2. Let coordinator decompose and assign workers
+    3. Returns plan + artifacts + final_report
     """
 
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
         self.rag_pipeline = rag_pipeline
-
-        # Detect platform and API key
         self.platform, detected_key = _get_model_and_platform()
         self.api_key = api_key or detected_key or ""
-
-        # Track worker info for visualization
         self.worker_infos: list[WorkerInfo] = []
-
-    def _resolve_model(self, stage_id: str, global_model: str | None, stage_models: dict[str, str] | None) -> str:
-        """Resolve the model to use for a given stage."""
-        if stage_models and stage_id in stage_models:
-            return stage_models[stage_id]
-        if global_model:
-            return global_model
-        return os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
-
-    def _create_worker_agent(self, prompt: str, model_name: str) -> ChatAgent:
-        """Create a ChatAgent for use as a workforce worker."""
-        model = _create_model(model_name, self.api_key, self.platform)
-        system_message = BaseMessage(
-            role_name="Policy Analyst",
-            role_type=RoleType.ASSISTANT,
-            meta_dict=None,
-            content=prompt,
-        )
-        return ChatAgent(system_message=system_message, model=model)
 
     def _parse_json_response(self, content: str) -> dict:
         """Extract JSON from LLM response."""
         try:
-            import json
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
             return json.loads(content.strip())
         except Exception:
-            return {"raw_response": content[:1000]}
+            return {"raw_response": content[:2000] if content else ""}
 
     def run_pipeline(
         self,
@@ -265,30 +186,29 @@ class WorkforcePipeline:
         judge_models: list[str] | None = None,
     ) -> dict[str, Any]:
         """
-        Run the full multi-agent pipeline using Workforce orchestration.
+        Run the big task mode Workforce pipeline.
 
-        Returns results from all stages with timing and status information.
+        Returns: plan + artifacts + final_report
         """
+        stage_models = stage_models or {}
         results = {
+            "objective": query,
             "query": query,
             "stages": {},
             "elapsed_seconds": 0.0,
             "success": False,
-            "architecture": "workforce",
+            "architecture": "workforce_big_task",
         }
 
         total_start = time.perf_counter()
         self.worker_infos = []
 
         try:
-            # Stage 1: Retriever (RAG pipeline - not using Workforce)
+            # Stage 1: Retriever (RAG pipeline)
             stage_start = time.perf_counter()
             self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
 
-            query_kwargs = {
-                "top_k": top_k,
-                "method": method,
-            }
+            query_kwargs = {"top_k": top_k, "method": method}
             if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
                 query_kwargs["bypass_cache"] = bypass_cache
                 query_kwargs["hybrid_alpha"] = hybrid_alpha
@@ -316,200 +236,194 @@ class WorkforcePipeline:
             }
 
             if not retrieved_results:
-                results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["resolver"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["judges"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
+                results["stages"]["workforce"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
                 return results
 
-            # Prepare context for agents
+            # Prepare context
             chunks_text = ""
             for i, chunk in enumerate(retrieved_results[:10]):
                 source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
                 content = chunk.get("content", "")[:500]
                 chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
-            # Stage 2-6: Use Workforce for agent coordination
-            relevance_model = self._resolve_model("relevance", global_model, stage_models)
-            resolver_model = self._resolve_model("resolver", global_model, stage_models)
-            result_model = self._resolve_model("result", global_model, stage_models)
-            validation_model = self._resolve_model("validation", global_model, stage_models)
+            # Create Workforce with general-purpose workers. The important
+            # difference from the fixed workflow is that every worker receives
+            # the same big objective and context, and Workforce owns decomposition.
+            model_name = global_model or os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
+            default_model = _create_model(model_name, self.api_key, self.platform)
+            worker_count = max(1, min(num_judges, 3))
 
-            # Create workforce with default model for coordinator/task agents
-            default_model = _create_model(relevance_model, self.api_key, self.platform)
             workforce = Workforce(
-                description="Policy document analysis pipeline with relevance, resolution, judging, aggregation, and validation",
+                description="Policy analysis workforce: decomposes one broad objective into analysis work",
                 default_model=default_model,
             )
 
-            # Add Relevance Worker
-            relevance_agent = self._create_worker_agent(RELEVANCE_PROMPT, relevance_model)
+            analyst_agent = ChatAgent(
+                system_message=BaseMessage(
+                    role_name="Policy Analyst",
+                    role_type=RoleType.ASSISTANT,
+                    meta_dict=None,
+                    content=POLICY_ANALYST_PROMPT,
+                ),
+                model=_create_model(
+                    stage_models.get("analyst", model_name),
+                    self.api_key, self.platform
+                ),
+            )
             self.worker_infos.append(WorkerInfo(
-                worker_id="relevance",
-                worker_type="relevance",
-                description="Evaluate evidence sufficiency",
+                worker_id="analyst",
+                worker_type="analyst",
+                description="Analyzes policy documents and answers questions",
             ))
             workforce.add_single_agent_worker(
-                description="Relevance evaluator: evaluates if retrieved chunks provide sufficient evidence for the query",
-                worker=relevance_agent,
+                description="Policy analyst: decomposes the objective, reads documents, and produces structured findings with evidence",
+                worker=analyst_agent,
             )
 
-            # Add Resolver Worker
-            resolver_agent = self._create_worker_agent(RESOLVER_PROMPT, resolver_model)
-            self.worker_infos.append(WorkerInfo(
-                worker_id="resolver",
-                worker_type="resolver",
-                description="Resolve scope and context",
-            ))
-            workforce.add_single_agent_worker(
-                description="Scope and context resolver: identifies scope, exceptions, and cross-references in policy documents",
-                worker=resolver_agent,
-            )
-
-            # Add Judge Workers (dynamic count)
-            judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
-            for i in range(num_judges):
-                judge_type = judge_types[i % len(judge_types)]
-                if judge_models and i < len(judge_models) and judge_models[i]:
-                    judge_model = judge_models[i]
-                else:
-                    judge_model = self._resolve_model("judges", global_model, stage_models)
-
-                judge_agent = self._create_worker_agent(JUDGE_PROMPTS[judge_type], judge_model)
+            if worker_count >= 2:
+                reviewer_agent = ChatAgent(
+                    system_message=BaseMessage(
+                        role_name="Evidence Reviewer",
+                        role_type=RoleType.ASSISTANT,
+                        meta_dict=None,
+                        content=QUALITY_REVIEWER_PROMPT,
+                    ),
+                    model=_create_model(
+                        stage_models.get("reviewer", model_name),
+                        self.api_key, self.platform
+                    ),
+                )
                 self.worker_infos.append(WorkerInfo(
-                    worker_id=f"judge_{i}",
-                    worker_type="judge",
-                    description=f"Judge: {judge_type}",
+                    worker_id="reviewer",
+                    worker_type="reviewer",
+                    description="Reviews evidence quality, citations, and gaps",
                 ))
                 workforce.add_single_agent_worker(
-                    description=f"Judge agent for {judge_type} evaluation: scores analysis {judge_type} from 0-1 and identifies issues",
-                    worker=judge_agent,
+                    description="Evidence reviewer: checks factual support, citation quality, and unresolved gaps",
+                    worker=reviewer_agent,
                 )
 
-            # Add Result Worker
-            result_agent = self._create_worker_agent(RESULT_PROMPT, result_model)
-            self.worker_infos.append(WorkerInfo(
-                worker_id="result",
-                worker_type="result",
-                description="Aggregate results",
-            ))
-            workforce.add_single_agent_worker(
-                description="Result aggregator: collects judge metrics, aggregates scores, and compiles evidence with citations",
-                worker=result_agent,
-            )
+            if worker_count >= 3:
+                writer_agent = ChatAgent(
+                    system_message=BaseMessage(
+                        role_name="Report Writer",
+                        role_type=RoleType.ASSISTANT,
+                        meta_dict=None,
+                        content=REPORT_WRITER_PROMPT,
+                    ),
+                    model=_create_model(
+                        stage_models.get("writer", model_name),
+                        self.api_key, self.platform
+                    ),
+                )
+                self.worker_infos.append(WorkerInfo(
+                    worker_id="writer",
+                    worker_type="writer",
+                    description="Assembles plan, artifacts, and final report",
+                ))
+                workforce.add_single_agent_worker(
+                    description="Report writer: turns the team's work into final JSON with plan, artifacts, and final_report",
+                    worker=writer_agent,
+                )
 
-            # Add Validation Worker
-            validation_agent = self._create_worker_agent(VALIDATION_PROMPT, validation_model)
-            self.worker_infos.append(WorkerInfo(
-                worker_id="validation",
-                worker_type="validation",
-                description="Validate and peer review",
-            ))
-            workforce.add_single_agent_worker(
-                description="Validation reviewer: performs peer review, verifies citations, and assesses confidence in the analysis",
-                worker=validation_agent,
-            )
+            # Build big task with all context
+            task_content = f"""OBJECTIVE:
+{query}
 
-            # Build task content with all context
-            task_content = f"""Analyze this policy question using the provided document chunks.
+You are operating in Workforce Big Task Mode. This is not a fixed stage pipeline.
+The coordinator should decompose the objective and assign work to the available general-purpose workers.
 
-Query: {query}
-
-Document Chunks:
+DOCUMENT CHUNKS:
 {chunks_text}
 
-Perform the following analysis:
-1. Evaluate relevance and sufficiency of the evidence
-2. Resolve scope, exceptions, and context
-3. Judge accuracy, compliance, and completeness
-4. Aggregate results with evidence and citations
-5. Validate the analysis and assess confidence
+TASK: Perform a comprehensive policy analysis for the objective. Your work should:
+1. Read all document chunks carefully
+2. Identify information relevant to the objective
+3. Synthesize findings with evidence and citations
+4. Assess scope, exceptions, and cross-references
+5. Identify risks, gaps, and assumptions
+6. Produce a final JSON object with:
+   - plan: ordered list of the substeps the Workforce chose
+   - artifacts: structured intermediate outputs useful to inspect
+   - final_report: readable final answer
+   - confidence: 0.0-1.0
+   - evidence: cited evidence items
+   - citations: source references
+   - risks_or_gaps: remaining uncertainties
 
-Provide your analysis in JSON format with all required fields."""
+Return JSON only. Do not include markdown fences."""
 
-            # Create and process task
+            # Process task through workforce
             task_start = time.perf_counter()
             task = Task(content=task_content)
 
-            # Run through workforce
             completed_task = workforce.process_task(task)
 
-            # Get results - extract actual content from the result string
-            raw_result = completed_task.get_result() if hasattr(completed_task, 'get_result') else completed_task.result
+            # Extract result
+            raw_result = None
+            if completed_task is not None:
+                if hasattr(completed_task, 'get_result'):
+                    raw_result = completed_task.get_result()
+                else:
+                    raw_result = getattr(completed_task, 'result', None)
 
-            # Extract the actual answer from the subtask result format
-            task_result = None
+            # Parse result
+            workforce_elapsed = round(time.perf_counter() - task_start, 4)
+
             if raw_result:
-                # Result format is: "--- Subtask ... Result ---\n<actual content>"
-                if "---" in raw_result:
-                    parts = raw_result.split("---")
-                    # Find the actual content (last non-empty part)
-                    for part in reversed(parts):
-                        cleaned = part.strip()
-                        if cleaned and not cleaned.startswith("Subtask") and "Result" not in cleaned[:50]:
-                            task_result = cleaned
-                            break
+                # Extract content from subtask format
+                task_result = None
+                if isinstance(raw_result, str):
+                    if "---" in raw_result:
+                        parts = raw_result.split("---")
+                        for part in reversed(parts):
+                            cleaned = part.strip()
+                            if cleaned and not cleaned.startswith("Subtask") and "Result" not in cleaned[:50]:
+                                task_result = cleaned
+                                break
+                    else:
+                        task_result = raw_result
+
+                if task_result:
+                    if isinstance(task_result, str):
+                        parsed = self._parse_json_response(task_result)
+                    else:
+                        parsed = task_result
                 else:
-                    task_result = raw_result
-
-            # Parse and structure results
-            if task_result:
-                # Try to extract JSON from result
-                if isinstance(task_result, str):
-                    parsed = self._parse_json_response(task_result)
-                elif isinstance(task_result, dict):
-                    parsed = task_result
-                else:
-                    parsed = {"raw_result": str(task_result)}
-
-                # Extract worker timings from workforce logs if available
-                workforce_elapsed = round(time.perf_counter() - stage_start, 4)
-
-                results["stages"]["relevance"] = {
-                    "status": "done",
-                    "elapsed_seconds": round(workforce_elapsed * 0.15, 4),  # Estimate
-                    "output": parsed.get("relevance", {"note": "Processed by workforce"}),
-                }
-                results["stages"]["resolver"] = {
-                    "status": "done",
-                    "elapsed_seconds": round(workforce_elapsed * 0.15, 4),
-                    "output": parsed.get("resolver", {"note": "Processed by workforce"}),
-                }
-                results["stages"]["judges"] = {
-                    "status": "done",
-                    "elapsed_seconds": round(workforce_elapsed * 0.4, 4),
-                    "output": parsed.get("judges", {"note": f"{num_judges} judges processed by workforce"}),
-                }
-                results["stages"]["result"] = {
-                    "status": "done",
-                    "elapsed_seconds": round(workforce_elapsed * 0.15, 4),
-                    "output": parsed.get("result", {"note": "Aggregated by workforce"}),
-                }
-                results["stages"]["validation"] = {
-                    "status": "done",
-                    "elapsed_seconds": round(workforce_elapsed * 0.15, 4),
-                    "output": parsed.get("validation", {"note": "Validated by workforce"}),
-                }
-
-                # Final result
-                results["success"] = True
-                results["final_answer"] = parsed.get("final_answer", parsed.get("answer", str(task_result)[:2000]))
-                results["confidence"] = parsed.get("confidence", parsed.get("overall_score", 0.5))
-                results["evidence"] = parsed.get("evidence", [])
-                results["citations"] = parsed.get("citations", [])
-                results["workforce_output"] = parsed  # Raw parsed output
+                    parsed = {"raw_result": str(raw_result)[:2000]}
             else:
-                results["stages"]["relevance"] = {"status": "done", "output": {"note": "No result"}}
-                results["stages"]["resolver"] = {"status": "done", "output": {"note": "No result"}}
-                results["stages"]["judges"] = {"status": "done", "output": {"note": "No result"}}
-                results["stages"]["result"] = {"status": "done", "output": {"note": "No result"}}
-                results["stages"]["validation"] = {"status": "done", "output": {"note": "No result"}}
-                results["success"] = True
-                results["final_answer"] = "Workforce completed but returned no structured result"
+                parsed = {"note": "No result returned"}
+
+            for worker in self.worker_infos:
+                worker.status = "done"
+                worker.elapsed_seconds = round(workforce_elapsed / max(len(self.worker_infos), 1), 4)
+
+            results["stages"]["workforce"] = {
+                "status": "done",
+                "elapsed_seconds": workforce_elapsed,
+                "output": parsed,
+            }
+
+            # Final result
+            results["success"] = True
+            artifacts = parsed.get("artifacts", {})
+            final_report = parsed.get("final_report") or artifacts.get("summary") or str(parsed)[:2000]
+            results["plan"] = parsed.get("plan", [])
+            results["artifacts"] = artifacts
+            results["final_report"] = final_report
+            results["final_answer"] = final_report
+            results["confidence"] = parsed.get("confidence", parsed.get("quality_score", 0.5))
+            results["evidence"] = parsed.get("evidence", [])
+            results["citations"] = parsed.get("citations", [])
+            results["risks_or_gaps"] = parsed.get("risks_or_gaps", [])
+            results["scores"] = parsed.get("scores", {})
+            results["workforce_output"] = parsed
 
         except Exception as e:
+            for worker in self.worker_infos:
+                if worker.status == "pending":
+                    worker.status = "error"
             results["error"] = str(e)
             results["success"] = False
 

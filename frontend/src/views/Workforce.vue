@@ -2,19 +2,19 @@
   <div>
     <n-space align="center" style="margin-bottom: 24px">
       <n-button text @click="router.push('/')">← Databases</n-button>
-      <n-text tag="h2" style="font-size: 22px; font-weight: 600">Workforce Pipeline</n-text>
-      <n-tag type="info" size="small">Workforce Architecture</n-tag>
+      <n-text tag="h2" style="font-size: 22px; font-weight: 600">Workforce Big Task Mode</n-text>
+      <n-tag type="info" size="small">Flexible Decomposition</n-tag>
     </n-space>
 
     <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
 
-    <!-- Query Input + Config -->
+    <!-- Objective Input + Config -->
     <n-card size="small" style="margin-bottom: 16px">
       <n-input
-        v-model:value="query"
+        v-model:value="objective"
         type="textarea"
         :rows="2"
-        placeholder="Enter your policy question…"
+        placeholder="Describe a broad policy task for Workforce to decompose…"
         @keydown.ctrl.enter="onRun"
         @keydown.meta.enter="onRun"
       />
@@ -35,9 +35,9 @@
         <n-gi>
           <n-form-item label="Workers" label-placement="left" size="small">
             <n-input-number
-              v-model:value="numJudges"
+              v-model:value="workerCount"
               :min="1"
-              :max="5"
+              :max="3"
               size="small"
               style="width: 100%"
               :disabled="running"
@@ -60,10 +60,10 @@
             v-if="!running"
             type="primary"
             size="small"
-            :disabled="!query"
+            :disabled="!objective"
             @click="onRun"
           >
-            ▶ Run Workforce
+            ▶ Run Big Task
           </n-button>
           <n-button v-else type="error" size="small" @click="onCancel">
             ■ Stop
@@ -83,7 +83,7 @@
             <div>
               <n-text strong style="font-size: 16px">Workforce Orchestrator</n-text>
               <n-text depth="3" style="display: block; font-size: 12px">
-                CamelAI Workforce manages task lifecycle and worker coordination
+                CamelAI Workforce receives one objective and decomposes work across general-purpose workers
               </n-text>
             </div>
             <n-tag :type="statusTagType(pipelineStatus)" style="margin-left: auto">
@@ -127,12 +127,12 @@
         <!-- Empty State -->
         <div v-else class="empty-state">
           <n-text depth="3" style="font-size: 14px">
-            Run the workforce to see worker orchestration
+            Run a big task to see Workforce orchestration
           </n-text>
         </div>
 
         <!-- Result Card -->
-        <n-card v-if="result" size="small" style="margin-top: 16px" title="Analysis Result">
+        <n-card v-if="result" size="small" style="margin-top: 16px" title="Workforce Result">
           <template #header-extra>
             <n-space :size="8">
               <n-tag v-if="result.success" type="success" size="small">Success</n-tag>
@@ -142,11 +142,19 @@
           </template>
 
           <n-text style="font-size: 14px; white-space: pre-wrap">
-            {{ result.final_answer || 'No answer returned' }}
+            {{ result.final_report || result.final_answer || 'No answer returned' }}
           </n-text>
 
-          <n-collapse v-if="result.workforce_output" style="margin-top: 12px">
-            <n-collapse-item title="Raw Workforce Output">
+          <n-collapse v-if="result.plan?.length || result.artifacts || result.workforce_output" style="margin-top: 12px">
+            <n-collapse-item v-if="result.plan?.length" title="Plan">
+              <ol class="plan-list">
+                <li v-for="(step, i) in result.plan" :key="i">{{ step }}</li>
+              </ol>
+            </n-collapse-item>
+            <n-collapse-item v-if="result.artifacts" title="Artifacts">
+              <pre style="font-size: 11px; white-space: pre-wrap; overflow-x: auto">{{ JSON.stringify(result.artifacts, null, 2) }}</pre>
+            </n-collapse-item>
+            <n-collapse-item v-if="result.workforce_output" title="Raw Workforce Output">
               <pre style="font-size: 11px; white-space: pre-wrap; overflow-x: auto">{{ JSON.stringify(result.workforce_output, null, 2) }}</pre>
             </n-collapse-item>
           </n-collapse>
@@ -165,11 +173,11 @@
           <n-space vertical :size="8">
             <div style="display: flex; align-items: center; gap: 8px;">
               <n-tag type="info" size="tiny">NEW</n-tag>
-              <n-text style="font-size: 12px">Workforce Pipeline</n-text>
+              <n-text style="font-size: 12px">Workforce Big Task Mode</n-text>
             </div>
             <n-text depth="3" style="font-size: 11px; display: block">
-              Uses CamelAI Workforce for automatic task decomposition and worker coordination.
-              Compare with the ChatAgent-based Workflow page.
+              Sends one broad objective plus retrieved context to CamelAI Workforce, then lets it decide task decomposition.
+              Compare with the fixed ChatAgent Workflow page.
             </n-text>
           </n-space>
         </n-card>
@@ -214,7 +222,7 @@
         <n-card size="small" style="margin-top: 12px">
           <n-space vertical :size="8">
             <n-text strong style="font-size: 12px">Compare Architectures</n-text>
-            <n-button size="small" block @click="router.push(`/database/${props.id}/workflow`)">
+            <n-button size="small" block @click="router.push(`/workflow/${props.id}`)">
               → View ChatAgent Workflow
             </n-button>
           </n-space>
@@ -232,8 +240,8 @@ import { getFeatures, getModels, runWorkforce } from '../api.js'
 const router = useRouter()
 const props = defineProps({ id: String })
 
-// Query
-const query = ref('')
+// Objective
+const objective = ref('')
 const running = ref(false)
 const hasRun = ref(false)
 const result = ref(null)
@@ -244,7 +252,7 @@ const initError = ref('')
 // Config
 const searchMethod = ref('hybrid')
 const globalModel = ref('')
-const numJudges = ref(3)
+const workerCount = ref(3)
 
 const availableModels = ref([])
 const modelOptions = ref([])
@@ -310,6 +318,9 @@ function getWorkerIcon(type) {
     judge: '⚖️',
     result: '📊',
     validation: '✅',
+    analyst: '🧭',
+    reviewer: '🔎',
+    writer: '📝',
   }
   return map[type] || '🤖'
 }
@@ -334,7 +345,7 @@ function onCancel() {
 }
 
 async function onRun() {
-  if (!query.value || running.value) return
+  if (!objective.value || running.value) return
   running.value = true
   hasRun.value = true
   result.value = null
@@ -344,7 +355,8 @@ async function onRun() {
 
   try {
     const data = {
-      query: query.value,
+      objective: objective.value,
+      query: objective.value,
       method: searchMethod.value,
       top_k: 5,
       hybrid_alpha: 0.5,
@@ -354,7 +366,7 @@ async function onRun() {
       use_query_expansion: null,
       global_model: globalModel.value || null,
       stage_models: {},
-      num_judges: numJudges.value,
+      num_judges: workerCount.value,
       judge_models: [],
     }
 

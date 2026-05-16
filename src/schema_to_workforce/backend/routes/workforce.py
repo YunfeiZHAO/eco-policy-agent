@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from schema_to_workforce.backend.deps import get_or_create_workforce_pipeline
@@ -11,7 +11,9 @@ router = APIRouter(prefix="/api/databases/{db_id}/workforce", tags=["workforce"]
 
 
 class WorkforceRunRequest(BaseModel):
-    query: str = Field(min_length=1)
+    objective: str | None = Field(default=None, min_length=1)
+    # Backwards compatibility for older Workforce UI payloads.
+    query: str | None = Field(default=None, min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
     method: str = "hybrid"
     hybrid_alpha: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -22,16 +24,19 @@ class WorkforceRunRequest(BaseModel):
     # Model configuration
     global_model: str | None = None
     stage_models: dict[str, str] | None = None  # {stage_id: model_name}
-    num_judges: int = Field(default=3, ge=1, le=5)
-    judge_models: list[str] | None = None  # per-judge model overrides
+    num_judges: int = Field(default=3, ge=1, le=5)  # worker count in big-task mode
+    judge_models: list[str] | None = None  # kept for compatibility with older payloads
 
 
 @router.post("/run")
 def run_workforce(db_id: str, req: WorkforceRunRequest):
-    """Run the Workforce-based multi-agent pipeline."""
+    """Run the Workforce-based big-task mode."""
     pipeline = get_or_create_workforce_pipeline(db_id)
+    objective = req.objective or req.query
+    if not objective:
+        raise HTTPException(status_code=422, detail="Either objective or query is required")
     return pipeline.run_pipeline(
-        query=req.query,
+        query=objective,
         top_k=req.top_k,
         method=req.method,
         hybrid_alpha=req.hybrid_alpha,
