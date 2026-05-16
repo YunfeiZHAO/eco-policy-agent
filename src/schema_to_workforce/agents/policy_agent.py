@@ -555,17 +555,72 @@ FINAL_CONFIDENCE: <number between 0 and 1>
         agent = self._create_chat_agent(system_prompt, model_name=model_name)
         response = agent.step(prompt)
         parsed = self._parse_structured_sections(response.msg.content)
+        final_code = parsed.get("final_code", "").strip()
+        final_label = parsed.get("final_label", "").strip()
+        if coding_scheme and not final_code:
+            resolved_code, resolved_label = self._resolve_final_code(
+                question=question,
+                coding_scheme=coding_scheme,
+                final_answer=parsed.get("final_answer", parsed.get("answer", "")),
+                decision_rationale=parsed.get("decision_rationale", parsed.get("rationale", "")),
+                agreement_summary=parsed.get("agreement_summary", ""),
+                model_name=model_name,
+                raw_question=raw_question,
+            )
+            final_code = resolved_code
+            final_label = final_label or resolved_label
         return {
             "title": "Result Agent",
             "model_name": model_name or self.model_type.name,
-            "final_code": parsed.get("final_code", ""),
-            "final_label": parsed.get("final_label", ""),
+            "final_code": final_code,
+            "final_label": final_label,
             "final_answer": parsed.get("final_answer", parsed.get("answer", "")),
             "decision_rationale": parsed.get("decision_rationale", parsed.get("rationale", "")),
             "agreement_summary": parsed.get("agreement_summary", ""),
             "final_confidence": parsed.get("final_confidence", parsed.get("confidence", "")),
             "raw_output": response.msg.content,
         }
+
+    def _resolve_final_code(
+        self,
+        question: str,
+        coding_scheme: str,
+        final_answer: str,
+        decision_rationale: str,
+        agreement_summary: str,
+        model_name: str | None = None,
+        raw_question: str | None = None,
+    ) -> tuple[str, str]:
+        """Force a final coding decision when the result agent omits it."""
+        system_prompt = (
+            "You are a strict codebook coder. "
+            "Map the provided analysis to exactly one code from the coding scheme. "
+            "Respond with the exact sections FINAL_CODE and FINAL_LABEL only."
+        )
+        prompt = f"""Question Packet:
+Original Entry: {raw_question or question}
+Core Question: {question}
+
+Coding Scheme:
+{coding_scheme}
+
+Synthesized Answer:
+{final_answer}
+
+Decision Rationale:
+{decision_rationale}
+
+Agreement Summary:
+{agreement_summary}
+
+Return exactly this format:
+FINAL_CODE: <one code from the coding scheme>
+FINAL_LABEL: <the matching label from the coding scheme>
+"""
+        agent = self._create_chat_agent(system_prompt, model_name=model_name)
+        response = agent.step(prompt)
+        parsed = self._parse_structured_sections(response.msg.content)
+        return parsed.get("final_code", "").strip(), parsed.get("final_label", "").strip()
 
     def _parse_structured_sections(self, text: str) -> dict[str, str]:
         """Parse KEY: value style sections from agent output."""
