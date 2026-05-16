@@ -337,9 +337,11 @@ class WorkforcePipeline:
             result_model = self._resolve_model("result", global_model, stage_models)
             validation_model = self._resolve_model("validation", global_model, stage_models)
 
-            # Create workforce
+            # Create workforce with default model for coordinator/task agents
+            default_model = _create_model(relevance_model, self.api_key, self.platform)
             workforce = Workforce(
-                description="Policy document analysis pipeline with relevance, resolution, judging, aggregation, and validation"
+                description="Policy document analysis pipeline with relevance, resolution, judging, aggregation, and validation",
+                default_model=default_model,
             )
 
             # Add Relevance Worker
@@ -434,8 +436,23 @@ Provide your analysis in JSON format with all required fields."""
             # Run through workforce
             completed_task = workforce.process_task(task)
 
-            # Get results
-            task_result = completed_task.get_result() if hasattr(completed_task, 'get_result') else completed_task.result
+            # Get results - extract actual content from the result string
+            raw_result = completed_task.get_result() if hasattr(completed_task, 'get_result') else completed_task.result
+
+            # Extract the actual answer from the subtask result format
+            task_result = None
+            if raw_result:
+                # Result format is: "--- Subtask ... Result ---\n<actual content>"
+                if "---" in raw_result:
+                    parts = raw_result.split("---")
+                    # Find the actual content (last non-empty part)
+                    for part in reversed(parts):
+                        cleaned = part.strip()
+                        if cleaned and not cleaned.startswith("Subtask") and "Result" not in cleaned[:50]:
+                            task_result = cleaned
+                            break
+                else:
+                    task_result = raw_result
 
             # Parse and structure results
             if task_result:
