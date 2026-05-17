@@ -49,9 +49,11 @@ app = FastAPI(
 )
 
 # CORS — allow the Vue dev server and production builds
+# Set CORS_ORIGINS env var for production (comma-separated), e.g. "https://app.example.com,https://admin.example.com"
+_cors_origins = os.getenv("CORS_ORIGINS", "*").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
