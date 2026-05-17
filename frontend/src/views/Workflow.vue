@@ -46,19 +46,19 @@
           </n-form-item>
         </n-gi>
         <n-gi style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
-          <n-form-item label="Refresh" label-placement="left" size="small" style="margin-right: 4px">
-            <n-input-number
-              v-model:value="pollInterval"
-              :min="1"
-              :max="5"
-              :step="0.5"
-              size="small"
-              style="width: 70px"
-              :disabled="running"
-            >
-              <template #suffix>s</template>
-            </n-input-number>
-          </n-form-item>
+          <n-text depth="3" style="font-size: 12px; white-space: nowrap">Refresh</n-text>
+          <n-input-number
+            v-model:value="pollInterval"
+            :min="1"
+            :max="5"
+            :step="0.5"
+            size="small"
+            style="width: 80px"
+            :show-button="false"
+            :disabled="running"
+          >
+            <template #suffix>s</template>
+          </n-input-number>
           <n-button size="small" @click="onReset" :disabled="running">Reset</n-button>
           <n-button
             v-if="!running"
@@ -351,7 +351,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, getWorkflowRunStatus } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus } from '../api.js'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -558,7 +558,11 @@ function statusLabel(status) {
 
 function addLog(text, type = 'info') {
   const now = new Date()
-  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const h = String(now.getHours()).padStart(2, '0')
+  const m = String(now.getMinutes()).padStart(2, '0')
+  const s = String(now.getSeconds()).padStart(2, '0')
+  const ms = String(now.getMilliseconds()).padStart(3, '0')
+  const time = `${h}:${m}:${s}.${ms}`
   logs.value.push({ time, text, type })
 }
 
@@ -611,40 +615,45 @@ async function onRun() {
   // Step ID to step number mapping (backend uses 1-indexed)
   const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
 
+  // Update steps from backend status
+  function updateStepsFromStatus(status) {
+    if (!status) return
+    for (const step of steps.value) {
+      const stepInfo = status.steps?.[stepIdToNum[step.id]]
+      if (stepInfo) {
+        const prevStatus = step.status
+        step.status = stepInfo.status
+        step.elapsed = stepInfo.elapsed_seconds
+        if (stepInfo.output) {
+          step.output = formatStageOutput(step.id, { status: stepInfo.status, output: stepInfo.output, elapsed_seconds: stepInfo.elapsed_seconds })
+        }
+        if (stepInfo.error) {
+          step.error = stepInfo.error
+        }
+        // Log status changes
+        if (prevStatus !== stepInfo.status) {
+          if (stepInfo.status === 'running') {
+            step.expanded = true
+            addLog(`${step.name}: started`)
+          } else if (stepInfo.status === 'done') {
+            addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
+          } else if (stepInfo.status === 'error') {
+            addLog(`${step.name}: error`, 'error')
+          } else if (stepInfo.status === 'skipped') {
+            addLog(`${step.name}: skipped`, 'warning')
+          }
+        }
+      }
+    }
+  }
+
   // Polling function to refresh step statuses from backend
   function pollSteps() {
     if (!currentRunId.value || cancelled.value) return
     getWorkflowRunStatus(props.id, currentRunId.value)
       .then(status => {
         if (!status || cancelled.value) return
-        // Update each step from status
-        for (const step of steps.value) {
-          const stepInfo = status.steps?.[stepIdToNum[step.id]]
-          if (stepInfo) {
-            const prevStatus = step.status
-            step.status = stepInfo.status
-            step.elapsed = stepInfo.elapsed_seconds
-            if (stepInfo.output) {
-              step.output = formatStageOutput(step.id, { status: stepInfo.status, output: stepInfo.output, elapsed_seconds: stepInfo.elapsed_seconds })
-            }
-            if (stepInfo.error) {
-              step.error = stepInfo.error
-            }
-            // Log status changes
-            if (prevStatus !== stepInfo.status) {
-              if (stepInfo.status === 'running') {
-                step.expanded = true
-                addLog(`${step.name}: started`)
-              } else if (stepInfo.status === 'done') {
-                addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
-              } else if (stepInfo.status === 'error') {
-                addLog(`${step.name}: error`, 'error')
-              } else if (stepInfo.status === 'skipped') {
-                addLog(`${step.name}: skipped`, 'warning')
-              }
-            }
-          }
-        }
+        updateStepsFromStatus(status)
         // Check if all steps are done/error/skipped
         const allDone = steps.value.every(s => ['done', 'error', 'skipped'].includes(s.status))
         if (allDone && pollTimer) {
@@ -654,9 +663,6 @@ async function onRun() {
       })
       .catch(() => { /* ignore polling errors */ })
   }
-
-  // Start polling
-  pollTimer = setInterval(pollSteps, pollInterval.value * 1000)
 
   try {
     const data = {
@@ -677,12 +683,38 @@ async function onRun() {
       judge_models: judgeModels.value.filter(m => m !== null),
     }
 
-    const result = await runWorkflow(props.id, data)
-    workflowRun.value = result
-    currentRunId.value = result.run_id
+    // Start workflow in background - returns run_id immediately
+    const startResult = await startWorkflow(props.id, data)
+    currentRunId.value = startResult.run_id
+    addLog(`Pipeline started (run: ${startResult.run_id})`)
 
-    // Do one final poll to get latest status
+    // Start polling for real-time step updates
     pollSteps()
+    pollTimer = setInterval(pollSteps, pollInterval.value * 1000)
+
+    // Wait for workflow to complete by polling
+    let waitCount = 0
+    const maxWait = 180 // 6 minutes max
+    while (waitCount < maxWait && !cancelled.value) {
+      await new Promise(r => setTimeout(r, 1000))
+      waitCount++
+
+      // Check if workflow is done
+      const status = await getWorkflowRunStatus(props.id, currentRunId.value)
+      if (status.status === 'completed' || status.status === 'error') {
+        // Update final step states
+        updateStepsFromStatus(status)
+        workflowRun.value = status
+
+        if (status.status === 'error') {
+          const errorStep = Object.values(status.steps || {}).find(s => s.error)
+          addLog(`Pipeline error: ${errorStep?.error || 'Unknown error'}`, 'error')
+        } else {
+          addLog(`Pipeline complete (${status.completed_at - status.started_at}s)`, 'success')
+        }
+        break
+      }
+    }
 
     // Stop polling
     if (pollTimer) {
@@ -692,39 +724,11 @@ async function onRun() {
 
     if (cancelled.value) {
       addLog('Pipeline stopped', 'error')
-      // Mark remaining as skipped
       steps.value.forEach(s => {
         if (s.status === 'pending' || s.status === 'running') {
           s.status = 'skipped'
         }
       })
-      return
-    }
-
-    // Update each step from the API response
-    if (result.stages) {
-      for (const step of steps.value) {
-        const stage = result.stages[step.id]
-        const output = formatStageOutput(step.id, stage)
-        step.elapsed = stage?.elapsed_seconds
-        step.status = stage?.status || (output ? 'done' : 'skipped')
-        step.output = output || 'No output returned from workflow backend.'
-        addLog(`${step.name}: ${step.status}`, step.status === 'done' ? 'success' : 'warning')
-      }
-    }
-
-    if (result.error) {
-      // Find the step that failed (last running one) and mark as error
-      for (let i = steps.value.length - 1; i >= 0; i--) {
-        if (steps.value[i].status === 'running') {
-          steps.value[i].status = 'error'
-          steps.value[i].error = result.error
-          break
-        }
-      }
-      addLog(`Pipeline error: ${result.error}`, 'error')
-    } else if (!hasError.value) {
-      addLog(`Pipeline complete (${result.elapsed_seconds}s)`, 'success')
     }
 
   } catch (e) {

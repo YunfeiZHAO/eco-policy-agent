@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from schema_to_workforce.backend.deps import (
+    complete_workflow_run,
     create_workflow_run,
+    fail_workflow_run,
     get_or_create_multi_agent_pipeline,
     get_workflow_run,
 )
@@ -33,6 +36,46 @@ class WorkflowRunRequest(BaseModel):
     stage_models: dict[str, str] | None = None  # {stage_id: model_name}
     num_judges: int = Field(default=3, ge=1, le=5)
     judge_models: list[str] | None = None  # per-judge model overrides
+
+
+@router.post("/start")
+def start_workflow(db_id: str, req: WorkflowRunRequest):
+    """Start a workflow in background and return run_id immediately.
+
+    The pipeline runs in a background thread, allowing the frontend
+    to poll for step-by-step status updates.
+    """
+    pipeline = get_or_create_multi_agent_pipeline(db_id)
+    run = create_workflow_run(db_id, req.query)
+
+    def _run_in_background():
+        """Run the pipeline in a background thread."""
+        try:
+            result = pipeline.run_pipeline(
+                query=req.query,
+                top_k=req.top_k,
+                method=req.method,
+                hybrid_alpha=req.hybrid_alpha,
+                score_threshold=req.score_threshold,
+                bypass_cache=req.bypass_cache,
+                use_reranking=req.use_reranking,
+                use_query_expansion=req.use_query_expansion,
+                global_model=req.global_model,
+                stage_models=req.stage_models,
+                num_judges=req.num_judges,
+                judge_models=req.judge_models,
+                run_id=run.run_id,
+                db_id=db_id,
+            )
+            complete_workflow_run(run.run_id, result)
+        except Exception as e:
+            logger.exception("workflow background run failed: %s", e)
+            fail_workflow_run(run.run_id, str(e))
+
+    thread = threading.Thread(target=_run_in_background, daemon=True)
+    thread.start()
+
+    return {"run_id": run.run_id, "status": "started"}
 
 
 @router.post("/run")
