@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from schema_to_workforce.backend.deps import get_or_create_multi_agent_pipeline
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/databases/{db_id}/workflow", tags=["workflow"])
 
@@ -30,18 +35,22 @@ class WorkflowRunRequest(BaseModel):
 def run_workflow(db_id: str, req: WorkflowRunRequest):
     """Run the full multi-agent workflow pipeline."""
     pipeline = get_or_create_multi_agent_pipeline(db_id)
-    return pipeline.run_pipeline(
-        query=req.query,
-        top_k=req.top_k,
-        method=req.method,
-        hybrid_alpha=req.hybrid_alpha,
-        score_threshold=req.score_threshold,
-        bypass_cache=req.bypass_cache,
-        use_reranking=req.use_reranking,
-        use_query_expansion=req.use_query_expansion,
-        # Model configuration
-        global_model=req.global_model,
-        stage_models=req.stage_models,
-        num_judges=req.num_judges,
-        judge_models=req.judge_models,
-    )
+    try:
+        return pipeline.run_pipeline(
+            query=req.query,
+            top_k=req.top_k,
+            method=req.method,
+            hybrid_alpha=req.hybrid_alpha,
+            score_threshold=req.score_threshold,
+            bypass_cache=req.bypass_cache,
+            use_reranking=req.use_reranking,
+            use_query_expansion=req.use_query_expansion,
+            # Model configuration
+            global_model=req.global_model,
+            stage_models=req.stage_models,
+            num_judges=req.num_judges,
+            judge_models=req.judge_models,
+        )
+    except Exception:
+        logger.exception("workflow.run_workflow(%s, query=%r) failed", db_id, req.query)
+        raise

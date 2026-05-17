@@ -10,7 +10,7 @@
         content-style="display: flex; flex-direction: column; height: 100%;"
       >
         <div class="sider-divider-top">
-          <n-text strong style="font-size: 20px">📄 S2W</n-text>
+          <n-text strong style="font-size: 20px">📄 Eco Workforce</n-text>
           <br />
           <n-text depth="3" style="font-size: 12px">Policy RAG</n-text>
         </div>

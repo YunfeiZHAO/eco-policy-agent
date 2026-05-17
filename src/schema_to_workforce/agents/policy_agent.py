@@ -33,18 +33,20 @@ class PolicyDocumentAgent:
     def __init__(
         self,
         rag_pipeline: RAGPipeline,
-        model_type: ModelType = ModelType.GLM_4_AIR,
-        model_platform: ModelPlatformType = ModelPlatformType.ZHIPU,
+        model_type: ModelType = ModelType.MINIMAX_M2_7,
+        model_platform: ModelPlatformType = ModelPlatformType.ANTHROPIC,
         api_key: str | None = None,
+        base_url: str | None = None,
     ):
         """
         Initialize the policy document agent.
 
         Args:
             rag_pipeline: RAG pipeline for context retrieval
-            model_type: CamelAI model type to use (default: GLM_4_AIR for z.ai)
-            model_platform: Model platform type (default: ZHIPU for z.ai/GLM)
+            model_type: CamelAI model type to use (default: MINIMAX_M2_7)
+            model_platform: Model platform type (default: ANTHROPIC for MiniMax)
             api_key: API key for the model (optional, reads from env if not provided)
+            base_url: Custom base URL for Anthropic-compatible endpoints
         """
         self.rag_pipeline = rag_pipeline
         self.model_type = model_type
@@ -52,20 +54,23 @@ class PolicyDocumentAgent:
 
         # Get API key
         if api_key is None:
-            # Try ZHIPU_API_KEY first, then OPENAI_API_KEY as fallback
-            api_key = os.getenv("ZHIPU_API_KEY") or os.getenv("OPENAI_API_KEY")
+            # Try MINIMAX_API_KEY first, then OPENAI_API_KEY as fallback
+            api_key = os.getenv("MINIMAX_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ZHIPU_API_KEY")
             if not api_key:
                 raise ValueError(
-                    "API key not found. Set ZHIPU_API_KEY or OPENAI_API_KEY environment variable "
+                    "API key not found. Set MINIMAX_API_KEY, OPENAI_API_KEY, or ZHIPU_API_KEY environment variable "
                     "or pass api_key parameter."
                 )
 
         # Configure model with platform
-        self.model = ModelFactory.create(
-            model_platform=model_platform,
-            model_type=model_type,
-            api_key=api_key,
-        )
+        kwargs = {
+            "model_platform": model_platform,
+            "model_type": model_type,
+            "api_key": api_key,
+        }
+        if base_url:
+            kwargs["url"] = base_url
+        self.model = ModelFactory.create(**kwargs)
 
         # Create system message
         system_message = BaseMessage(

@@ -11,52 +11,37 @@ This module implements a "big task" mode where:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass
 from typing import Any
 
+import traceback
+
 from camel.agents import ChatAgent
+
+logger = logging.getLogger(__name__)
 from camel.messages import BaseMessage
-from camel.models import ModelFactory
 from camel.societies.workforce import Workforce
 from camel.tasks import Task
-from camel.types import ModelPlatformType, RoleType
+from camel.types import RoleType
 
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
+from schema_to_workforce.utils.model_utils import create_model, detect_platform_and_key
 
 
-def _get_model_and_platform() -> tuple[Any, str | None]:
-    """Detect the best available LLM platform and API key."""
-    # Use OpenAI platform with mimo endpoint
-    mimo_base = os.getenv("ANTHROPIC_BASE_URL")
-    mimo_token = os.getenv("ANTHROPIC_AUTH_TOKEN")
-
-    if mimo_base and mimo_token:
-        # Convert Anthropic endpoint to OpenAI endpoint if needed
-        openai_base = mimo_base.replace("/anthropic", "/v1") if "/anthropic" in mimo_base else mimo_base
-        os.environ["OPENAI_API_KEY"] = mimo_token
-        os.environ["OPENAI_BASE_URL"] = openai_base
-        return ModelPlatformType.OPENAI, mimo_token
-
-    if os.getenv("OPENAI_API_KEY"):
-        return ModelPlatformType.OPENAI, os.getenv("OPENAI_API_KEY")
-
-    if os.getenv("ZHIPU_API_KEY"):
-        return ModelPlatformType.ZHIPU, os.getenv("ZHIPU_API_KEY")
-
-    return None, None
+def _get_model_and_platform() -> tuple[Any, str | None, str | None]:
+    """Detect the best available LLM platform, API key, and base URL."""
+    platform, _, api_key, base_url = detect_platform_and_key()
+    return platform, api_key, base_url
 
 
-def _create_model(model_name: str | None, api_key: str, platform: Any) -> Any:
+def _create_model(model_name: str | None, api_key: str, platform: Any, base_url: str | None = None) -> Any:
     """Create a model instance."""
-    model = model_name or os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
-    return ModelFactory.create(
-        model_platform=platform or ModelPlatformType.OPENAI,
-        model_type=model,
-        api_key=api_key,
-    )
+    model = model_name or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
+    return create_model(model, api_key, platform, base_url)
 
 
 @dataclass
@@ -250,7 +235,7 @@ class WorkforcePipeline:
             # Create Workforce with general-purpose workers. The important
             # difference from the fixed workflow is that every worker receives
             # the same big objective and context, and Workforce owns decomposition.
-            model_name = global_model or os.getenv("ANTHROPIC_MODEL", "mimo-v2.5")
+            model_name = global_model or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
             default_model = _create_model(model_name, self.api_key, self.platform)
             worker_count = max(1, min(num_judges, 3))
 
@@ -421,6 +406,7 @@ Return JSON only. Do not include markdown fences."""
             results["workforce_output"] = parsed
 
         except Exception as e:
+            logger.error("WorkforcePipeline exception: %s\n%s", e, traceback.format_exc())
             for worker in self.worker_infos:
                 if worker.status == "pending":
                     worker.status = "error"

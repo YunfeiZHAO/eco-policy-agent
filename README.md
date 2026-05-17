@@ -1,4 +1,4 @@
-# S2W - Policy RAG with Multi-Agent Workforce
+# ECO - Policy RAG with Multi-Agent Workforce
 
 A policy document analysis system with two execution modes: **ChatAgent Pipeline** (fixed 6-stage workflow) and **Workforce** (big task auto-decomposition).
 

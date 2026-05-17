@@ -21,7 +21,7 @@
       <!-- Config Row -->
       <n-grid :cols="4" :x-gap="12" style="margin-top: 8px">
         <n-gi>
-          <n-form-item label="Global Model" label-placement="left" size="small">
+          <n-form-item label="Global Model" label-placement="left" size="small" style="min-width: 250px">
             <n-select
               v-model:value="globalModel"
               :options="modelOptions"
@@ -29,6 +29,8 @@
               clearable
               placeholder="Use API default"
               :disabled="running"
+              :consistent-menu-width="false"
+              style="min-width: 200px"
             />
           </n-form-item>
         </n-gi>
@@ -290,10 +292,10 @@ onMounted(async () => {
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
-    // Set default to mimo-v2.5 if available
+    // Set default to MiniMax if available
     if (!globalModel.value) {
-      const mimoModel = models.find(m => m.key === 'mimo-v2.5')
-      globalModel.value = mimoModel ? mimoModel.key : (models.length > 0 ? models[0].key : '')
+      const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
+      globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
     }
   } catch (e) {
     initError.value = `Failed to load models: ${e.message}`

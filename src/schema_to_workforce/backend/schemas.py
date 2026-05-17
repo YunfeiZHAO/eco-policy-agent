@@ -23,8 +23,11 @@ CHUNKING_STRATEGIES = {
 
 LLM_MODELS = {
     "minimax": {
-        "mimo-v2.5": "MiMo v2.5 (Xiaomi, Fast)",
-        "mimo-v2-omni": "MiMo v2 Omni (Xiaomi, Multimodal)",
+        "MINIMAX_M2_7": "MiniMax 2.7 (Fast, 200K context)",
+        "MINIMAX_M2_7_HIGHSPEED": "MiniMax 2.7 HighSpeed (Low latency)",
+        "MINIMAX_M2_1": "MiniMax 2.1 (Balanced)",
+        "MINIMAX_M2_1_LIGHTNING": "MiniMax 2.1 Lightning (Very fast)",
+        "MINIMAX_M2": "MiniMax M2 (General purpose)",
     },
     "zhipu": {
         "GLM_4_AIR": "GLM-4 Air (Balanced)",
@@ -49,7 +52,7 @@ LLM_MODELS = {
 
 class AgentModelConfig(BaseModel):
     """Model configuration for a single agent/stage."""
-    model: str | None = None  # Model key (e.g., "mimo-v2.5"), null = use global default
+    model: str | None = None  # Model key (e.g., "MINIMAX_M2_7"), null = use global default
     provider: str | None = None  # Provider override (e.g., "minimax"), null = auto-detect
 
 

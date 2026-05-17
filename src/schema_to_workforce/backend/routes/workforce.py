@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from schema_to_workforce.backend.deps import get_or_create_workforce_pipeline
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/databases/{db_id}/workforce", tags=["workforce"])
 
