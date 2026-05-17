@@ -33,7 +33,6 @@ WORKDIR /app
 
 # Copy application source
 COPY src/ ./src/
-COPY .env.example .env.example
 
 # Create persistent data directory
 RUN mkdir -p data/databases
