@@ -41,5 +41,10 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
     },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      include: ['src/**/*.{test,spec}.{js,ts}'],
+    },
   }
 })

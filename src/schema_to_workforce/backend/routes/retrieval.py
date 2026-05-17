@@ -32,10 +32,10 @@ def query_documents(db_id: str, req: QueryRequest):
     query_kwargs: dict = {
         "top_k": req.top_k,
         "method": req.method,
-        "bypass_cache": req.bypass_cache,
-        "hybrid_alpha": req.hybrid_alpha,
     }
     if isinstance(pipeline, EnhancedRAGPipeline):
+        query_kwargs["bypass_cache"] = req.bypass_cache
+        query_kwargs["hybrid_alpha"] = req.hybrid_alpha
         if req.use_reranking is not None:
             query_kwargs["use_rerank"] = req.use_reranking
         if req.use_query_expansion is not None:

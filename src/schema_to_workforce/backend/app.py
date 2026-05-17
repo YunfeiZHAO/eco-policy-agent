@@ -19,7 +19,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from schema_to_workforce.backend import deps
-from schema_to_workforce.backend.routes import agent, databases, history, retrieval
+from schema_to_workforce.backend.routes import (
+    agent,
+    databases,
+    history,
+    retrieval,
+    workflow,
+    workforce,
+)
 from schema_to_workforce.backend.schemas import CHUNKING_STRATEGIES, EMBEDDING_MODELS, LLM_MODELS
 from schema_to_workforce.rag.database_manager import DatabaseManager
 
@@ -57,6 +64,8 @@ app.include_router(databases.router)
 app.include_router(retrieval.router)
 app.include_router(agent.router)
 app.include_router(history.router)
+app.include_router(workflow.router)
+app.include_router(workforce.router)
 
 
 # ── API key management ────────────────────────────────────────────────────────
@@ -67,6 +76,7 @@ _KEY_ENV_MAP = {
     "openai_api_key": "OPENAI_API_KEY",
     "google_api_key": "GOOGLE_API_KEY",
     "zhipu_api_key": "ZHIPU_API_KEY",
+    "minimax_api_key": "MINIMAX_API_KEY",
 }
 
 
@@ -91,11 +101,13 @@ class ApiKeysPayload(BaseModel):
     openai_api_key: str | None = None
     google_api_key: str | None = None
     zhipu_api_key: str | None = None
+    minimax_api_key: str | None = None
 
 
 @app.get("/api/keys", tags=["system"])
 def get_api_keys():
     """Return which API keys are currently configured (masked)."""
+
     def _mask(key: str | None) -> str | None:
         if not key:
             return None
@@ -105,6 +117,7 @@ def get_api_keys():
         "openai_api_key": _mask(os.getenv("OPENAI_API_KEY")),
         "google_api_key": _mask(os.getenv("GOOGLE_API_KEY")),
         "zhipu_api_key": _mask(os.getenv("ZHIPU_API_KEY")),
+        "minimax_api_key": _mask(os.getenv("MINIMAX_API_KEY")),
     }
 
 
@@ -132,13 +145,18 @@ def health():
 def get_available_models():
     """Return available LLM models grouped by provider."""
     from schema_to_workforce.backend.deps import _detect_platform_and_key
-    platform, default_model, _ = _detect_platform_and_key()
+
+    platform, default_model, _, _ = _detect_platform_and_key()
     provider = None
     if platform is not None:
         provider = platform.value if hasattr(platform, "value") else str(platform)
     return {
         "provider": provider,
-        "default_model": default_model.value if default_model and hasattr(default_model, "value") else str(default_model) if default_model else None,
+        "default_model": default_model.value
+        if default_model and hasattr(default_model, "value")
+        else str(default_model)
+        if default_model
+        else None,
         "models": LLM_MODELS,
     }
 

@@ -19,6 +19,8 @@ from schema_to_workforce.rag.pipeline import RAGPipeline
 db_manager: DatabaseManager | None = None
 pipelines: dict[str, RAGPipeline | EnhancedRAGPipeline] = {}
 agents: dict[str, Any] = {}
+multi_agent_pipelines: dict[str, Any] = {}
+workforce_pipelines: dict[str, Any] = {}
 
 
 def get_db_manager() -> DatabaseManager:
@@ -66,16 +68,8 @@ def get_or_create_pipeline(db_id: str) -> RAGPipeline | EnhancedRAGPipeline:
 
 def _detect_platform_and_key():
     """Detect the best available LLM platform, model, and API key."""
-    if os.getenv("ZHIPU_API_KEY"):
-        from camel.types import ModelPlatformType, ModelType
-        return ModelPlatformType.ZHIPU, ModelType.GLM_4_AIR, os.getenv("ZHIPU_API_KEY")
-    if os.getenv("OPENAI_API_KEY"):
-        from camel.types import ModelPlatformType, ModelType
-        return ModelPlatformType.OPENAI, ModelType.GPT_4O, os.getenv("OPENAI_API_KEY")
-    if os.getenv("GOOGLE_API_KEY"):
-        from camel.types import ModelPlatformType, ModelType
-        return ModelPlatformType.GEMINI, ModelType.GEMINI_2_0_FLASH, os.getenv("GOOGLE_API_KEY")
-    return None, None, None
+    from schema_to_workforce.utils.model_utils import detect_platform_and_key as _detect
+    return _detect()
 
 
 def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
@@ -96,12 +90,12 @@ def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
     from schema_to_workforce.agents.policy_agent import PolicyDocumentAgent
 
     pipeline = get_or_create_pipeline(db_id)
-    platform, default_model, api_key = _detect_platform_and_key()
+    platform, default_model, api_key, base_url = _detect_platform_and_key()
 
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="No API key configured. Set ZHIPU_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY.",
+            detail="No API key configured. Set MINIMAX_API_KEY, OPENAI_API_KEY, ZHIPU_API_KEY, or GOOGLE_API_KEY.",
         )
 
     # Resolve model from name override
@@ -120,6 +114,49 @@ def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
         model_type=model,
         model_platform=platform,
         api_key=api_key,
+        base_url=base_url,
     )
     agents[cache_key] = agent
     return agent
+
+
+def get_or_create_multi_agent_pipeline(db_id: str) -> Any:
+    """Return a cached MultiAgentPipeline, creating one on first access."""
+    if db_id in multi_agent_pipelines:
+        return multi_agent_pipelines[db_id]
+
+    from schema_to_workforce.agents.multi_agent import MultiAgentPipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    platform, _, api_key, _ = _detect_platform_and_key()
+
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="No API key configured. Set MINIMAX_API_KEY, OPENAI_API_KEY, ZHIPU_API_KEY, or GOOGLE_API_KEY.",
+        )
+
+    multi_agent = MultiAgentPipeline(rag_pipeline=pipeline, api_key=api_key)
+    multi_agent_pipelines[db_id] = multi_agent
+    return multi_agent
+
+
+def get_or_create_workforce_pipeline(db_id: str) -> Any:
+    """Return a cached WorkforcePipeline, creating one on first access."""
+    if db_id in workforce_pipelines:
+        return workforce_pipelines[db_id]
+
+    from schema_to_workforce.agents.workforce_pipeline import WorkforcePipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    platform, _, api_key, _ = _detect_platform_and_key()
+
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="No API key configured. Set MINIMAX_API_KEY, OPENAI_API_KEY, ZHIPU_API_KEY, or GOOGLE_API_KEY.",
+        )
+
+    workforce = WorkforcePipeline(rag_pipeline=pipeline, api_key=api_key)
+    workforce_pipelines[db_id] = workforce
+    return workforce

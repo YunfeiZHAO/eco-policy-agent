@@ -22,6 +22,13 @@ CHUNKING_STRATEGIES = {
 }
 
 LLM_MODELS = {
+    "minimax": {
+        "MINIMAX_M2_7": "MiniMax 2.7 (Fast, 200K context)",
+        "MINIMAX_M2_7_HIGHSPEED": "MiniMax 2.7 HighSpeed (Low latency)",
+        "MINIMAX_M2_1": "MiniMax 2.1 (Balanced)",
+        "MINIMAX_M2_1_LIGHTNING": "MiniMax 2.1 Lightning (Very fast)",
+        "MINIMAX_M2": "MiniMax M2 (General purpose)",
+    },
     "zhipu": {
         "GLM_4_AIR": "GLM-4 Air (Balanced)",
         "GLM_4": "GLM-4 (General Purpose)",
@@ -39,6 +46,32 @@ LLM_MODELS = {
         "GEMINI_1_5_PRO": "Gemini 1.5 Pro (Quality)",
     },
 }
+
+
+# ── Workflow ──────────────────────────────────────────────────────────────────
+
+class AgentModelConfig(BaseModel):
+    """Model configuration for a single agent/stage."""
+    model: str | None = None  # Model key (e.g., "MINIMAX_M2_7"), null = use global default
+    provider: str | None = None  # Provider override (e.g., "minimax"), null = auto-detect
+
+
+class WorkflowRequest(BaseModel):
+    """Request to run the multi-agent workflow."""
+    query: str
+    top_k: int = 5
+    method: str = "hybrid"
+    hybrid_alpha: float = 0.5
+    score_threshold: float = 0.0
+    bypass_cache: bool = False
+    use_reranking: bool | None = None
+    use_query_expansion: bool | None = None
+    # Per-stage model configuration (optional)
+    global_model: str | None = None  # Global default model for all stages
+    stage_models: dict[str, AgentModelConfig] | None = None  # Per-stage overrides
+    # Judge agent configuration
+    num_judges: int = 3  # Number of judge agents (1-5)
+    judge_models: list[str] | None = None  # Specific model for each judge
 
 
 # ── Database ────────────────────────────────────────────────────────────────

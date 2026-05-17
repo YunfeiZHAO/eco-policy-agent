@@ -1,0 +1,810 @@
+<template>
+  <div>
+    <n-space align="center" style="margin-bottom: 24px">
+      <n-button text @click="router.push('/')">← Databases</n-button>
+      <n-text tag="h2" style="font-size: 22px; font-weight: 600">Workflow</n-text>
+    </n-space>
+
+    <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
+
+    <!-- Query Input + Global Model Config -->
+    <n-card size="small" style="margin-bottom: 16px">
+      <n-input
+        v-model:value="query"
+        type="textarea"
+        :rows="2"
+        placeholder="Enter your policy question…"
+        @keydown.ctrl.enter="onRun"
+        @keydown.meta.enter="onRun"
+      />
+      <!-- Global Model Selector -->
+      <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">
+        <n-gi>
+          <n-form-item label="Global Model" label-placement="left" size="small" style="min-width: 250px">
+            <n-select
+              v-model:value="globalModel"
+              :options="modelOptions"
+              size="small"
+              clearable
+              placeholder="Use API default"
+              :disabled="running"
+              :consistent-menu-width="false"
+              style="min-width: 200px"
+            />
+          </n-form-item>
+        </n-gi>
+        <n-gi>
+          <n-form-item label="Judges" label-placement="left" size="small">
+            <n-input-number
+              v-model:value="numJudges"
+              :min="1"
+              :max="5"
+              size="small"
+              style="width: 100%"
+              :disabled="running"
+            />
+          </n-form-item>
+        </n-gi>
+        <n-gi style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
+          <n-button size="small" @click="onReset" :disabled="running">Reset</n-button>
+          <n-button
+            v-if="!running"
+            type="primary"
+            size="small"
+            :disabled="!query"
+            @click="onRun"
+          >
+            ▶ Run Pipeline
+          </n-button>
+          <n-button v-else type="error" size="small" @click="onCancel">
+            ■ Stop
+          </n-button>
+        </n-gi>
+      </n-grid>
+    </n-card>
+
+    <!-- Main content: pipeline + side panel -->
+    <div class="workflow-layout">
+      <!-- Left: Pipeline Steps -->
+      <div class="pipeline-area">
+        <div v-for="(step, i) in steps" :key="step.id" class="pipeline-step">
+          <!-- Connector line (between steps) -->
+          <div v-if="i > 0" class="pipeline-connector">
+            <div class="connector-line" />
+          </div>
+
+          <!-- Agent Card -->
+          <n-card
+            size="small"
+            :class="['agent-card', `agent-${step.status}`]"
+          >
+            <!-- Header row -->
+            <div class="agent-header" @click="step.expanded = !step.expanded">
+              <div class="agent-header-left">
+                <span class="agent-icon">{{ step.icon }}</span>
+                <div>
+                  <n-text strong style="font-size: 14px">{{ step.name }}</n-text>
+                  <n-text depth="3" style="display: block; font-size: 12px; margin-top: 2px">
+                    {{ step.description }}
+                  </n-text>
+                </div>
+              </div>
+              <div class="agent-header-right">
+                <!-- Progress for running -->
+                <template v-if="step.status === 'running'">
+                  <n-spin v-if="!step.progress" size="small" />
+                  <n-progress
+                    v-else
+                    type="circle"
+                    :percentage="step.progress"
+                    :show-indicator="false"
+                    :stroke-width="3"
+                    :width="24"
+                    style="margin-right: 4px"
+                  />
+                </template>
+                <!-- Status badge -->
+                <n-tag
+                  :type="statusTagType(step.status)"
+                  size="small"
+                  :bordered="false"
+                >
+                  {{ statusLabel(step.status) }}
+                </n-tag>
+                <!-- Timing -->
+                <n-text depth="3" style="font-size: 11px; min-width: 40px; text-align: right">
+                  {{ step.elapsed != null ? `${step.elapsed}s` : '--' }}
+                </n-text>
+                <!-- Expand toggle -->
+                <n-text depth="3" style="font-size: 14px; width: 16px; text-align: center">
+                  {{ step.expanded ? '▾' : '▸' }}
+                </n-text>
+              </div>
+            </div>
+
+            <!-- Expanded content -->
+            <div v-if="step.expanded" class="agent-body">
+              <!-- Config section (Retriever) -->
+              <template v-if="step.id === 'retriever'">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Configuration
+                </n-divider>
+                <n-grid :cols="3" :x-gap="12" :y-gap="8">
+                  <n-gi>
+                    <n-form-item label="Method" label-placement="left" size="small">
+                      <n-select
+                        v-model:value="searchMethod"
+                        :options="methodOptions"
+                        size="small"
+                        :disabled="running"
+                      />
+                    </n-form-item>
+                  </n-gi>
+                  <n-gi>
+                    <n-form-item label="Top K" label-placement="left" size="small">
+                      <n-input-number
+                        v-model:value="topK"
+                        :min="1"
+                        :max="20"
+                        size="small"
+                        style="width: 100%"
+                        :disabled="running"
+                      />
+                    </n-form-item>
+                  </n-gi>
+                  <n-gi>
+                    <n-form-item label="Model Override" label-placement="left" size="small">
+                      <n-select
+                        v-model:value="stageModels.retriever"
+                        :options="modelOptions"
+                        size="small"
+                        clearable
+                        placeholder="Use global"
+                        :disabled="running"
+                      />
+                    </n-form-item>
+                  </n-gi>
+                </n-grid>
+                <n-collapse style="margin-top: 4px">
+                  <n-collapse-item title="Advanced Options">
+                    <n-grid :cols="2" :x-gap="12" :y-gap="8">
+                      <n-gi v-if="searchMethod === 'hybrid'">
+                        <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px; white-space: nowrap">
+                          Alpha: Vector {{ (hybridAlpha * 100).toFixed(0) }}% / BM25 {{ ((1 - hybridAlpha) * 100).toFixed(0) }}%
+                        </n-text>
+                        <n-slider v-model:value="hybridAlpha" :min="0" :max="1" :step="0.1" />
+                      </n-gi>
+                      <n-gi>
+                        <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px; white-space: nowrap">
+                          Score Threshold: {{ scoreThreshold.toFixed(2) }}
+                        </n-text>
+                        <n-slider v-model:value="scoreThreshold" :min="0" :max="1" :step="0.05" />
+                      </n-gi>
+                      <n-gi>
+                        <n-space vertical size="small">
+                          <n-checkbox v-model:checked="bypassCache" :disabled="running">Bypass cache</n-checkbox>
+                          <template v-if="features.enhanced">
+                            <n-checkbox v-model:checked="useReranking" :disabled="running">Reranking</n-checkbox>
+                            <n-checkbox v-model:checked="useExpansion" :disabled="running">Query Expansion</n-checkbox>
+                          </template>
+                        </n-space>
+                      </n-gi>
+                    </n-grid>
+                  </n-collapse-item>
+                </n-collapse>
+              </template>
+
+              <!-- Config section (non-retriever stages) -->
+              <template v-if="step.id !== 'retriever' && step.id !== 'judges'">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Configuration
+                </n-divider>
+                <n-form-item label="Model Override" label-placement="left" size="small">
+                  <n-select
+                    v-model:value="stageModels[step.id]"
+                    :options="modelOptions"
+                    size="small"
+                    clearable
+                    placeholder="Use global"
+                    :disabled="running"
+                    style="max-width: 300px"
+                  />
+                </n-form-item>
+              </template>
+
+              <!-- Config section (Judge Agents) -->
+              <template v-if="step.id === 'judges'">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Judge Configuration
+                </n-divider>
+                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                  Configure individual judge models (or leave empty to use global)
+                </n-text>
+                <n-space vertical :size="8">
+                  <div v-for="i in numJudges" :key="i" style="display: flex; align-items: center; gap: 8px;">
+                    <n-tag size="small" :bordered="false" style="min-width: 60px">Judge #{{ i }}</n-tag>
+                    <n-select
+                      v-model:value="judgeModels[i-1]"
+                      :options="modelOptions"
+                      size="small"
+                      clearable
+                      :placeholder="'Judge ' + i + ': use global'"
+                      :disabled="running"
+                      style="flex: 1; max-width: 280px"
+                    />
+                  </div>
+                </n-space>
+              </template>
+
+              <!-- Output section -->
+              <template v-if="step.output">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Output
+                </n-divider>
+                <!-- Retriever output: search results -->
+                <template v-if="step.id === 'retriever' && step.output.results">
+                  <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                    {{ step.output.num_results }} results in {{ step.output.elapsed_seconds }}s
+                    <n-tag v-if="step.output.method" size="tiny" style="margin-left: 6px">{{ step.output.method }}</n-tag>
+                  </n-text>
+                  <n-space vertical :size="8">
+                    <n-card
+                      v-for="(r, j) in step.output.results.slice(0, 5)"
+                      :key="j"
+                      size="small"
+                      embedded
+                    >
+                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px">
+                        <n-text strong type="primary">#{{ j + 1 }}</n-text>
+                        <n-text depth="3" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                          {{ r.source || r.metadata?.source || 'Unknown' }}
+                        </n-text>
+                        <n-text depth="3" style="flex-shrink: 0" v-if="r.combined_score != null">
+                          {{ r.combined_score.toFixed(3) }}
+                        </n-text>
+                        <n-text depth="3" style="flex-shrink: 0" v-else-if="r.score != null">
+                          {{ r.score.toFixed(3) }}
+                        </n-text>
+                      </div>
+                      <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">
+                        {{ r.content.length > 200 ? r.content.slice(0, 200) + '…' : r.content }}
+                      </n-text>
+                    </n-card>
+                    <n-text v-if="step.output.results.length > 5" depth="3" style="font-size: 12px; text-align: center">
+                      + {{ step.output.results.length - 5 }} more results
+                    </n-text>
+                  </n-space>
+                </template>
+                <!-- Generic output (other agents) -->
+                <template v-else>
+                  <n-text style="font-size: 13px; white-space: pre-wrap">{{ step.output }}</n-text>
+                </template>
+              </template>
+
+              <!-- Error section -->
+              <template v-if="step.error">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Error
+                </n-divider>
+                <n-alert type="error" size="small">{{ step.error }}</n-alert>
+              </template>
+            </div>
+          </n-card>
+        </div>
+      </div>
+
+      <!-- Right: Side Panel -->
+      <div class="side-panel">
+        <!-- Execution Log -->
+        <n-card title="Execution Log" size="small">
+          <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
+            <n-text depth="3" style="font-size: 12px">No activity yet</n-text>
+          </div>
+          <div v-else class="log-list">
+            <div v-for="(log, i) in logs" :key="i" class="log-entry">
+              <n-text depth="3" style="font-size: 11px; font-family: monospace; white-space: nowrap">
+                {{ log.time }}
+              </n-text>
+              <n-text :type="log.type === 'error' ? 'error' : log.type === 'success' ? 'success' : undefined"
+                style="font-size: 12px">
+                {{ log.text }}
+              </n-text>
+            </div>
+          </div>
+        </n-card>
+
+        <!-- Pipeline Stats -->
+        <n-card title="Stats" size="small" style="margin-top: 12px">
+          <n-descriptions :column="1" label-placement="left" bordered size="small">
+            <n-descriptions-item label="Status">
+              <n-tag v-if="!hasRun" size="small" :bordered="false">Idle</n-tag>
+              <n-tag v-else-if="running" type="info" size="small" :bordered="false">Running</n-tag>
+              <n-tag v-else-if="hasError" type="error" size="small" :bordered="false">Error</n-tag>
+              <n-tag v-else type="success" size="small" :bordered="false">Complete</n-tag>
+            </n-descriptions-item>
+            <n-descriptions-item label="Steps">
+              {{ completedCount }} / {{ steps.length }}
+            </n-descriptions-item>
+            <n-descriptions-item label="Total Time">
+              {{ totalTime != null ? `${totalTime}s` : '--' }}
+            </n-descriptions-item>
+          </n-descriptions>
+        </n-card>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted, computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { getFeatures, getModels, runWorkflow } from '../api.js'
+
+const router = useRouter()
+const props = defineProps({ id: String })
+
+// Query
+const query = ref('')
+const running = ref(false)
+const hasRun = ref(false)
+const cancelled = ref(false)
+const workflowRun = ref(null)
+
+// Init
+const initError = ref('')
+const features = ref({ enhanced: false })
+
+// Retriever config
+const searchMethod = ref('hybrid')
+const topK = ref(5)
+const hybridAlpha = ref(0.5)
+const scoreThreshold = ref(0.0)
+const bypassCache = ref(false)
+const useReranking = ref(true)
+const useExpansion = ref(true)
+
+// Model config
+const globalModel = ref('')
+const numJudges = ref(3)
+const stageModels = ref({
+  retriever: null,
+  relevance: null,
+  resolver: null,
+  judges: null,
+  result: null,
+  validation: null,
+})
+const judgeModels = ref([null, null, null])
+
+// Watch numJudges to adjust judgeModels array and update step display
+watch(numJudges, (newVal) => {
+  while (judgeModels.value.length < newVal) {
+    judgeModels.value.push(null)
+  }
+  if (judgeModels.value.length > newVal) {
+    judgeModels.value = judgeModels.value.slice(0, newVal)
+  }
+  // Update judges step name and description
+  const judgesStep = steps.value.find(s => s.id === 'judges')
+  if (judgesStep) {
+    judgesStep.name = `Judge Agents (×${newVal})`
+    judgesStep.description = `${newVal} parallel judge agents produce independent metrics`
+  }
+})
+
+const availableModels = ref([])
+const modelOptions = ref([])
+
+const methodOptions = [
+  { label: 'Hybrid', value: 'hybrid' },
+  { label: 'Vector', value: 'vector' },
+  { label: 'Keyword', value: 'bm25' },
+]
+
+// Pipeline steps (matching @Inoki's workflow diagram)
+const steps = ref([
+  {
+    id: 'retriever',
+    icon: '🔍',
+    name: 'Retriever',
+    description: 'Hybrid Retrieval (Vector + BM25) with Query Expansion loop',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: true,
+    output: null,
+    error: null,
+  },
+  {
+    id: 'relevance',
+    icon: '🎯',
+    name: 'Relevance Agent',
+    description: 'Evaluate if retrieved evidence is sufficient; loops back if not',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: false,
+    output: null,
+    error: null,
+  },
+  {
+    id: 'resolver',
+    icon: '🔗',
+    name: 'Scope & Context Resolver',
+    description: 'Resolve scope/exception context and merge with validated chunks',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: false,
+    output: null,
+    error: null,
+  },
+  {
+    id: 'judges',
+    icon: '⚖️',
+    name: 'Judge Agents (×3)',
+    description: 'Three parallel judge agents produce independent metrics',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: false,
+    output: null,
+    error: null,
+  },
+  {
+    id: 'result',
+    icon: '📊',
+    name: 'Result Agent',
+    description: 'Aggregate metrics into results with supporting evidence',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: false,
+    output: null,
+    error: null,
+  },
+  {
+    id: 'validation',
+    icon: '✅',
+    name: 'Validation Agent',
+    description: 'Peer review validation and confidence assessment',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: false,
+    output: null,
+    error: null,
+  },
+])
+
+// Execution log
+const logs = ref([])
+
+// Computed
+const hasError = computed(() => steps.value.some(s => s.status === 'error'))
+const completedCount = computed(() => steps.value.filter(s => s.status === 'done').length)
+const totalTime = computed(() => {
+  const total = steps.value.reduce((sum, s) => sum + (s.elapsed || 0), 0)
+  return total > 0 ? total.toFixed(1) : null
+})
+
+// Init
+onMounted(async () => {
+  try {
+    const f = await getFeatures(props.id)
+    features.value = f
+    if (f.enhanced) {
+      useReranking.value = f.use_reranking
+      useExpansion.value = f.use_query_expansion
+    }
+  } catch (e) {
+    initError.value = `Failed to load pipeline features: ${e.message}`
+  }
+
+  try {
+    const m = await getModels()
+    const models = []
+    for (const [provider, opts] of Object.entries(m.models || {})) {
+      for (const [key, label] of Object.entries(opts)) {
+        models.push({ key, label: `${label} (${provider})`, provider })
+      }
+    }
+    availableModels.value = models
+    modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
+    // Set default to MiniMax if available, otherwise first model
+    if (!globalModel.value) {
+      const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
+      globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+    }
+  } catch (e) {
+    initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
+  }
+})
+
+// Helpers
+function statusTagType(status) {
+  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning' }
+  return map[status] || 'default'
+}
+
+function statusLabel(status) {
+  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped' }
+  return map[status] || status
+}
+
+function addLog(text, type = 'info') {
+  const now = new Date()
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  logs.value.push({ time, text, type })
+}
+
+// Actions
+function onReset() {
+  steps.value.forEach(s => {
+    s.status = 'pending'
+    s.elapsed = null
+    s.progress = null
+    s.output = null
+    s.error = null
+  })
+  logs.value = []
+  hasRun.value = false
+  cancelled.value = false
+  workflowRun.value = null
+}
+
+function onCancel() {
+  cancelled.value = true
+  addLog('Cancellation requested…', 'error')
+}
+
+async function onRun() {
+  if (!query.value || running.value) return
+  running.value = true
+  hasRun.value = true
+  cancelled.value = false
+  workflowRun.value = null
+  logs.value = []
+  addLog('Pipeline started')
+
+  // Reset all steps
+  steps.value.forEach(s => {
+    s.status = 'pending'
+    s.elapsed = null
+    s.output = null
+    s.error = null
+  })
+
+  // Animate steps as running while waiting for API
+  const stepOrder = ['retriever', 'relevance', 'resolver', 'judges', 'result', 'validation']
+  let currentStepIndex = 0
+
+  // Start animation timer
+  const animateSteps = setInterval(() => {
+    if (cancelled.value) {
+      clearInterval(animateSteps)
+      return
+    }
+    // Mark current step as running if not done yet
+    if (currentStepIndex < stepOrder.length) {
+      const step = steps.value.find(s => s.id === stepOrder[currentStepIndex])
+      if (step && step.status === 'pending') {
+        step.status = 'running'
+        step.expanded = true
+        addLog(`${step.name}: started`)
+      }
+    }
+  }, 500)
+
+  try {
+    const data = {
+      query: query.value,
+      method: searchMethod.value,
+      top_k: topK.value,
+      hybrid_alpha: hybridAlpha.value,
+      score_threshold: scoreThreshold.value,
+      bypass_cache: bypassCache.value,
+      use_reranking: features.value.enhanced ? useReranking.value : null,
+      use_query_expansion: features.value.enhanced ? useExpansion.value : null,
+      // Model configuration
+      global_model: globalModel.value || null,
+      stage_models: Object.fromEntries(
+        Object.entries(stageModels.value).filter(([_, v]) => v !== null)
+      ),
+      num_judges: numJudges.value,
+      judge_models: judgeModels.value.filter(m => m !== null),
+    }
+
+    const result = await runWorkflow(props.id, data)
+    workflowRun.value = result
+
+    // Stop animation
+    clearInterval(animateSteps)
+
+    if (cancelled.value) {
+      addLog('Pipeline stopped', 'error')
+      // Mark remaining as skipped
+      steps.value.forEach(s => {
+        if (s.status === 'pending' || s.status === 'running') {
+          s.status = 'skipped'
+        }
+      })
+      return
+    }
+
+    // Update each step from the API response
+    if (result.stages) {
+      for (const step of steps.value) {
+        const stage = result.stages[step.id]
+        const output = formatStageOutput(step.id, stage)
+        step.elapsed = stage?.elapsed_seconds
+        step.status = stage?.status || (output ? 'done' : 'skipped')
+        step.output = output || 'No output returned from workflow backend.'
+        addLog(`${step.name}: ${step.status}`, step.status === 'done' ? 'success' : 'warning')
+      }
+    }
+
+    if (result.error) {
+      // Find the step that failed (last running one) and mark as error
+      for (let i = steps.value.length - 1; i >= 0; i--) {
+        if (steps.value[i].status === 'running') {
+          steps.value[i].status = 'error'
+          steps.value[i].error = result.error
+          break
+        }
+      }
+      addLog(`Pipeline error: ${result.error}`, 'error')
+    } else if (!hasError.value) {
+      addLog(`Pipeline complete (${result.elapsed_seconds}s)`, 'success')
+    }
+
+  } catch (e) {
+    clearInterval(animateSteps)
+    addLog(`Pipeline failed: ${e.message}`, 'error')
+    // Mark current running step as error
+    const runningStep = steps.value.find(s => s.status === 'running')
+    if (runningStep) {
+      runningStep.status = 'error'
+      runningStep.error = e.message
+    }
+    // Mark remaining as skipped
+    steps.value.forEach(s => {
+      if (s.status === 'pending') {
+        s.status = 'skipped'
+      }
+    })
+  } finally {
+    running.value = false
+  }
+}
+
+function formatStageOutput(stepId, stage) {
+  if (!stage) return null
+  const data = stage.output
+  if (!data) return null
+  if (stepId === 'retriever') {
+    return {
+      ...data,
+      method: searchMethod.value,
+    }
+  }
+  return JSON.stringify(data, null, 2)
+}
+
+</script>
+
+<style scoped>
+.workflow-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.pipeline-area {
+  flex: 1;
+  min-width: 0;
+}
+
+.side-panel {
+  width: 280px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+}
+
+/* Pipeline flow */
+.pipeline-step {
+  display: flex;
+  flex-direction: column;
+}
+
+.pipeline-connector {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.connector-line {
+  width: 2px;
+  height: 20px;
+  background: rgba(128, 128, 128, 0.3);
+  border-radius: 1px;
+}
+
+/* Agent card states */
+.agent-card {
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+
+.agent-pending {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+.agent-running {
+  border-color: var(--n-color-primary) !important;
+  box-shadow: 0 0 0 1px var(--n-color-primary);
+}
+
+.agent-done {
+  border-color: var(--n-color-success) !important;
+}
+
+.agent-error {
+  border-color: var(--n-color-error) !important;
+}
+
+.agent-skipped {
+  opacity: 0.4;
+  border-style: dashed;
+}
+
+/* Agent header */
+.agent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.agent-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.agent-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.agent-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.agent-body {
+  margin-top: 8px;
+}
+
+/* Execution log */
+.log-list {
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.log-entry {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+</style>
