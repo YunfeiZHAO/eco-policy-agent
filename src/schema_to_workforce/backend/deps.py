@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import uuid
+from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import HTTPException
@@ -21,6 +23,100 @@ pipelines: dict[str, RAGPipeline | EnhancedRAGPipeline] = {}
 agents: dict[str, Any] = {}
 multi_agent_pipelines: dict[str, Any] = {}
 workforce_pipelines: dict[str, Any] = {}
+
+# ---------------------------------------------------------------------------
+# Workflow run tracking for step-by-step status refresh
+# ---------------------------------------------------------------------------
+
+@dataclass
+class StepStatus:
+    """Status of a single workflow step."""
+    step_number: int
+    step_name: str
+    status: str = "pending"  # pending, running, done, error
+    elapsed_seconds: float = 0.0
+    output: dict[str, Any] = field(default_factory=dict)
+    error: str | None = None
+
+
+@dataclass
+class WorkflowRun:
+    """Tracks a running workflow for step-by-step status queries."""
+    run_id: str
+    db_id: str
+    query: str
+    status: str = "running"  # running, completed, error
+    started_at: float = 0.0
+    completed_at: float = 0.0
+    steps: dict[int, StepStatus] = field(default_factory=dict)
+    final_result: dict[str, Any] | None = None
+
+
+# Global registry of active workflow runs: run_id -> WorkflowRun
+workflow_runs: dict[str, WorkflowRun] = {}
+
+
+def create_workflow_run(db_id: str, query: str) -> WorkflowRun:
+    """Create and register a new workflow run."""
+    import time
+    run_id = uuid.uuid4().hex[:12]
+    run = WorkflowRun(
+        run_id=run_id,
+        db_id=db_id,
+        query=query,
+        started_at=time.time(),
+    )
+    # Initialize all 6 steps
+    step_names = ["retriever", "relevance", "resolver", "judges", "result", "validation"]
+    for i, name in enumerate(step_names, 1):
+        run.steps[i] = StepStatus(step_number=i, step_name=name)
+    workflow_runs[run_id] = run
+    return run
+
+
+def get_workflow_run(run_id: str) -> WorkflowRun | None:
+    """Get a workflow run by ID."""
+    return workflow_runs.get(run_id)
+
+
+def update_step_status(
+    run_id: str,
+    step_number: int,
+    status: str,
+    elapsed: float = 0.0,
+    output: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    """Update the status of a step in a workflow run."""
+    run = workflow_runs.get(run_id)
+    if run and step_number in run.steps:
+        step = run.steps[step_number]
+        step.status = status
+        step.elapsed_seconds = elapsed
+        if output is not None:
+            step.output = output
+        if error is not None:
+            step.error = error
+
+
+def complete_workflow_run(run_id: str, result: dict[str, Any]) -> None:
+    """Mark a workflow run as completed."""
+    import time
+    run = workflow_runs.get(run_id)
+    if run:
+        run.status = "completed"
+        run.completed_at = time.time()
+        run.final_result = result
+
+
+def fail_workflow_run(run_id: str, error: str) -> None:
+    """Mark a workflow run as failed."""
+    import time
+    run = workflow_runs.get(run_id)
+    if run:
+        run.status = "error"
+        run.completed_at = time.time()
+        run.final_result = {"error": error}
 
 
 def get_db_manager() -> DatabaseManager:

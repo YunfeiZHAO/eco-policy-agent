@@ -468,12 +468,20 @@ class MultiAgentPipeline:
         stage_models: dict[str, str] | None = None,
         num_judges: int = 3,
         judge_models: list[str] | None = None,
+        # Run tracking (optional - for step-by-step status)
+        run_id: str | None = None,
+        db_id: str | None = None,
     ) -> dict[str, Any]:
         """
         Run the full multi-agent pipeline.
 
         Returns results from all stages with timing and status information.
         """
+        from schema_to_workforce.backend.deps import update_step_status, complete_workflow_run, fail_workflow_run
+
+        def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
+            if run_id:
+                update_step_status(run_id, step_num, status, elapsed, output, error)
         results = {
             "query": query,
             "stages": {},
@@ -486,6 +494,7 @@ class MultiAgentPipeline:
         try:
             # Stage 1: Retriever
             stage_start = time.perf_counter()
+            _track_step(1, "running")
             self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
 
             # Build query kwargs
@@ -510,14 +519,16 @@ class MultiAgentPipeline:
                     if r.get("combined_score", r.get("score", 0)) >= score_threshold
                 ]
 
+            retriever_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["retriever"] = {
                 "status": "done",
-                "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
+                "elapsed_seconds": retriever_elapsed,
                 "output": {
                     "num_results": len(retrieved_results),
                     "results": retrieved_results[:10],  # Limit results
                 },
             }
+            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results)})
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
@@ -525,22 +536,31 @@ class MultiAgentPipeline:
                 results["stages"]["judges"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
+                # Mark remaining steps as skipped
+                for step_num in [2, 3, 4, 5, 6]:
+                    _track_step(step_num, "skipped")
                 results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
+                if run_id:
+                    complete_workflow_run(run_id, results)
                 return results
 
             # Stage 2: Relevance Agent (create with configured model)
             stage_start = time.perf_counter()
+            _track_step(2, "running")
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
             relevance_agent = RelevanceAgent(relevance_model, self.api_key, self.model_platform)
             relevance_result = relevance_agent.evaluate(query, retrieved_results)
+            relevance_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["relevance"] = {
                 "status": "done",
-                "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
+                "elapsed_seconds": relevance_elapsed,
                 "output": relevance_result,
             }
+            _track_step(2, "done", relevance_elapsed)
 
             # Stage 3: Scope & Context Resolver (create with configured model)
             stage_start = time.perf_counter()
+            _track_step(3, "running")
             # Use only relevant chunks based on relevance evaluation
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
@@ -554,14 +574,17 @@ class MultiAgentPipeline:
             resolver_model = self._resolve_model("resolver", global_model, stage_models)
             resolver_agent = ScopeContextResolver(resolver_model, self.api_key, self.model_platform)
             resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
+            resolver_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["resolver"] = {
                 "status": "done",
-                "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
+                "elapsed_seconds": resolver_elapsed,
                 "output": resolver_result,
             }
+            _track_step(3, "done", resolver_elapsed)
 
             # Stage 4: Judge Agents (dynamic count, configurable models)
             stage_start = time.perf_counter()
+            _track_step(4, "running")
             judge_context = {
                 "chunks": relevant_chunks,
                 "relevance": relevance_result,
@@ -586,33 +609,41 @@ class MultiAgentPipeline:
                 judge_results.append(judge_result)
                 judge_output[f"{judge_type}_{i}" if i >= 3 else judge_type] = judge_result
 
+            judges_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["judges"] = {
                 "status": "done",
-                "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
+                "elapsed_seconds": judges_elapsed,
                 "output": judge_output,
             }
+            _track_step(4, "done", judges_elapsed, {"num_judges": len(judge_results)})
 
             # Stage 5: Result Agent (create with configured model)
             stage_start = time.perf_counter()
+            _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
             result_agent = ResultAgent(result_model, self.api_key, self.model_platform)
             result_data = result_agent.aggregate(query, judge_results, judge_context)
+            result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
                 "status": "done",
-                "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
+                "elapsed_seconds": result_elapsed,
                 "output": result_data,
             }
+            _track_step(5, "done", result_elapsed)
 
             # Stage 6: Validation Agent (create with configured model)
             stage_start = time.perf_counter()
+            _track_step(6, "running")
             validation_model = self._resolve_model("validation", global_model, stage_models)
             validation_agent = ValidationAgent(validation_model, self.api_key, self.model_platform)
             validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
+            validation_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["validation"] = {
                 "status": "done",
-                "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
+                "elapsed_seconds": validation_elapsed,
                 "output": validation_result,
             }
+            _track_step(6, "done", validation_elapsed)
 
             # Final result
             results["success"] = True
@@ -620,11 +651,16 @@ class MultiAgentPipeline:
             results["confidence"] = validation_result.get("confidence", result_data.get("overall_score", 0.5))
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
+            if run_id:
+                results["run_id"] = run_id
+                complete_workflow_run(run_id, results)
 
         except Exception as e:
             logger.error("MultiAgentPipeline exception: %s\n%s", e, traceback.format_exc())
             results["error"] = str(e)
             results["success"] = False
+            if run_id:
+                fail_workflow_run(run_id, str(e))
 
         results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
         return results
