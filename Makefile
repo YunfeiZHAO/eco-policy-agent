@@ -6,10 +6,8 @@ setup:
 
 install: setup
 
-dev:
+honcho:
 	uv run honcho start -f Procfile.dev
-
-run: dev
 
 backend:
 	set -a; [ ! -f .env ] || . ./.env; set +a; uv run uvicorn schema_to_workforce.backend.app:app --reload --reload-exclude .env --host $${BACKEND_HOST:-0.0.0.0} --port $${BACKEND_PORT:-8000}
@@ -20,8 +18,7 @@ frontend:
 build:
 	cd frontend && npm run build
 
-start:
-	set -a; [ ! -f .env ] || . ./.env; set +a; uv run uvicorn schema_to_workforce.backend.app:app --host $${BACKEND_HOST:-0.0.0.0} --port $${BACKEND_PORT:-8000}
+start: honcho
 
 test:
 	uv run pytest
