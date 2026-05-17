@@ -66,6 +66,8 @@ export const setAlpha = (id, alpha) => request('PUT', `/api/databases/${id}/alph
 export const getFeatures = (id) => request('GET', `/api/databases/${id}/features`)
 export const setFeatures = (id, data) => request('PUT', `/api/databases/${id}/features`, data)
 export const runWorkflow = (id, data) => request('POST', `/api/databases/${id}/workflow/run`, data)
+export const getWorkflowRunStatus = (id, runId) => request('GET', `/api/databases/${id}/workflow/run/${runId}/status`)
+export const getWorkflowStepInfo = (id, runId, stepN) => request('GET', `/api/databases/${id}/workflow/run/${runId}/step/${stepN}/info`)
 export const runWorkforce = (id, data) => request('POST', `/api/databases/${id}/workforce/run`, data)
 
 // Agent

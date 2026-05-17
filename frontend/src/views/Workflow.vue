@@ -46,6 +46,19 @@
           </n-form-item>
         </n-gi>
         <n-gi style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
+          <n-form-item label="Refresh" label-placement="left" size="small" style="margin-right: 4px">
+            <n-input-number
+              v-model:value="pollInterval"
+              :min="1"
+              :max="5"
+              :step="0.5"
+              size="small"
+              style="width: 70px"
+              :disabled="running"
+            >
+              <template #suffix>s</template>
+            </n-input-number>
+          </n-form-item>
           <n-button size="small" @click="onReset" :disabled="running">Reset</n-button>
           <n-button
             v-if="!running"
@@ -336,9 +349,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow } from '../api.js'
+import { getFeatures, getModels, runWorkflow, getWorkflowRunStatus } from '../api.js'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -349,6 +362,9 @@ const running = ref(false)
 const hasRun = ref(false)
 const cancelled = ref(false)
 const workflowRun = ref(null)
+const currentRunId = ref(null)
+const pollInterval = ref(2) // seconds between polls (1-5)
+let pollTimer = null
 
 // Init
 const initError = ref('')
@@ -521,6 +537,14 @@ onMounted(async () => {
   }
 })
 
+// Cleanup on unmount
+onUnmounted(() => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+})
+
 // Helpers
 function statusTagType(status) {
   const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning' }
@@ -540,6 +564,10 @@ function addLog(text, type = 'info') {
 
 // Actions
 function onReset() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
   steps.value.forEach(s => {
     s.status = 'pending'
     s.elapsed = null
@@ -551,10 +579,15 @@ function onReset() {
   hasRun.value = false
   cancelled.value = false
   workflowRun.value = null
+  currentRunId.value = null
 }
 
 function onCancel() {
   cancelled.value = true
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
   addLog('Cancellation requested…', 'error')
 }
 
@@ -575,26 +608,55 @@ async function onRun() {
     s.error = null
   })
 
-  // Animate steps as running while waiting for API
-  const stepOrder = ['retriever', 'relevance', 'resolver', 'judges', 'result', 'validation']
-  let currentStepIndex = 0
+  // Step ID to step number mapping (backend uses 1-indexed)
+  const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
 
-  // Start animation timer
-  const animateSteps = setInterval(() => {
-    if (cancelled.value) {
-      clearInterval(animateSteps)
-      return
-    }
-    // Mark current step as running if not done yet
-    if (currentStepIndex < stepOrder.length) {
-      const step = steps.value.find(s => s.id === stepOrder[currentStepIndex])
-      if (step && step.status === 'pending') {
-        step.status = 'running'
-        step.expanded = true
-        addLog(`${step.name}: started`)
-      }
-    }
-  }, 500)
+  // Polling function to refresh step statuses from backend
+  function pollSteps() {
+    if (!currentRunId.value || cancelled.value) return
+    getWorkflowRunStatus(props.id, currentRunId.value)
+      .then(status => {
+        if (!status || cancelled.value) return
+        // Update each step from status
+        for (const step of steps.value) {
+          const stepInfo = status.steps?.[stepIdToNum[step.id]]
+          if (stepInfo) {
+            const prevStatus = step.status
+            step.status = stepInfo.status
+            step.elapsed = stepInfo.elapsed_seconds
+            if (stepInfo.output) {
+              step.output = formatStageOutput(step.id, { status: stepInfo.status, output: stepInfo.output, elapsed_seconds: stepInfo.elapsed_seconds })
+            }
+            if (stepInfo.error) {
+              step.error = stepInfo.error
+            }
+            // Log status changes
+            if (prevStatus !== stepInfo.status) {
+              if (stepInfo.status === 'running') {
+                step.expanded = true
+                addLog(`${step.name}: started`)
+              } else if (stepInfo.status === 'done') {
+                addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
+              } else if (stepInfo.status === 'error') {
+                addLog(`${step.name}: error`, 'error')
+              } else if (stepInfo.status === 'skipped') {
+                addLog(`${step.name}: skipped`, 'warning')
+              }
+            }
+          }
+        }
+        // Check if all steps are done/error/skipped
+        const allDone = steps.value.every(s => ['done', 'error', 'skipped'].includes(s.status))
+        if (allDone && pollTimer) {
+          clearInterval(pollTimer)
+          pollTimer = null
+        }
+      })
+      .catch(() => { /* ignore polling errors */ })
+  }
+
+  // Start polling
+  pollTimer = setInterval(pollSteps, pollInterval.value * 1000)
 
   try {
     const data = {
@@ -617,9 +679,16 @@ async function onRun() {
 
     const result = await runWorkflow(props.id, data)
     workflowRun.value = result
+    currentRunId.value = result.run_id
 
-    // Stop animation
-    clearInterval(animateSteps)
+    // Do one final poll to get latest status
+    pollSteps()
+
+    // Stop polling
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
 
     if (cancelled.value) {
       addLog('Pipeline stopped', 'error')
@@ -659,7 +728,10 @@ async function onRun() {
     }
 
   } catch (e) {
-    clearInterval(animateSteps)
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
     addLog(`Pipeline failed: ${e.message}`, 'error')
     // Mark current running step as error
     const runningStep = steps.value.find(s => s.status === 'running')

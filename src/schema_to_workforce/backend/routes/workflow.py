@@ -5,10 +5,14 @@ from __future__ import annotations
 import logging
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from schema_to_workforce.backend.deps import get_or_create_multi_agent_pipeline
+from schema_to_workforce.backend.deps import (
+    create_workflow_run,
+    get_or_create_multi_agent_pipeline,
+    get_workflow_run,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +39,12 @@ class WorkflowRunRequest(BaseModel):
 def run_workflow(db_id: str, req: WorkflowRunRequest):
     """Run the full multi-agent workflow pipeline."""
     pipeline = get_or_create_multi_agent_pipeline(db_id)
+
+    # Create a workflow run for step tracking
+    run = create_workflow_run(db_id, req.query)
+
     try:
-        return pipeline.run_pipeline(
+        result = pipeline.run_pipeline(
             query=req.query,
             top_k=req.top_k,
             method=req.method,
@@ -50,7 +58,66 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
             stage_models=req.stage_models,
             num_judges=req.num_judges,
             judge_models=req.judge_models,
+            # Run tracking
+            run_id=run.run_id,
+            db_id=db_id,
         )
+        result["run_id"] = run.run_id
+        return result
     except Exception:
         logger.exception("workflow.run_workflow(%s, query=%r) failed", db_id, req.query)
         raise
+
+
+@router.get("/run/{run_id}/status")
+def get_run_status(db_id: str, run_id: str):
+    """Get the status of a workflow run with all step information."""
+    run = get_workflow_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    if run.db_id != db_id:
+        raise HTTPException(status_code=403, detail="Run does not belong to this database")
+
+    return {
+        "run_id": run.run_id,
+        "db_id": run.db_id,
+        "query": run.query,
+        "status": run.status,
+        "started_at": run.started_at,
+        "completed_at": run.completed_at,
+        "steps": {
+            step_num: {
+                "step_number": step.step_number,
+                "step_name": step.step_name,
+                "status": step.status,
+                "elapsed_seconds": step.elapsed_seconds,
+                "output": step.output,
+                "error": step.error,
+            }
+            for step_num, step in run.steps.items()
+        },
+    }
+
+
+@router.get("/run/{run_id}/step/{step_n}/info")
+def get_step_info(db_id: str, run_id: str, step_n: int):
+    """Get the info for a specific step in a workflow run."""
+    run = get_workflow_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    if run.db_id != db_id:
+        raise HTTPException(status_code=403, detail="Run does not belong to this database")
+
+    if step_n not in run.steps:
+        raise HTTPException(status_code=404, detail=f"Step {step_n} not found (valid: 1-6)")
+
+    step = run.steps[step_n]
+    return {
+        "run_id": run.run_id,
+        "step_number": step.step_number,
+        "step_name": step.step_name,
+        "status": step.status,
+        "elapsed_seconds": step.elapsed_seconds,
+        "output": step.output,
+        "error": step.error,
+    }
