@@ -15,6 +15,7 @@ COPY pyproject.toml uv.lock README.md LICENSE ./
 
 # Copy source and install the project
 COPY src/ ./
+COPY .env.example /app/.env
 RUN uv sync --frozen
 
 # Create data directory and non-root user

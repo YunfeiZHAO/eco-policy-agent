@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from camel.types import ModelType
 from fastapi import HTTPException
 
 from schema_to_workforce.rag.chunker import ChunkingStrategy
@@ -198,7 +199,7 @@ def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
     model = default_model
     if model_name:
         try:
-            model = getattr(ModelType, model_name)
+            model = ModelType('MiniMax-M2.7')
         except AttributeError:
             raise HTTPException(
                 status_code=400,
