@@ -86,3 +86,8 @@ export const getApiKeys = () => request('GET', '/api/keys')
 export const setApiKeys = (data) => request('PUT', '/api/keys', data)
 export const getModels = () => request('GET', '/api/models')
 export const getConfigOptions = () => request('GET', '/api/config')
+
+// Providers
+export const getProviders = () => request('GET', '/api/providers')
+export const getProvider = (name) => request('GET', `/api/providers/${name}`)
+export const updateProvider = (name, data) => request('PUT', `/api/providers/${name}`, data)

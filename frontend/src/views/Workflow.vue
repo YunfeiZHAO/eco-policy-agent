@@ -350,7 +350,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase } from '../api.js'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -518,7 +518,11 @@ onMounted(async () => {
   }
 
   try {
-    const m = await getModels()
+    // Load models and database config in parallel
+    const [m, dbInfo] = await Promise.all([
+      getModels(),
+      props.id ? getDatabase(props.id).catch(() => null) : Promise.resolve(null)
+    ])
     const models = []
     for (const [provider, opts] of Object.entries(m.models || {})) {
       for (const [key, label] of Object.entries(opts)) {
@@ -527,15 +531,32 @@ onMounted(async () => {
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
-    // Set default to MiniMax if available, otherwise first model
+    // Set default: per-db saved model > MiniMax > first model
     if (!globalModel.value) {
-      const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
-      globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+      const savedModel = dbInfo?.default_model
+      const savedExists = savedModel && models.find(m => m.key === savedModel)
+      if (savedExists) {
+        globalModel.value = savedModel
+      } else {
+        const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
+        globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+      }
     }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
   } finally {
     initLoading.value = false
+  }
+})
+
+// Save model to database when changed
+watch(globalModel, async (newModel) => {
+  if (props.id && newModel) {
+    try {
+      await updateDatabase(props.id, { default_model: newModel })
+    } catch (e) {
+      console.warn('Failed to save default model:', e.message)
+    }
   }
 })
 

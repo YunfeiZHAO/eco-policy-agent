@@ -89,7 +89,11 @@ def set_hybrid_alpha(db_id: str, req: HybridAlphaRequest):
 @router.get("/features")
 def get_pipeline_features(db_id: str):
     """Get current feature flags for enhanced pipeline."""
-    pipeline = get_or_create_pipeline(db_id)
+    try:
+        pipeline = get_or_create_pipeline(db_id)
+    except (ImportError, ModuleNotFoundError) as e:
+        # Handle missing dependencies (e.g., langchain_huggingface)
+        return {"enhanced": False, "error": str(e)}
     if not isinstance(pipeline, EnhancedRAGPipeline):
         return {"enhanced": False}
     return {

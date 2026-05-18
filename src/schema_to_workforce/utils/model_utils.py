@@ -8,78 +8,112 @@ from typing import Any
 from camel.models import ModelFactory
 from camel.types import ModelPlatformType, ModelType
 
+from schema_to_workforce.utils.provider_registry import get_provider_registry, ProviderConfig
+
+
+# Platform string to CamelAI ModelPlatformType mapping
+PLATFORM_MAP: dict[str, ModelPlatformType] = {
+    "openai": ModelPlatformType.OPENAI,
+    "anthropic": ModelPlatformType.ANTHROPIC,
+    "minimax": ModelPlatformType.MINIMAX,
+    "gemini": ModelPlatformType.GEMINI,
+    "zhipu": ModelPlatformType.ZHIPU,
+    "deepseek": ModelPlatformType.DEEPSEEK,
+    "qwen": ModelPlatformType.QWEN,
+    "openai_compat": ModelPlatformType.OPENAI_COMPATIBLE_MODEL,
+}
+
 
 def detect_platform_and_key() -> tuple[ModelPlatformType | None, ModelType | None, str | None, str | None]:
     """Detect the best available LLM platform, model type, API key, and base URL.
 
-    Priority: MiniMax (Anthropic) > OpenAI (or MiMo via OpenAI) > Zhipu > Google
+    Uses provider registry to find the first configured provider.
     """
-    # 1. MiniMax (Anthropic-compatible API) - explicit MINIMAX_API_KEY
-    minimax_key = os.getenv("MINIMAX_API_KEY")
-    minimax_base = os.getenv("MINIMAX_BASE_URL", "https://api.minimax.io/anthropic")
-    if minimax_key:
-        return (
-            ModelPlatformType.ANTHROPIC,
-            ModelType.MINIMAX_M2_7,
-            minimax_key,
-            minimax_base,
-        )
+    registry = get_provider_registry()
 
-    # 2. OpenAI (or MiMo via OpenAI-compatible API)
-    openai_key = os.getenv("OPENAI_API_KEY")
-    if openai_key:
-        openai_base = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_BASE")
-        # Return base_url so MiMo /v1 endpoints work
-        return ModelPlatformType.OPENAI, ModelType.GPT_4O, openai_key, openai_base
+    # Check providers in priority order
+    priority = ["minimax", "openai", "mimo", "zhipu", "google", "deepseek", "qwen"]
 
-    # 3. Zhipu
-    if os.getenv("ZHIPU_API_KEY"):
-        return ModelPlatformType.ZHIPU, ModelType.GLM_4_AIR, os.getenv("ZHIPU_API_KEY"), None
+    for provider_name in priority:
+        provider = registry.get_provider(provider_name)
+        if provider and provider.is_configured():
+            platform = PLATFORM_MAP.get(provider.platform)
+            base_url = provider.get_base_url()
 
-    # 4. Google
-    if os.getenv("GOOGLE_API_KEY"):
-        return ModelPlatformType.GEMINI, ModelType.GEMINI_2_0_FLASH, os.getenv("GOOGLE_API_KEY"), None
+            # Get first model from provider as default
+            default_model = next(iter(provider.models.keys()), None)
+
+            if platform and default_model:
+                # Try to parse as CamelAI ModelType
+                try:
+                    model_type = ModelType(default_model)
+                except ValueError:
+                    model_type = default_model  # Use raw string
+
+                return platform, model_type, provider.get_api_key(), base_url
 
     return None, None, None, None
 
 
+def get_provider_for_model(model_name: str) -> ProviderConfig | None:
+    """Get the provider configuration for a specific model."""
+    registry = get_provider_registry()
+    return registry.get_model_provider(model_name)
+
+
 def create_model(
     model_name: str | None,
-    api_key: str,
+    api_key: str | None = None,
     platform: ModelPlatformType | None = None,
     base_url: str | None = None,
 ) -> Any:
     """Create a CamelAI model instance.
 
     Args:
-        model_name: Model name (e.g., "MINIMAX_M2_7", "GPT_4O", "mimo-v2.5"). If None, uses env var or default.
-        api_key: API key for the provider.
-        platform: Model platform type. If None, auto-detects from env.
-        base_url: Custom base URL for the API endpoint.
+        model_name: Model name (e.g., "MINIMAX_M2_7", "GPT_4O", "mimo-v2.5"). If None, auto-detects.
+        api_key: API key for the provider. If None, looks up from provider registry.
+        platform: Model platform type. If None, auto-detects from provider.
+        base_url: Custom base URL. If None, looks up from provider registry.
 
     Returns:
         CamelAI model instance.
     """
-    if model_name is None:
-        model_name = os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
+    # If model_name provided, try to find provider config
+    if model_name:
+        provider = get_provider_for_model(model_name)
+        if provider:
+            # Get config from provider
+            if api_key is None:
+                api_key = provider.get_api_key()
+            if platform is None:
+                platform = PLATFORM_MAP.get(provider.platform)
+            if base_url is None:
+                base_url = provider.get_base_url()
 
+    # Fallback to auto-detection
+    if model_name is None or api_key is None or platform is None:
+        detected_platform, detected_model, detected_key, detected_url = detect_platform_and_key()
+
+        if model_name is None:
+            if detected_model:
+                model_name = detected_model.value if hasattr(detected_model, "value") else detected_model
+            else:
+                model_name = "GPT_4O"  # Ultimate fallback
+
+        if api_key is None:
+            api_key = detected_key
+
+        if platform is None:
+            platform = detected_platform or ModelPlatformType.OPENAI
+
+        if base_url is None:
+            base_url = detected_url
+
+    # Ensure we have a platform
     if platform is None:
-        # Auto-detect platform: if OPENAI_BASE_URL is set, use OPENAI platform
-        openai_base = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_BASE")
-        if openai_base:
-            platform = ModelPlatformType.OPENAI
-        else:
-            platform = ModelPlatformType.ANTHROPIC
-
-    # Handle base URL for different platforms
-    if base_url is None:
-        if platform == ModelPlatformType.OPENAI:
-            base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_BASE")
-        elif platform == ModelPlatformType.ANTHROPIC:
-            base_url = os.getenv("MINIMAX_BASE_URL", "https://api.minimax.io/anthropic")
+        platform = ModelPlatformType.OPENAI
 
     # Try to use as Camel ModelType enum, otherwise use raw string
-    # Custom models (like "mimo-v2.5") are passed directly as strings
     try:
         model_type = ModelType(model_name)
         kwargs = {

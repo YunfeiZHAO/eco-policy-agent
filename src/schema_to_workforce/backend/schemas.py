@@ -23,91 +23,14 @@ CHUNKING_STRATEGIES = {
 
 
 def _get_llm_models() -> dict[str, dict[str, str]]:
-    """Dynamically discover available LLM models from CamelAI."""
-    from camel.types import ModelType
+    """Get available LLM models from provider registry."""
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
 
-    # Platform detection methods and their display names
-    platforms = {
-        "openai": ("is_openai", "OpenAI"),
-        "minimax": ("is_minimax", "MiniMax"),
-        "zhipu": ("is_zhipuai", "Zhipu"),
-        "google": ("is_gemini", "Google"),
-    }
-
-    # Model name formatting: convert ENUM_NAME to "Readable Name"
-    def format_name(name: str, platform: str) -> str:
-        # Keep GPT prefix for OpenAI, remove others
-        if platform == "openai":
-            name = name.replace("GPT_", "GPT-")
-        elif platform == "zhipu":
-            name = name.replace("GLM_", "GLM-")
-        elif platform == "google":
-            name = name.replace("GEMINI_", "Gemini-")
-        elif platform == "minimax":
-            # Remove MINIMAX_ prefix entirely (platform name already says MiniMax)
-            name = name.replace("MINIMAX_", "")
-
-        # Convert version separators: M2_7 → M2.7, 4_1 → 4.1
-        import re
-        name = re.sub(r'_(\d+)(_|$)', r'.\1', name)
-
-        # Handle 4O → 4o (model version suffixes)
-        name = re.sub(r'(\d)O$', r'\1o', name)
-        name = re.sub(r'(\d)O_', r'\1o_', name)
-
-        # Convert remaining underscores to hyphens for readability
-        name = name.replace("_", "-")
-
-        # Ensure proper capitalization
-        parts = name.split("-")
-        result = []
-        for part in parts:
-            if part.upper() == part and len(part) > 1:
-                # Keep short uppercase parts as-is (GPT, GLM, M2, etc.)
-                if len(part) <= 4:
-                    result.append(part)
-                else:
-                    result.append(part.capitalize())
-            else:
-                result.append(part)
-        return "-".join(result)
-
-    models: dict[str, dict[str, str]] = {}
-
-    for platform_key, (check_attr, display_name) in platforms.items():
-        platform_models: dict[str, str] = {}
-
-        for name in dir(ModelType):
-            if not name.startswith("_") and name.isupper():
-                try:
-                    mt = getattr(ModelType, name)
-                    # Check if this model belongs to this platform
-                    if hasattr(mt, check_attr) and getattr(mt, check_attr):
-                        # Skip DEFAULT and stub models
-                        if name in ("DEFAULT", "STUB"):
-                            continue
-                        # Create display label
-                        formatted = format_name(name, platform_key)
-                        label = f"{display_name} {formatted}"
-                        platform_models[name] = label
-                except Exception:
-                    pass
-
-        if platform_models:
-            # Sort by name
-            models[platform_key] = dict(sorted(platform_models.items()))
-
-    # Add preset custom models (OpenAI-compatible endpoints)
-    # These are not in CamelAI's ModelType enum but can be used via raw string
-    models["custom"] = {
-        "mimo-v2.5": "MiMo v2.5 (Xiaomi)",
-        "mimo-v2.5-flash": "MiMo v2.5 Flash (Xiaomi)",
-    }
-
-    return models
+    registry = get_provider_registry()
+    return registry.get_all_model_options()
 
 
-# Dynamically load models from CamelAI
+# Models grouped by provider (e.g., {"openai": {"GPT_4O": "GPT-4o (OpenAI)", ...}})
 LLM_MODELS = _get_llm_models()
 
 
