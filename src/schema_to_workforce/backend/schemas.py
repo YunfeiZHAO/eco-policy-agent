@@ -97,6 +97,13 @@ def _get_llm_models() -> dict[str, dict[str, str]]:
             # Sort by name
             models[platform_key] = dict(sorted(platform_models.items()))
 
+    # Add preset custom models (OpenAI-compatible endpoints)
+    # These are not in CamelAI's ModelType enum but can be used via raw string
+    models["custom"] = {
+        "mimo-v2.5": "MiMo v2.5 (Xiaomi)",
+        "mimo-v2.5-flash": "MiMo v2.5 Flash (Xiaomi)",
+    }
+
     return models
 
 
