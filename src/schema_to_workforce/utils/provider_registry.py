@@ -57,16 +57,16 @@ PRESET_PROVIDERS: list[dict[str, Any]] = [
     {
         "name": "minimax",
         "display_name": "MiniMax",
-        "platform": "minimax",  # Official CamelAI support
+        "platform": "openai_compat",  # Use OpenAI-compatible endpoint for correct URL/model format
         "api_key_env": "MINIMAX_API_KEY",
         "base_url_env": "MINIMAX_BASE_URL",
-        "default_base_url": "https://api.minimax.io",
+        "default_base_url": "https://api.minimax.io/v1",
         "models": {
-            "MINIMAX_M2_7": "M2.7",
-            "MINIMAX_M2_5": "M2.5",
-            "MINIMAX_M2_1": "M2.1",
-            "MINIMAX_M2": "M2",
-            "MINIMAX_M2_7_HIGHSPEED": "M2.7 HighSpeed",
+            "MiniMax-M2.7": "M2.7",
+            "MiniMax-M2.5": "M2.5",
+            "MiniMax-M2.1": "M2.1",
+            "MiniMax-M2.7-highspeed": "M2.7 HighSpeed",
+            "MiniMax-M2.5-highspeed": "M2.5 HighSpeed",
         },
     },
     {
