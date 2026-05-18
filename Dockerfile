@@ -6,6 +6,13 @@
 # ── Stage 1: Install Python dependencies ────────────────────
 FROM python:3.13-slim AS python-deps
 
+# Install build dependencies for psutil and other compiled packages
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    python3-dev \
+    libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install uv for fast dependency resolution
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -18,6 +25,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# Remove build dependencies to keep image small
+RUN apt-get purge -y --auto-remove gcc python3-dev libc6-dev
+
 # ── Stage 2: Final runtime image ────────────────────────────
 FROM python:3.13-slim
 
@@ -27,7 +37,8 @@ COPY --from=python-deps /usr/local/bin/uv /usr/local/bin/uv
 COPY --from=python-deps /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH="/app/src:$PYTHONPATH"
 
 WORKDIR /app
 
