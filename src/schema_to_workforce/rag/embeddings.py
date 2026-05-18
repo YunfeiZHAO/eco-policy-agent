@@ -14,8 +14,13 @@ from pathlib import Path
 
 
 import numpy as np
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.embeddings import Embeddings
+
+
+def _get_huggingface_embeddings():
+    """Lazy import of HuggingFaceEmbeddings to avoid loading heavy deps at import time."""
+    from langchain_huggingface import HuggingFaceEmbeddings
+    return HuggingFaceEmbeddings
 
 
 class EmbeddingModel(Embeddings):
@@ -39,6 +44,7 @@ class EmbeddingModel(Embeddings):
             model_kwargs["cache_folder"] = cache_dir
 
         # Embeddings are L2-normalised so cosine similarity == dot product
+        HuggingFaceEmbeddings = _get_huggingface_embeddings()
         self._hf = HuggingFaceEmbeddings(
             model_name=model_name,
             model_kwargs=model_kwargs,
