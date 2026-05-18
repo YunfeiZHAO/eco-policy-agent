@@ -21,31 +21,17 @@ CHUNKING_STRATEGIES = {
     "hybrid": "Hybrid - Combine hierarchical and semantic",
 }
 
-LLM_MODELS = {
-    "minimax": {
-        "MINIMAX_M2_7": "MiniMax 2.7 (Fast, 200K context)",
-        "MINIMAX_M2_7_HIGHSPEED": "MiniMax 2.7 HighSpeed (Low latency)",
-        "MINIMAX_M2_1": "MiniMax 2.1 (Balanced)",
-        "MINIMAX_M2_1_LIGHTNING": "MiniMax 2.1 Lightning (Very fast)",
-        "MINIMAX_M2": "MiniMax M2 (General purpose)",
-    },
-    "zhipu": {
-        "GLM_4_AIR": "GLM-4 Air (Balanced)",
-        "GLM_4": "GLM-4 (General Purpose)",
-        "GLM_3_TURBO": "GLM-3 Turbo (Fast)",
-        "GLM_4_PLUS": "GLM-4 Plus (Complex Analysis)",
-    },
-    "openai": {
-        "GPT_4O": "GPT-4o (Latest)",
-        "GPT_4_TURBO": "GPT-4 Turbo",
-        "GPT_3_5_TURBO": "GPT-3.5 Turbo (Fast)",
-        "GPT_4": "GPT-4",
-    },
-    "google": {
-        "GEMINI_2_0_FLASH": "Gemini 2.0 Flash (Fast)",
-        "GEMINI_1_5_PRO": "Gemini 1.5 Pro (Quality)",
-    },
-}
+
+def _get_llm_models() -> dict[str, dict[str, str]]:
+    """Get available LLM models from provider registry."""
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
+
+    registry = get_provider_registry()
+    return registry.get_all_model_options()
+
+
+# Models grouped by provider (e.g., {"openai": {"GPT_4O": "GPT-4o (OpenAI)", ...}})
+LLM_MODELS = _get_llm_models()
 
 
 # ── Workflow ──────────────────────────────────────────────────────────────────

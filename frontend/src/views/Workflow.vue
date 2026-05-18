@@ -20,7 +20,7 @@
       <!-- Global Model Selector -->
       <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">
         <n-gi>
-          <n-form-item label="Global Model" label-placement="left" size="small" style="min-width: 250px">
+          <n-form-item label="Global Model" label-placement="left" size="small">
             <n-select
               v-model:value="globalModel"
               :options="modelOptions"
@@ -29,7 +29,6 @@
               placeholder="Use API default"
               :disabled="running"
               :consistent-menu-width="false"
-              style="min-width: 200px"
             />
           </n-form-item>
         </n-gi>
@@ -262,7 +261,7 @@
                   </n-text>
                   <n-space vertical :size="8">
                     <n-card
-                      v-for="(r, j) in step.output.results.slice(0, 5)"
+                      v-for="(r, j) in step.output.results"
                       :key="j"
                       size="small"
                       embedded
@@ -279,13 +278,59 @@
                           {{ r.score.toFixed(3) }}
                         </n-text>
                       </div>
-                      <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">
-                        {{ r.content.length > 200 ? r.content.slice(0, 200) + '…' : r.content }}
-                      </n-text>
+                      <div class="retriever-chunk-body">
+                        <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">
+                          {{ r.content }}
+                        </n-text>
+                      </div>
                     </n-card>
-                    <n-text v-if="step.output.results.length > 5" depth="3" style="font-size: 12px; text-align: center">
-                      + {{ step.output.results.length - 5 }} more results
-                    </n-text>
+                  </n-space>
+                </template>
+                <!-- Judges output: show each judge's metrics -->
+                <template v-else-if="step.id === 'judges' && step.output">
+                  <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                    {{ step.output.num_judges || step.output.judges?.length || 3 }} judges evaluated
+                  </n-text>
+                  <n-space vertical :size="8">
+                    <n-card
+                      v-for="(judgeResult, i) in step.output.judges"
+                      :key="i"
+                      size="small"
+                      embedded
+                    >
+                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap">
+                        <n-tag :type="getJudgeTagType(judgeResult.judge_type)" size="small">
+                          {{ formatJudgeLabel(judgeResult.judge_type, i) }}
+                        </n-tag>
+                        <n-tag v-if="step.output.models?.[i]" size="tiny" :bordered="false">
+                          {{ step.output.models[i] }}
+                        </n-tag>
+                        <n-text v-if="judgeResult.score != null" strong>
+                          {{ (judgeResult.score * 100).toFixed(0) }}%
+                        </n-text>
+                      </div>
+                      <div v-if="getJudgeBody(judgeResult)" class="judge-body">
+                        <n-text style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">
+                          {{ getJudgeBody(judgeResult) }}
+                        </n-text>
+                      </div>
+                      <n-space v-if="judgeResult.issues?.length" vertical :size="4" style="margin-top: 8px" class="judge-issues">
+                        <n-text depth="3" style="font-size: 11px">
+                          Issues ({{ Math.min(judgeResult.issues.length, maxJudgeIssues) }}{{ judgeResult.issues.length > maxJudgeIssues ? ` of ${judgeResult.issues.length}` : '' }})
+                        </n-text>
+                        <n-tag
+                          v-for="(issue, j) in judgeResult.issues.slice(0, maxJudgeIssues)"
+                          :key="j"
+                          size="small"
+                          type="warning"
+                        >
+                          {{ formatIssue(issue) }}
+                        </n-tag>
+                        <n-text v-if="judgeResult.issues.length > maxJudgeIssues" depth="3" style="font-size: 11px">
+                          +{{ judgeResult.issues.length - maxJudgeIssues }} more issues
+                        </n-text>
+                      </n-space>
+                    </n-card>
                   </n-space>
                 </template>
                 <!-- Generic output (other agents) -->
@@ -308,8 +353,65 @@
 
       <!-- Right: Side Panel -->
       <div class="side-panel">
+        <!-- Final Result -->
+        <n-card v-if="workflowRun?.final_result?.final_answer" title="Final Answer" size="small">
+          <div class="final-answer-content">
+            <n-text style="font-size: 13px; line-height: 1.6; white-space: pre-wrap">
+              {{ workflowRun.final_result.final_answer }}
+            </n-text>
+
+            <!-- Confidence Score -->
+            <div v-if="workflowRun.final_result.confidence != null" style="margin-top: 12px">
+              <n-space align="center" :size="8">
+                <n-text depth="3" style="font-size: 12px">Confidence:</n-text>
+                <n-progress
+                  type="line"
+                  :percentage="Math.round(workflowRun.final_result.confidence * 100)"
+                  :border-radius="4"
+                  :height="6"
+                  :show-indicator="false"
+                  style="width: 80px"
+                  :status="workflowRun.final_result.confidence >= 0.7 ? 'success' : workflowRun.final_result.confidence >= 0.4 ? 'warning' : 'error'"
+                />
+                <n-text style="font-size: 12px; font-weight: 600">
+                  {{ Math.round(workflowRun.final_result.confidence * 100) }}%
+                </n-text>
+              </n-space>
+            </div>
+
+            <!-- Metadata (model info) -->
+            <div v-if="workflowRun.final_result.metadata" style="margin-top: 12px">
+              <n-divider style="margin: 8px 0" />
+              <n-space vertical :size="4">
+                <n-text depth="3" style="font-size: 11px">
+                  Model: {{ workflowRun.final_result.metadata.global_model || 'Unknown' }}
+                </n-text>
+                <n-text v-if="workflowRun.final_result.metadata.stage_models && Object.keys(workflowRun.final_result.metadata.stage_models).length > 0"
+                  depth="3" style="font-size: 11px">
+                  Stage overrides: {{ Object.keys(workflowRun.final_result.metadata.stage_models).length }}
+                </n-text>
+              </n-space>
+            </div>
+
+            <!-- Evidence/Citations -->
+            <div v-if="workflowRun.final_result.evidence && workflowRun.final_result.evidence.length > 0" style="margin-top: 12px">
+              <n-divider style="margin: 8px 0" />
+              <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 6px">
+                Evidence Sources ({{ workflowRun.final_result.evidence.length }})
+              </n-text>
+              <n-space vertical :size="4">
+                <div v-for="(ev, i) in workflowRun.final_result.evidence" :key="i" class="evidence-item">
+                  <n-text style="font-size: 11px; line-height: 1.4; white-space: pre-wrap">
+                    {{ typeof ev === 'string' ? ev : (ev.content || ev.text || JSON.stringify(ev)) }}
+                  </n-text>
+                </div>
+              </n-space>
+            </div>
+          </div>
+        </n-card>
+
         <!-- Execution Log -->
-        <n-card title="Execution Log" size="small">
+        <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer ? 'margin-top: 12px' : ''">
           <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
             <n-text depth="3" style="font-size: 12px">No activity yet</n-text>
           </div>
@@ -351,7 +453,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase } from '../api.js'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -368,6 +470,7 @@ let pollTimer = null
 
 // Init
 const initError = ref('')
+const initLoading = ref(true)
 const features = ref({ enhanced: false })
 
 // Retriever config
@@ -518,7 +621,11 @@ onMounted(async () => {
   }
 
   try {
-    const m = await getModels()
+    // Load models and database config in parallel
+    const [m, dbInfo] = await Promise.all([
+      getModels(),
+      props.id ? getDatabase(props.id).catch(() => null) : Promise.resolve(null)
+    ])
     const models = []
     for (const [provider, opts] of Object.entries(m.models || {})) {
       for (const [key, label] of Object.entries(opts)) {
@@ -527,13 +634,32 @@ onMounted(async () => {
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
-    // Set default to MiniMax if available, otherwise first model
+    // Set default: per-db saved model > MiniMax > first model
     if (!globalModel.value) {
-      const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
-      globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+      const savedModel = dbInfo?.default_model
+      const savedExists = savedModel && models.find(m => m.key === savedModel)
+      if (savedExists) {
+        globalModel.value = savedModel
+      } else {
+        const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
+        globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+      }
     }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
+  } finally {
+    initLoading.value = false
+  }
+})
+
+// Save model to database when changed
+watch(globalModel, async (newModel) => {
+  if (props.id && newModel) {
+    try {
+      await updateDatabase(props.id, { default_model: newModel })
+    } catch (e) {
+      console.warn('Failed to save default model:', e.message)
+    }
   }
 })
 
@@ -564,6 +690,57 @@ function addLog(text, type = 'info') {
   const ms = String(now.getMilliseconds()).padStart(3, '0')
   const time = `${h}:${m}:${s}.${ms}`
   logs.value.push({ time, text, type })
+}
+
+// Judge helpers (keep in sync with utils/llm_response.py)
+const maxJudgeIssues = 5
+const maxIssueLength = 240
+
+function formatIssue(issue) {
+  const text = typeof issue === 'string' ? issue : JSON.stringify(issue)
+  return text.length > maxIssueLength ? text.slice(0, maxIssueLength - 1) + '…' : text
+}
+
+function formatJudgeLabel(judgeType, index) {
+  const name = (judgeType || 'unknown').charAt(0).toUpperCase() + (judgeType || 'unknown').slice(1)
+  return `Judge #${index + 1} ${name}`
+}
+
+function getJudgeTagType(judgeType) {
+  const type = (judgeType || '').split('_')[0]
+  const map = {
+    accuracy: 'success',
+    compliance: 'warning',
+    completeness: 'info',
+    consistency: 'default',
+    relevance: 'primary',
+  }
+  return map[type] || 'default'
+}
+
+const JUDGE_META_KEYS = new Set(['judge_type', 'model', 'index', 'score'])
+
+function getJudgeBody(result) {
+  if (!result || typeof result !== 'object') return ''
+  const textKeys = ['feedback', 'evaluation', 'analysis', 'summary', 'detailed_feedback', 'review', 'rationale']
+  for (const key of textKeys) {
+    const val = result[key]
+    if (typeof val === 'string' && val.trim()) return val.trim()
+  }
+  const parts = []
+  for (const [key, val] of Object.entries(result)) {
+    if (JUDGE_META_KEYS.has(key) || key === 'issues') continue
+    if (typeof val === 'string' && val.trim()) {
+      parts.push(val.trim())
+    } else if (val != null && typeof val !== 'object') {
+      parts.push(`${key}: ${val}`)
+    } else if (Array.isArray(val) && val.length) {
+      parts.push(`${key}:\n${val.map(v => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('\n')}`)
+    } else if (val && typeof val === 'object') {
+      parts.push(`${key}:\n${JSON.stringify(val, null, 2)}`)
+    }
+  }
+  return parts.join('\n\n')
 }
 
 // Actions
@@ -764,6 +941,23 @@ function formatStageOutput(stepId, stage) {
       method: searchMethod.value,
     }
   }
+  if (stepId === 'judges') {
+    if (Array.isArray(data)) {
+      return { judges: data, models: stage.model || [], num_judges: data.length }
+    }
+    if (data.output && Array.isArray(data.output)) {
+      return { judges: data.output, models: data.models || [], num_judges: data.num_judges || data.output.length }
+    }
+    const judges = Object.entries(data)
+      .filter(([key]) => !key.startsWith('_') && key !== 'overall_score' && key !== 'output' && key !== 'models' && key !== 'num_judges')
+      .map(([key, result], i) => {
+        const parts = key.split('_')
+        const base = typeof result === 'object' && result !== null ? result : { feedback: String(result ?? '') }
+        return { ...base, judge_type: base.judge_type || parts[0], index: parts.length > 1 ? parseInt(parts[1], 10) : i }
+      })
+    const models = Array.isArray(data.models) ? data.models : (data._model ? [data._model] : judges.map(j => j.model).filter(Boolean))
+    return { judges, models, num_judges: data.num_judges || data._num_judges || judges.length }
+  }
   return JSON.stringify(data, null, 2)
 }
 
@@ -786,6 +980,11 @@ function formatStageOutput(stepId, stage) {
   flex-shrink: 0;
   position: sticky;
   top: 0;
+}
+
+.final-answer-content {
+  max-height: 400px;
+  overflow-y: auto;
 }
 
 /* Pipeline flow */
@@ -882,5 +1081,29 @@ function formatStageOutput(stepId, stage) {
   display: flex;
   gap: 8px;
   align-items: baseline;
+}
+
+.judge-body {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+.judge-issues {
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.retriever-chunk-body {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.evidence-item {
+  padding: 4px 8px;
+  background: var(--n-color-embedded);
+  border-radius: 4px;
+  max-height: 200px;
+  overflow-y: auto;
 }
 </style>

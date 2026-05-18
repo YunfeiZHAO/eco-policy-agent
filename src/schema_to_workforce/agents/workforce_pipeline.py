@@ -142,7 +142,7 @@ class WorkforcePipeline:
 
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
         self.rag_pipeline = rag_pipeline
-        self.platform, detected_key = _get_model_and_platform()
+        self.platform, detected_key, self.base_url = _get_model_and_platform()
         self.api_key = api_key or detected_key or ""
         self.worker_infos: list[WorkerInfo] = []
 
@@ -153,7 +153,7 @@ class WorkforcePipeline:
                 content = content.split("```json")[1].split("```")[0]
             return json.loads(content.strip())
         except Exception:
-            return {"raw_response": content[:2000] if content else ""}
+            return {"raw_response": content if content else ""}
 
     def run_pipeline(
         self,
@@ -216,7 +216,7 @@ class WorkforcePipeline:
                 "elapsed_seconds": round(time.perf_counter() - stage_start, 4),
                 "output": {
                     "num_results": len(retrieved_results),
-                    "results": retrieved_results[:10],
+                    "results": retrieved_results,
                 },
             }
 
@@ -227,16 +227,17 @@ class WorkforcePipeline:
 
             # Prepare context
             chunks_text = ""
-            for i, chunk in enumerate(retrieved_results[:10]):
+            for i, chunk in enumerate(retrieved_results):
                 source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-                content = chunk.get("content", "")[:500]
+                content = chunk.get("content", "")
                 chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
             # Create Workforce with general-purpose workers. The important
             # difference from the fixed workflow is that every worker receives
             # the same big objective and context, and Workforce owns decomposition.
             model_name = global_model or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
-            default_model = _create_model(model_name, self.api_key, self.platform)
+            # Pass None for api_key/platform so _create_model can resolve correct provider
+            default_model = _create_model(model_name, None, None)
             worker_count = max(1, min(num_judges, 3))
 
             workforce = Workforce(
@@ -253,7 +254,7 @@ class WorkforcePipeline:
                 ),
                 model=_create_model(
                     stage_models.get("analyst", model_name),
-                    self.api_key, self.platform
+                    None, None
                 ),
             )
             self.worker_infos.append(WorkerInfo(
@@ -276,7 +277,7 @@ class WorkforcePipeline:
                     ),
                     model=_create_model(
                         stage_models.get("reviewer", model_name),
-                        self.api_key, self.platform
+                        None, None
                     ),
                 )
                 self.worker_infos.append(WorkerInfo(
@@ -299,7 +300,7 @@ class WorkforcePipeline:
                     ),
                     model=_create_model(
                         stage_models.get("writer", model_name),
-                        self.api_key, self.platform
+                        None, None
                     ),
                 )
                 self.worker_infos.append(WorkerInfo(
@@ -376,7 +377,7 @@ Return JSON only. Do not include markdown fences."""
                     else:
                         parsed = task_result
                 else:
-                    parsed = {"raw_result": str(raw_result)[:2000]}
+                    parsed = {"raw_result": str(raw_result)}
             else:
                 parsed = {"note": "No result returned"}
 
@@ -393,7 +394,7 @@ Return JSON only. Do not include markdown fences."""
             # Final result
             results["success"] = True
             artifacts = parsed.get("artifacts", {})
-            final_report = parsed.get("final_report") or artifacts.get("summary") or str(parsed)[:2000]
+            final_report = parsed.get("final_report") or artifacts.get("summary") or str(parsed)
             results["plan"] = parsed.get("plan", [])
             results["artifacts"] = artifacts
             results["final_report"] = final_report

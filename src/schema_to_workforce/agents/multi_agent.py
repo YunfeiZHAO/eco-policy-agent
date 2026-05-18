@@ -12,6 +12,7 @@ This module implements a 6-stage multi-agent workflow:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -29,6 +30,7 @@ from camel.types import ModelPlatformType, ModelType, RoleType
 
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
+from schema_to_workforce.utils.llm_response import extract_json_from_llm, normalize_judge_result
 from schema_to_workforce.utils.model_utils import create_model, detect_platform_and_key
 
 
@@ -104,7 +106,7 @@ Respond in JSON format:
         chunks_text = ""
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            content = chunk.get("content", "")[:500]
+            content = chunk.get("content", "")
             chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
         prompt = f"""Query: {query}
@@ -117,8 +119,6 @@ Provide scores and key points for each chunk, and an overall assessment."""
 
         response = self.agent.step(prompt)
         try:
-            import json
-            # Try to extract JSON from the response
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
@@ -176,7 +176,7 @@ Respond in JSON format:
         chunks_text = ""
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            content = chunk.get("content", "")[:600]
+            content = chunk.get("content", "")
             chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
         prompt = f"""Query: {query}
@@ -189,7 +189,6 @@ Provide a comprehensive context resolution that will help answer the query accur
 
         response = self.agent.step(prompt)
         try:
-            import json
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
@@ -199,12 +198,20 @@ Provide a comprehensive context resolution that will help answer the query accur
                 "scope": {"geographic": [], "temporal": "", "entities": []},
                 "exceptions": [],
                 "cross_references": [],
-                "enriched_context": chunks_text[:1000],
+                "enriched_context": chunks_text,
             }
 
 
 class JudgeAgent:
     """Individual judge agent that evaluates specific aspects of the policy analysis."""
+
+    JUDGE_JSON_SCHEMA = """
+Respond with valid JSON only (no markdown fences required, but allowed):
+{
+    "score": 0.0-1.0,
+    "feedback": "detailed evaluation (put narrative here, not the issues list)",
+    "issues": ["up to 5 concise issues, each under 240 characters"]
+}"""
 
     JUDGE_PROMPTS = {
         "accuracy": """You are Judge Agent 1: Factual Accuracy Evaluator.
@@ -221,6 +228,16 @@ Identify: Compliance gaps, misinterpretations of requirements, or missing consid
 Evaluate whether the analysis covers all relevant aspects of the query.
 Score: 0-1 for completeness.
 Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.""",
+
+        "consistency": """You are Judge Agent 4: Consistency Reviewer.
+Evaluate whether the analysis is internally consistent and coherent across sections.
+Score: 0-1 for consistency.
+Identify: Contradictions, conflicting claims, or logical gaps.""",
+
+        "relevance": """You are Judge Agent 5: Relevance Reviewer.
+Evaluate whether the analysis directly addresses the query with appropriate focus.
+Score: 0-1 for relevance.
+Identify: Off-topic content, missing key query aspects, or insufficient focus.""",
     }
 
     # Removed old __init__ with 'platform' argument
@@ -231,38 +248,34 @@ Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.""
             role_name=f"Judge Agent ({judge_type})",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
-            content=self.JUDGE_PROMPTS.get(judge_type, self.JUDGE_PROMPTS["accuracy"]),
+            content=self.JUDGE_PROMPTS.get(judge_type, self.JUDGE_PROMPTS["accuracy"]) + self.JUDGE_JSON_SCHEMA,
         )
         self.agent = ChatAgent(system_message=system_message, model=self.model)
-
 
     def evaluate(self, query: str, context: dict, scope_context: dict) -> dict:
         """Evaluate a specific aspect of the policy analysis."""
         prompt = f"""Query: {query}
 
 Context from Documents:
-{str(context)[:2000]}
+{str(context)}
 
 Scope & Context Resolution:
-{str(scope_context)[:1000]}
+{str(scope_context)}
 
 Evaluate the analysis based on your specific criteria.
-Provide a score (0-1) and detailed feedback."""
+Provide a score (0-1) and detailed feedback in the required JSON format."""
 
         response = self.agent.step(prompt)
-        try:
-            import json
-            content = response.msg.content
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0]
-            return json.loads(content.strip())
-        except Exception:
-            return {
-                "judge_type": self.judge_type,
-                "score": 0.7,
-                "feedback": response.msg.content[:500],
-                "issues": [],
-            }
+        raw = response.msg.content or ""
+        parsed = extract_json_from_llm(raw)
+        if isinstance(parsed, dict):
+            return normalize_judge_result(parsed, raw, self.judge_type)
+
+        if parsed is not None:
+            logger.warning("Judge %s returned non-object JSON: %s", self.judge_type, type(parsed).__name__)
+
+        logger.debug("Judge %s using markdown fallback parsing", self.judge_type)
+        return normalize_judge_result(None, raw, self.judge_type)
 
 
 class ResultAgent:
@@ -308,8 +321,7 @@ Respond in JSON format:
         judges_text = ""
         for result in judge_results:
             judges_text += f"\n--- {result.get('judge_type', 'unknown')} ---\n"
-            judges_text += f"Score: {result.get('score', 0)}\n"
-            judges_text += f"Feedback: {result.get('feedback', '')[:300]}\n"
+            judges_text += json.dumps(result, indent=2, default=str) + "\n"
 
         prompt = f"""Query: {query}
 
@@ -317,22 +329,22 @@ Judge Agent Results:
 {judges_text}
 
 Original Context:
-{str(context)[:1500]}
+{str(context)}
 
 Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations."""
 
         response = self.agent.step(prompt)
         try:
-            import json
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
             return json.loads(content.strip())
         except Exception:
+            logger.error(f"Error aggregating results: {traceback.format_exc()}")
             return {
-                "overall_score": 0.7,
+                "overall_score": None,
                 "metrics": {},
-                "answer": response.msg.content[:1000],
+                "answer": response.msg.content,
                 "evidence": [],
                 "citations": [],
             }
@@ -381,17 +393,16 @@ Respond in JSON format:
 Result to Validate:
 Answer: {result.get('answer', 'No answer provided')}
 Overall Score: {result.get('overall_score', 0)}
-Metrics: {str(result.get('metrics', {}))[:500]}
+Metrics: {result.get('metrics', {})}
 
 Evidence:
-{str(evidence)[:1000]}
+{evidence}
 
 Perform a thorough peer review of this analysis.
 Assess confidence and identify any issues."""
 
         response = self.agent.step(prompt)
         try:
-            import json
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
@@ -525,15 +536,15 @@ class MultiAgentPipeline:
                 "elapsed_seconds": retriever_elapsed,
                 "output": {
                     "num_results": len(retrieved_results),
-                    "results": retrieved_results[:10],  # Limit results
+                    "results": retrieved_results,
                 },
             }
-            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results)})
+            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["resolver"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["judges"] = {"status": "skipped", "output": {"reason": "No results"}}
+                results["stages"]["judges"] = {"status": "skipped", "output": [], "model": []}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
                 # Mark remaining steps as skipped
@@ -548,15 +559,17 @@ class MultiAgentPipeline:
             stage_start = time.perf_counter()
             _track_step(2, "running")
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
-            relevance_agent = RelevanceAgent(relevance_model, self.api_key, self.model_platform)
+            # Pass None for api_key when using explicit model so create_model can resolve correct provider key
+            relevance_agent = RelevanceAgent(relevance_model, None, None)
             relevance_result = relevance_agent.evaluate(query, retrieved_results)
             relevance_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["relevance"] = {
                 "status": "done",
                 "elapsed_seconds": relevance_elapsed,
                 "output": relevance_result,
+                "model": relevance_model,
             }
-            _track_step(2, "done", relevance_elapsed)
+            _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
 
             # Stage 3: Scope & Context Resolver (create with configured model)
             stage_start = time.perf_counter()
@@ -572,15 +585,16 @@ class MultiAgentPipeline:
                 relevant_chunks = retrieved_results[:top_k]
 
             resolver_model = self._resolve_model("resolver", global_model, stage_models)
-            resolver_agent = ScopeContextResolver(resolver_model, self.api_key, self.model_platform)
+            resolver_agent = ScopeContextResolver(resolver_model, None, None)
             resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
             resolver_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["resolver"] = {
                 "status": "done",
                 "elapsed_seconds": resolver_elapsed,
                 "output": resolver_result,
+                "model": resolver_model,
             }
-            _track_step(3, "done", resolver_elapsed)
+            _track_step(3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
 
             # Stage 4: Judge Agents (dynamic count, configurable models)
             stage_start = time.perf_counter()
@@ -594,7 +608,7 @@ class MultiAgentPipeline:
             # Define judge types (cycle through these for scalable judges)
             judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
             judge_results = []
-            judge_output = {}
+            judge_models_used: list[str] = []
 
             for i in range(num_judges):
                 judge_type = judge_types[i % len(judge_types)]
@@ -604,46 +618,59 @@ class MultiAgentPipeline:
                 else:
                     judge_model = self._resolve_model("judges", global_model, stage_models)
 
-                judge_agent = JudgeAgent(judge_type, judge_model, self.api_key, self.model_platform)
+                judge_models_used.append(judge_model)
+                judge_agent = JudgeAgent(judge_type, judge_model, None, None)
                 judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
-                judge_results.append(judge_result)
-                judge_output[f"{judge_type}_{i}" if i >= 3 else judge_type] = judge_result
+                judge_results.append({
+                    **judge_result,
+                    "judge_type": judge_result.get("judge_type", judge_type),
+                    "model": judge_model,
+                    "index": i,
+                })
 
             judges_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["judges"] = {
                 "status": "done",
                 "elapsed_seconds": judges_elapsed,
-                "output": judge_output,
+                "output": judge_results,
+                "model": judge_models_used,
+                "num_judges": num_judges,
             }
-            _track_step(4, "done", judges_elapsed, {"num_judges": len(judge_results)})
+            _track_step(4, "done", judges_elapsed, {
+                "output": judge_results,
+                "models": judge_models_used,
+                "num_judges": num_judges,
+            })
 
             # Stage 5: Result Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
-            result_agent = ResultAgent(result_model, self.api_key, self.model_platform)
+            result_agent = ResultAgent(result_model, None, None)
             result_data = result_agent.aggregate(query, judge_results, judge_context)
             result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
                 "status": "done",
                 "elapsed_seconds": result_elapsed,
                 "output": result_data,
+                "model": result_model,
             }
-            _track_step(5, "done", result_elapsed)
+            _track_step(5, "done", result_elapsed, {**result_data, "_model": result_model})
 
             # Stage 6: Validation Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(6, "running")
             validation_model = self._resolve_model("validation", global_model, stage_models)
-            validation_agent = ValidationAgent(validation_model, self.api_key, self.model_platform)
+            validation_agent = ValidationAgent(validation_model, None, None)
             validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
             validation_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["validation"] = {
                 "status": "done",
                 "elapsed_seconds": validation_elapsed,
                 "output": validation_result,
+                "model": validation_model,
             }
-            _track_step(6, "done", validation_elapsed)
+            _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
 
             # Final result
             results["success"] = True
@@ -651,6 +678,11 @@ class MultiAgentPipeline:
             results["confidence"] = validation_result.get("confidence", result_data.get("overall_score", 0.5))
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
+            results["metadata"] = {
+                "global_model": global_model or self._resolve_model("default", global_model, stage_models),
+                "stage_models": stage_models or {},
+                "num_judges": num_judges,
+            }
             if run_id:
                 results["run_id"] = run_id
                 complete_workflow_run(run_id, results)

@@ -51,10 +51,12 @@ app = FastAPI(
 # CORS — allow the Vue dev server and production builds
 # Set CORS_ORIGINS env var for production (comma-separated), e.g. "https://app.example.com,https://admin.example.com"
 _cors_origins = os.getenv("CORS_ORIGINS", "*").split(",")
+# When origins is "*", credentials must be False (browser security policy)
+_allow_credentials = "*" not in _cors_origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_credentials=True,
+    allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -144,9 +146,9 @@ def health():
 @app.get("/api/models", tags=["system"])
 def get_available_models():
     """Return available LLM models grouped by provider."""
-    from schema_to_workforce.backend.deps import _detect_platform_and_key
+    from schema_to_workforce.utils.model_utils import detect_platform_and_key
 
-    platform, default_model, _, _ = _detect_platform_and_key()
+    platform, default_model, _, _ = detect_platform_and_key()
     provider = None
     if platform is not None:
         provider = platform.value if hasattr(platform, "value") else str(platform)
@@ -158,6 +160,68 @@ def get_available_models():
         if default_model
         else None,
         "models": LLM_MODELS,
+    }
+
+
+# ── Provider management ──────────────────────────────────────────────────────
+
+
+@app.get("/api/providers", tags=["providers"])
+def list_providers():
+    """List all configured providers with their status."""
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
+
+    registry = get_provider_registry()
+    return [
+        {
+            "name": p.name,
+            "display_name": p.display_name,
+            "platform": p.platform,
+            "configured": p.is_configured(),
+            "enabled": p.enabled,
+            "models": p.models,
+        }
+        for p in registry.list_providers()
+    ]
+
+
+@app.get("/api/providers/{name}", tags=["providers"])
+def get_provider(name: str):
+    """Get details of a specific provider."""
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
+
+    registry = get_provider_registry()
+    provider = registry.get_provider(name)
+    if not provider:
+        raise HTTPException(status_code=404, detail=f"Provider '{name}' not found")
+    return {
+        "name": provider.name,
+        "display_name": provider.display_name,
+        "platform": provider.platform,
+        "api_key_env": provider.api_key_env,
+        "base_url_env": provider.base_url_env,
+        "default_base_url": provider.default_base_url,
+        "configured": provider.is_configured(),
+        "enabled": provider.enabled,
+        "models": provider.models,
+    }
+
+
+@app.put("/api/providers/{name}", tags=["providers"])
+def update_provider(name: str, updates: dict):
+    """Update provider configuration (e.g., enable/disable)."""
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
+
+    registry = get_provider_registry()
+    allowed_fields = {"enabled", "display_name"}
+    filtered = {k: v for k, v in updates.items() if k in allowed_fields}
+    provider = registry.update_provider(name, **filtered)
+    if not provider:
+        raise HTTPException(status_code=404, detail=f"Provider '{name}' not found")
+    return {
+        "name": provider.name,
+        "display_name": provider.display_name,
+        "enabled": provider.enabled,
     }
 
 
