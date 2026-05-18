@@ -45,7 +45,13 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
     The pipeline runs in a background thread, allowing the frontend
     to poll for step-by-step status updates.
     """
-    pipeline = get_or_create_multi_agent_pipeline(db_id)
+    try:
+        pipeline = get_or_create_multi_agent_pipeline(db_id)
+    except (ImportError, ModuleNotFoundError) as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Workflow unavailable: missing dependency ({e}). Try rebuilding the Docker image."
+        )
     run = create_workflow_run(db_id, req.query)
 
     def _run_in_background():
@@ -81,7 +87,13 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
 @router.post("/run")
 def run_workflow(db_id: str, req: WorkflowRunRequest):
     """Run the full multi-agent workflow pipeline."""
-    pipeline = get_or_create_multi_agent_pipeline(db_id)
+    try:
+        pipeline = get_or_create_multi_agent_pipeline(db_id)
+    except (ImportError, ModuleNotFoundError) as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Workflow unavailable: missing dependency ({e}). Try rebuilding the Docker image."
+        )
 
     # Create a workflow run for step tracking
     run = create_workflow_run(db_id, req.query)
@@ -139,6 +151,7 @@ def get_run_status(db_id: str, run_id: str):
             }
             for step_num, step in run.steps.items()
         },
+        "final_result": run.final_result,
     }
 
 

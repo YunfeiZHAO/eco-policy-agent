@@ -528,7 +528,7 @@ class MultiAgentPipeline:
                     "results": retrieved_results[:10],  # Limit results
                 },
             }
-            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results)})
+            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results[:10]})
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
@@ -548,15 +548,17 @@ class MultiAgentPipeline:
             stage_start = time.perf_counter()
             _track_step(2, "running")
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
-            relevance_agent = RelevanceAgent(relevance_model, self.api_key, self.model_platform)
+            # Pass None for api_key when using explicit model so create_model can resolve correct provider key
+            relevance_agent = RelevanceAgent(relevance_model, None, None)
             relevance_result = relevance_agent.evaluate(query, retrieved_results)
             relevance_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["relevance"] = {
                 "status": "done",
                 "elapsed_seconds": relevance_elapsed,
                 "output": relevance_result,
+                "model": relevance_model,
             }
-            _track_step(2, "done", relevance_elapsed)
+            _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
 
             # Stage 3: Scope & Context Resolver (create with configured model)
             stage_start = time.perf_counter()
@@ -572,15 +574,16 @@ class MultiAgentPipeline:
                 relevant_chunks = retrieved_results[:top_k]
 
             resolver_model = self._resolve_model("resolver", global_model, stage_models)
-            resolver_agent = ScopeContextResolver(resolver_model, self.api_key, self.model_platform)
+            resolver_agent = ScopeContextResolver(resolver_model, None, None)
             resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
             resolver_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["resolver"] = {
                 "status": "done",
                 "elapsed_seconds": resolver_elapsed,
                 "output": resolver_result,
+                "model": resolver_model,
             }
-            _track_step(3, "done", resolver_elapsed)
+            _track_step(3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
 
             # Stage 4: Judge Agents (dynamic count, configurable models)
             stage_start = time.perf_counter()
@@ -604,7 +607,7 @@ class MultiAgentPipeline:
                 else:
                     judge_model = self._resolve_model("judges", global_model, stage_models)
 
-                judge_agent = JudgeAgent(judge_type, judge_model, self.api_key, self.model_platform)
+                judge_agent = JudgeAgent(judge_type, judge_model, None, None)
                 judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
                 judge_results.append(judge_result)
                 judge_output[f"{judge_type}_{i}" if i >= 3 else judge_type] = judge_result
@@ -614,36 +617,40 @@ class MultiAgentPipeline:
                 "status": "done",
                 "elapsed_seconds": judges_elapsed,
                 "output": judge_output,
+                "model": judge_model,  # Last judge's model (all use same unless judge_models specified)
+                "num_judges": num_judges,
             }
-            _track_step(4, "done", judges_elapsed, {"num_judges": len(judge_results)})
+            _track_step(4, "done", judges_elapsed, {**judge_output, "_model": judge_model, "_num_judges": num_judges})
 
             # Stage 5: Result Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
-            result_agent = ResultAgent(result_model, self.api_key, self.model_platform)
+            result_agent = ResultAgent(result_model, None, None)
             result_data = result_agent.aggregate(query, judge_results, judge_context)
             result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
                 "status": "done",
                 "elapsed_seconds": result_elapsed,
                 "output": result_data,
+                "model": result_model,
             }
-            _track_step(5, "done", result_elapsed)
+            _track_step(5, "done", result_elapsed, {**result_data, "_model": result_model})
 
             # Stage 6: Validation Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(6, "running")
             validation_model = self._resolve_model("validation", global_model, stage_models)
-            validation_agent = ValidationAgent(validation_model, self.api_key, self.model_platform)
+            validation_agent = ValidationAgent(validation_model, None, None)
             validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
             validation_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["validation"] = {
                 "status": "done",
                 "elapsed_seconds": validation_elapsed,
                 "output": validation_result,
+                "model": validation_model,
             }
-            _track_step(6, "done", validation_elapsed)
+            _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
 
             # Final result
             results["success"] = True
@@ -651,6 +658,11 @@ class MultiAgentPipeline:
             results["confidence"] = validation_result.get("confidence", result_data.get("overall_score", 0.5))
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
+            results["metadata"] = {
+                "global_model": global_model or self._resolve_model("default", global_model, stage_models),
+                "stage_models": stage_models or {},
+                "num_judges": num_judges,
+            }
             if run_id:
                 results["run_id"] = run_id
                 complete_workflow_run(run_id, results)

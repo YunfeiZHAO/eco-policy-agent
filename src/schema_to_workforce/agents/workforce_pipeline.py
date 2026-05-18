@@ -142,7 +142,7 @@ class WorkforcePipeline:
 
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
         self.rag_pipeline = rag_pipeline
-        self.platform, detected_key = _get_model_and_platform()
+        self.platform, detected_key, self.base_url = _get_model_and_platform()
         self.api_key = api_key or detected_key or ""
         self.worker_infos: list[WorkerInfo] = []
 
@@ -236,7 +236,8 @@ class WorkforcePipeline:
             # difference from the fixed workflow is that every worker receives
             # the same big objective and context, and Workforce owns decomposition.
             model_name = global_model or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
-            default_model = _create_model(model_name, self.api_key, self.platform)
+            # Pass None for api_key/platform so _create_model can resolve correct provider
+            default_model = _create_model(model_name, None, None)
             worker_count = max(1, min(num_judges, 3))
 
             workforce = Workforce(
@@ -253,7 +254,7 @@ class WorkforcePipeline:
                 ),
                 model=_create_model(
                     stage_models.get("analyst", model_name),
-                    self.api_key, self.platform
+                    None, None
                 ),
             )
             self.worker_infos.append(WorkerInfo(
@@ -276,7 +277,7 @@ class WorkforcePipeline:
                     ),
                     model=_create_model(
                         stage_models.get("reviewer", model_name),
-                        self.api_key, self.platform
+                        None, None
                     ),
                 )
                 self.worker_infos.append(WorkerInfo(
@@ -299,7 +300,7 @@ class WorkforcePipeline:
                     ),
                     model=_create_model(
                         stage_models.get("writer", model_name),
-                        self.api_key, self.platform
+                        None, None
                     ),
                 )
                 self.worker_infos.append(WorkerInfo(

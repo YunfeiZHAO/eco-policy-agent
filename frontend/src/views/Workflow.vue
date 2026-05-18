@@ -307,8 +307,69 @@
 
       <!-- Right: Side Panel -->
       <div class="side-panel">
+        <!-- Final Result -->
+        <n-card v-if="workflowRun?.final_result?.final_answer" title="Final Answer" size="small">
+          <div class="final-answer-content">
+            <n-text style="font-size: 13px; line-height: 1.6; white-space: pre-wrap">
+              {{ workflowRun.final_result.final_answer }}
+            </n-text>
+
+            <!-- Confidence Score -->
+            <div v-if="workflowRun.final_result.confidence != null" style="margin-top: 12px">
+              <n-space align="center" :size="8">
+                <n-text depth="3" style="font-size: 12px">Confidence:</n-text>
+                <n-progress
+                  type="line"
+                  :percentage="Math.round(workflowRun.final_result.confidence * 100)"
+                  :border-radius="4"
+                  :height="6"
+                  :show-indicator="false"
+                  style="width: 80px"
+                  :status="workflowRun.final_result.confidence >= 0.7 ? 'success' : workflowRun.final_result.confidence >= 0.4 ? 'warning' : 'error'"
+                />
+                <n-text style="font-size: 12px; font-weight: 600">
+                  {{ Math.round(workflowRun.final_result.confidence * 100) }}%
+                </n-text>
+              </n-space>
+            </div>
+
+            <!-- Metadata (model info) -->
+            <div v-if="workflowRun.final_result.metadata" style="margin-top: 12px">
+              <n-divider style="margin: 8px 0" />
+              <n-space vertical :size="4">
+                <n-text depth="3" style="font-size: 11px">
+                  Model: {{ workflowRun.final_result.metadata.global_model || 'Unknown' }}
+                </n-text>
+                <n-text v-if="workflowRun.final_result.metadata.stage_models && Object.keys(workflowRun.final_result.metadata.stage_models).length > 0"
+                  depth="3" style="font-size: 11px">
+                  Stage overrides: {{ Object.keys(workflowRun.final_result.metadata.stage_models).length }}
+                </n-text>
+              </n-space>
+            </div>
+
+            <!-- Evidence/Citations -->
+            <div v-if="workflowRun.final_result.evidence && workflowRun.final_result.evidence.length > 0" style="margin-top: 12px">
+              <n-divider style="margin: 8px 0" />
+              <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 6px">
+                Evidence Sources ({{ workflowRun.final_result.evidence.length }})
+              </n-text>
+              <n-space vertical :size="4">
+                <div v-for="(ev, i) in workflowRun.final_result.evidence.slice(0, 5)" :key="i"
+                  style="padding: 4px 8px; background: var(--n-color-embedded); border-radius: 4px">
+                  <n-text style="font-size: 11px; line-height: 1.4">
+                    {{ typeof ev === 'string' ? ev.substring(0, 120) : (ev.content || ev.text || '').substring(0, 120) }}{{ (typeof ev === 'string' ? ev.length : (ev.content || ev.text || '').length) > 120 ? '...' : '' }}
+                  </n-text>
+                </div>
+                <n-text v-if="workflowRun.final_result.evidence.length > 5" depth="3" style="font-size: 11px">
+                  +{{ workflowRun.final_result.evidence.length - 5 }} more sources
+                </n-text>
+              </n-space>
+            </div>
+          </div>
+        </n-card>
+
         <!-- Execution Log -->
-        <n-card title="Execution Log" size="small">
+        <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer ? 'margin-top: 12px' : ''">
           <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
             <n-text depth="3" style="font-size: 12px">No activity yet</n-text>
           </div>
@@ -809,6 +870,11 @@ function formatStageOutput(stepId, stage) {
   flex-shrink: 0;
   position: sticky;
   top: 0;
+}
+
+.final-answer-content {
+  max-height: 400px;
+  overflow-y: auto;
 }
 
 /* Pipeline flow */

@@ -60,7 +60,7 @@ PRESET_PROVIDERS: list[dict[str, Any]] = [
         "platform": "minimax",  # Official CamelAI support
         "api_key_env": "MINIMAX_API_KEY",
         "base_url_env": "MINIMAX_BASE_URL",
-        "default_base_url": "https://api.minimax.io/chat/completions",
+        "default_base_url": "https://api.minimax.io",
         "models": {
             "MINIMAX_M2_7": "M2.7",
             "MINIMAX_M2_5": "M2.5",
