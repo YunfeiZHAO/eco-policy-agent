@@ -50,6 +50,7 @@ async function upload(path, files) {
 export const listDatabases = () => request('GET', '/api/databases')
 export const createDatabase = (data) => request('POST', '/api/databases', data)
 export const getDatabase = (id) => request('GET', `/api/databases/${id}`)
+export const updateDatabase = (id, data) => request('PATCH', `/api/databases/${id}`, data)
 export const deleteDatabase = (id) => request('DELETE', `/api/databases/${id}`)
 export const getDatabaseStats = (id) => request('GET', `/api/databases/${id}/stats`)
 export const indexDocuments = (id, files) => upload(`/api/databases/${id}/index`, files)

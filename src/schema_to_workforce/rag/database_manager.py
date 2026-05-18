@@ -29,12 +29,16 @@ class DatabaseConfig:
     chunk_overlap: int
     use_enhanced: bool
     description: str = ""
+    default_model: str | None = None  # Per-database default LLM model
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DatabaseConfig":
+        # Handle backward compatibility - default_model may not exist in old configs
+        if "default_model" not in data:
+            data["default_model"] = None
         return cls(**data)
 
 
@@ -50,12 +54,19 @@ class QueryRecord:
     results: list[dict[str, Any]]
     annotations: dict[str, bool]  # result_id -> is_good
     llm_response: str | None = None  # LLM-generated answer
+    model_name: str | None = None  # Model used for LLM response
+    model_endpoint: str | None = None  # Endpoint used (e.g., "xiaomimimo.com")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "QueryRecord":
+        # Handle backward compatibility
+        if "model_name" not in data:
+            data["model_name"] = None
+        if "model_endpoint" not in data:
+            data["model_endpoint"] = None
         return cls(**data)
 
 
@@ -111,6 +122,33 @@ class DatabaseManager:
     def get_database(self, db_id: str) -> DatabaseConfig | None:
         """Get a database configuration by ID."""
         return self.registry.get(db_id)
+
+    def update_database(self, db_id: str, **kwargs) -> DatabaseConfig | None:
+        """Update database configuration.
+
+        Args:
+            db_id: Database ID to update
+            **kwargs: Fields to update (e.g., default_model="mimo-v2.5")
+
+        Returns:
+            Updated config or None if not found
+        """
+        if db_id not in self.registry:
+            return None
+
+        config = self.registry[db_id]
+        for key, value in kwargs.items():
+            if hasattr(config, key):
+                setattr(config, key, value)
+
+        # Save to disk
+        db_path = self.base_path / db_id
+        config_path = db_path / "config.json"
+        with open(config_path, "w") as f:
+            json.dump(config.to_dict(), f, indent=2)
+
+        self._save_registry()
+        return config
 
     def database_exists(self, db_id: str) -> bool:
         """Check if a database exists."""
