@@ -78,33 +78,20 @@ def create_model(
         elif platform == ModelPlatformType.ANTHROPIC:
             base_url = os.getenv("MINIMAX_BASE_URL", "https://api.minimax.io/anthropic")
 
-    # Map Camel model names to actual API model names for MiMo/OpenAI
-    # MINIMAX_M2_7 -> mimo-v2.5 for MiMo OpenAI endpoint
-    actual_model_name = model_name
-    if platform == ModelPlatformType.OPENAI and base_url and "xiaomimimo" in base_url:
-        minimax_to_mimo = {
-            "MINIMAX_M2_7": "mimo-v2.5",
-            "MINIMAX_M2_7_HIGHSPEED": "mimo-v2.5",
-            "MINIMAX_M2_1": "mimo-v2.5",
-            "MINIMAX_M2_1_LIGHTNING": "mimo-v2.5",
-            "MINIMAX_M2": "mimo-v2.5",
-        }
-        actual_model_name = minimax_to_mimo.get(model_name, model_name)
-
     # Try to use as Camel ModelType enum, otherwise use raw string
+    # Custom models (like "mimo-v2.5") are passed directly as strings
     try:
-        model_type = ModelType(actual_model_name)
+        model_type = ModelType(model_name)
         kwargs = {
             "model_platform": platform,
             "model_type": model_type,
             "api_key": api_key,
         }
     except ValueError:
-        # For custom model names (like "mimo-v2.5"), use string directly
-        # CamelAI supports this via model_type parameter
+        # For custom model names, use string directly
         kwargs = {
             "model_platform": platform,
-            "model_type": actual_model_name,
+            "model_type": model_name,
             "api_key": api_key,
         }
 
