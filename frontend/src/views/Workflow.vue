@@ -20,16 +20,15 @@
       <!-- Global Model Selector -->
       <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">
         <n-gi>
-          <n-form-item label="Global Model" label-placement="left" size="small" style="min-width: 250px">
+          <n-form-item label="Global Model" label-placement="left" size="small">
             <n-select
               v-model:value="globalModel"
               :options="modelOptions"
               size="small"
               clearable
-              placeholder="Use API default"
-              :disabled="running"
+              :placeholder="initLoading ? 'Loading...' : 'Use API default'"
+              :disabled="running || initLoading"
               :consistent-menu-width="false"
-              style="min-width: 200px"
             />
           </n-form-item>
         </n-gi>
@@ -368,6 +367,7 @@ let pollTimer = null
 
 // Init
 const initError = ref('')
+const initLoading = ref(true)
 const features = ref({ enhanced: false })
 
 // Retriever config
@@ -534,6 +534,8 @@ onMounted(async () => {
     }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
+  } finally {
+    initLoading.value = false
   }
 })
 

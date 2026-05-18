@@ -19,18 +19,17 @@
         @keydown.meta.enter="onRun"
       />
       <!-- Config Row -->
-      <n-grid :cols="4" :x-gap="12" style="margin-top: 8px">
-        <n-gi>
-          <n-form-item label="Global Model" label-placement="left" size="small" style="min-width: 250px">
+      <n-grid :cols="5" :x-gap="12" style="margin-top: 8px">
+        <n-gi :span="2">
+          <n-form-item label="Global Model" label-placement="left" size="small">
             <n-select
               v-model:value="globalModel"
               :options="modelOptions"
               size="small"
               clearable
-              placeholder="Use API default"
-              :disabled="running"
+              :placeholder="initLoading ? 'Loading...' : 'Use API default'"
+              :disabled="running || initLoading"
               :consistent-menu-width="false"
-              style="min-width: 200px"
             />
           </n-form-item>
         </n-gi>
@@ -41,7 +40,7 @@
               :min="1"
               :max="3"
               size="small"
-              style="width: 100%"
+              style="width: 70px"
               :disabled="running"
             />
           </n-form-item>
@@ -279,6 +278,7 @@ const pipelineStatus = computed(() => {
 
 // Execution log
 const logs = ref([])
+const initLoading = ref(true)
 
 // Init
 onMounted(async () => {
@@ -299,6 +299,8 @@ onMounted(async () => {
     }
   } catch (e) {
     initError.value = `Failed to load models: ${e.message}`
+  } finally {
+    initLoading.value = false
   }
 })
 
