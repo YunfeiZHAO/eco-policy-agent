@@ -26,8 +26,8 @@
               :options="modelOptions"
               size="small"
               clearable
-              :placeholder="initLoading ? 'Loading...' : 'Use API default'"
-              :disabled="running || initLoading"
+              placeholder="Use API default"
+              :disabled="running"
               :consistent-menu-width="false"
             />
           </n-form-item>
