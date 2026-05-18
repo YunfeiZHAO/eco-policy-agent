@@ -30,6 +30,7 @@ from camel.types import ModelPlatformType, ModelType, RoleType
 
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
+from schema_to_workforce.utils.llm_response import extract_json_from_llm, normalize_judge_result
 from schema_to_workforce.utils.model_utils import create_model, detect_platform_and_key
 
 
@@ -118,8 +119,6 @@ Provide scores and key points for each chunk, and an overall assessment."""
 
         response = self.agent.step(prompt)
         try:
-            import json
-            # Try to extract JSON from the response
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
@@ -190,7 +189,6 @@ Provide a comprehensive context resolution that will help answer the query accur
 
         response = self.agent.step(prompt)
         try:
-            import json
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
@@ -207,6 +205,14 @@ Provide a comprehensive context resolution that will help answer the query accur
 class JudgeAgent:
     """Individual judge agent that evaluates specific aspects of the policy analysis."""
 
+    JUDGE_JSON_SCHEMA = """
+Respond with valid JSON only (no markdown fences required, but allowed):
+{
+    "score": 0.0-1.0,
+    "feedback": "detailed evaluation (put narrative here, not the issues list)",
+    "issues": ["up to 5 concise issues, each under 240 characters"]
+}"""
+
     JUDGE_PROMPTS = {
         "accuracy": """You are Judge Agent 1: Factual Accuracy Evaluator.
 Evaluate whether the analysis is factually accurate based on the provided documents.
@@ -222,6 +228,16 @@ Identify: Compliance gaps, misinterpretations of requirements, or missing consid
 Evaluate whether the analysis covers all relevant aspects of the query.
 Score: 0-1 for completeness.
 Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.""",
+
+        "consistency": """You are Judge Agent 4: Consistency Reviewer.
+Evaluate whether the analysis is internally consistent and coherent across sections.
+Score: 0-1 for consistency.
+Identify: Contradictions, conflicting claims, or logical gaps.""",
+
+        "relevance": """You are Judge Agent 5: Relevance Reviewer.
+Evaluate whether the analysis directly addresses the query with appropriate focus.
+Score: 0-1 for relevance.
+Identify: Off-topic content, missing key query aspects, or insufficient focus.""",
     }
 
     # Removed old __init__ with 'platform' argument
@@ -232,10 +248,9 @@ Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.""
             role_name=f"Judge Agent ({judge_type})",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
-            content=self.JUDGE_PROMPTS.get(judge_type, self.JUDGE_PROMPTS["accuracy"]),
+            content=self.JUDGE_PROMPTS.get(judge_type, self.JUDGE_PROMPTS["accuracy"]) + self.JUDGE_JSON_SCHEMA,
         )
         self.agent = ChatAgent(system_message=system_message, model=self.model)
-
 
     def evaluate(self, query: str, context: dict, scope_context: dict) -> dict:
         """Evaluate a specific aspect of the policy analysis."""
@@ -248,23 +263,19 @@ Scope & Context Resolution:
 {str(scope_context)}
 
 Evaluate the analysis based on your specific criteria.
-Provide a score (0-1) and detailed feedback."""
+Provide a score (0-1) and detailed feedback in the required JSON format."""
 
         response = self.agent.step(prompt)
-        try:
-            import json
-            content = response.msg.content
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0]
-            return json.loads(content.strip())
-        except Exception:
-            logger.error(f"Error evaluating judge: {traceback.format_exc()}")
-            return {
-                "judge_type": self.judge_type,
-                "score": None,
-                "feedback": response.msg.content,
-                "issues": [],
-            }
+        raw = response.msg.content or ""
+        parsed = extract_json_from_llm(raw)
+        if isinstance(parsed, dict):
+            return normalize_judge_result(parsed, raw, self.judge_type)
+
+        if parsed is not None:
+            logger.warning("Judge %s returned non-object JSON: %s", self.judge_type, type(parsed).__name__)
+
+        logger.debug("Judge %s using markdown fallback parsing", self.judge_type)
+        return normalize_judge_result(None, raw, self.judge_type)
 
 
 class ResultAgent:
@@ -324,7 +335,6 @@ Aggregate these judge evaluations into a final comprehensive answer with support
 
         response = self.agent.step(prompt)
         try:
-            import json
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]
@@ -393,7 +403,6 @@ Assess confidence and identify any issues."""
 
         response = self.agent.step(prompt)
         try:
-            import json
             content = response.msg.content
             if "```json" in content:
                 content = content.split("```json")[1].split("```")[0]

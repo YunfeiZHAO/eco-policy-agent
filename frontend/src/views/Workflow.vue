@@ -314,11 +314,21 @@
                           {{ getJudgeBody(judgeResult) }}
                         </n-text>
                       </div>
-                      <n-space v-if="judgeResult.issues?.length" vertical :size="4" style="margin-top: 8px">
-                        <n-text depth="3" style="font-size: 11px">Issues</n-text>
-                        <n-tag v-for="(issue, j) in judgeResult.issues" :key="j" size="small" type="warning">
-                          {{ typeof issue === 'string' ? issue : JSON.stringify(issue) }}
+                      <n-space v-if="judgeResult.issues?.length" vertical :size="4" style="margin-top: 8px" class="judge-issues">
+                        <n-text depth="3" style="font-size: 11px">
+                          Issues ({{ Math.min(judgeResult.issues.length, maxJudgeIssues) }}{{ judgeResult.issues.length > maxJudgeIssues ? ` of ${judgeResult.issues.length}` : '' }})
+                        </n-text>
+                        <n-tag
+                          v-for="(issue, j) in judgeResult.issues.slice(0, maxJudgeIssues)"
+                          :key="j"
+                          size="small"
+                          type="warning"
+                        >
+                          {{ formatIssue(issue) }}
                         </n-tag>
+                        <n-text v-if="judgeResult.issues.length > maxJudgeIssues" depth="3" style="font-size: 11px">
+                          +{{ judgeResult.issues.length - maxJudgeIssues }} more issues
+                        </n-text>
                       </n-space>
                     </n-card>
                   </n-space>
@@ -682,7 +692,15 @@ function addLog(text, type = 'info') {
   logs.value.push({ time, text, type })
 }
 
-// Judge helpers
+// Judge helpers (keep in sync with utils/llm_response.py)
+const maxJudgeIssues = 5
+const maxIssueLength = 240
+
+function formatIssue(issue) {
+  const text = typeof issue === 'string' ? issue : JSON.stringify(issue)
+  return text.length > maxIssueLength ? text.slice(0, maxIssueLength - 1) + '…' : text
+}
+
 function formatJudgeLabel(judgeType, index) {
   const name = (judgeType || 'unknown').charAt(0).toUpperCase() + (judgeType || 'unknown').slice(1)
   return `Judge #${index + 1} ${name}`
@@ -931,12 +949,14 @@ function formatStageOutput(stepId, stage) {
       return { judges: data.output, models: data.models || [], num_judges: data.num_judges || data.output.length }
     }
     const judges = Object.entries(data)
-      .filter(([key]) => !key.startsWith('_') && key !== 'overall_score')
-      .map(([key, result]) => {
+      .filter(([key]) => !key.startsWith('_') && key !== 'overall_score' && key !== 'output' && key !== 'models' && key !== 'num_judges')
+      .map(([key, result], i) => {
         const parts = key.split('_')
-        return { ...result, judge_type: result.judge_type || parts[0], index: parts.length > 1 ? parseInt(parts[1]) : 0 }
+        const base = typeof result === 'object' && result !== null ? result : { feedback: String(result ?? '') }
+        return { ...base, judge_type: base.judge_type || parts[0], index: parts.length > 1 ? parseInt(parts[1], 10) : i }
       })
-    return { judges, models: data._model ? [data._model] : [], num_judges: data._num_judges || judges.length }
+    const models = Array.isArray(data.models) ? data.models : (data._model ? [data._model] : judges.map(j => j.model).filter(Boolean))
+    return { judges, models, num_judges: data.num_judges || data._num_judges || judges.length }
   }
   return JSON.stringify(data, null, 2)
 }
@@ -1067,6 +1087,11 @@ function formatStageOutput(stepId, stage) {
   max-height: 320px;
   overflow-y: auto;
   margin-top: 4px;
+}
+
+.judge-issues {
+  max-height: 120px;
+  overflow-y: auto;
 }
 
 .retriever-chunk-body {
