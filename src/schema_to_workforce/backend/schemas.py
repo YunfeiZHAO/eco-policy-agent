@@ -21,31 +21,87 @@ CHUNKING_STRATEGIES = {
     "hybrid": "Hybrid - Combine hierarchical and semantic",
 }
 
-LLM_MODELS = {
-    "minimax": {
-        "MINIMAX_M2_7": "MiniMax 2.7 (Fast, 200K context)",
-        "MINIMAX_M2_7_HIGHSPEED": "MiniMax 2.7 HighSpeed (Low latency)",
-        "MINIMAX_M2_1": "MiniMax 2.1 (Balanced)",
-        "MINIMAX_M2_1_LIGHTNING": "MiniMax 2.1 Lightning (Very fast)",
-        "MINIMAX_M2": "MiniMax M2 (General purpose)",
-    },
-    "zhipu": {
-        "GLM_4_AIR": "GLM-4 Air (Balanced)",
-        "GLM_4": "GLM-4 (General Purpose)",
-        "GLM_3_TURBO": "GLM-3 Turbo (Fast)",
-        "GLM_4_PLUS": "GLM-4 Plus (Complex Analysis)",
-    },
-    "openai": {
-        "GPT_4O": "GPT-4o (Latest)",
-        "GPT_4_TURBO": "GPT-4 Turbo",
-        "GPT_3_5_TURBO": "GPT-3.5 Turbo (Fast)",
-        "GPT_4": "GPT-4",
-    },
-    "google": {
-        "GEMINI_2_0_FLASH": "Gemini 2.0 Flash (Fast)",
-        "GEMINI_1_5_PRO": "Gemini 1.5 Pro (Quality)",
-    },
-}
+
+def _get_llm_models() -> dict[str, dict[str, str]]:
+    """Dynamically discover available LLM models from CamelAI."""
+    from camel.types import ModelType
+
+    # Platform detection methods and their display names
+    platforms = {
+        "openai": ("is_openai", "OpenAI"),
+        "minimax": ("is_minimax", "MiniMax"),
+        "zhipu": ("is_zhipuai", "Zhipu"),
+        "google": ("is_gemini", "Google"),
+    }
+
+    # Model name formatting: convert ENUM_NAME to "Readable Name"
+    def format_name(name: str, platform: str) -> str:
+        # Keep GPT prefix for OpenAI, remove others
+        if platform == "openai":
+            name = name.replace("GPT_", "GPT-")
+        elif platform == "zhipu":
+            name = name.replace("GLM_", "GLM-")
+        elif platform == "google":
+            name = name.replace("GEMINI_", "Gemini-")
+        elif platform == "minimax":
+            # Remove MINIMAX_ prefix entirely (platform name already says MiniMax)
+            name = name.replace("MINIMAX_", "")
+
+        # Convert version separators: M2_7 → M2.7, 4_1 → 4.1
+        import re
+        name = re.sub(r'_(\d+)(_|$)', r'.\1', name)
+
+        # Handle 4O → 4o (model version suffixes)
+        name = re.sub(r'(\d)O$', r'\1o', name)
+        name = re.sub(r'(\d)O_', r'\1o_', name)
+
+        # Convert remaining underscores to hyphens for readability
+        name = name.replace("_", "-")
+
+        # Ensure proper capitalization
+        parts = name.split("-")
+        result = []
+        for part in parts:
+            if part.upper() == part and len(part) > 1:
+                # Keep short uppercase parts as-is (GPT, GLM, M2, etc.)
+                if len(part) <= 4:
+                    result.append(part)
+                else:
+                    result.append(part.capitalize())
+            else:
+                result.append(part)
+        return "-".join(result)
+
+    models: dict[str, dict[str, str]] = {}
+
+    for platform_key, (check_attr, display_name) in platforms.items():
+        platform_models: dict[str, str] = {}
+
+        for name in dir(ModelType):
+            if not name.startswith("_") and name.isupper():
+                try:
+                    mt = getattr(ModelType, name)
+                    # Check if this model belongs to this platform
+                    if hasattr(mt, check_attr) and getattr(mt, check_attr):
+                        # Skip DEFAULT and stub models
+                        if name in ("DEFAULT", "STUB"):
+                            continue
+                        # Create display label
+                        formatted = format_name(name, platform_key)
+                        label = f"{display_name} {formatted}"
+                        platform_models[name] = label
+                except Exception:
+                    pass
+
+        if platform_models:
+            # Sort by name
+            models[platform_key] = dict(sorted(platform_models.items()))
+
+    return models
+
+
+# Dynamically load models from CamelAI
+LLM_MODELS = _get_llm_models()
 
 
 # ── Workflow ──────────────────────────────────────────────────────────────────
