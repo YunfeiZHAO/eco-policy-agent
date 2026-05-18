@@ -261,7 +261,7 @@
                   </n-text>
                   <n-space vertical :size="8">
                     <n-card
-                      v-for="(r, j) in step.output.results.slice(0, 5)"
+                      v-for="(r, j) in step.output.results"
                       :key="j"
                       size="small"
                       embedded
@@ -278,37 +278,48 @@
                           {{ r.score.toFixed(3) }}
                         </n-text>
                       </div>
-                      <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">
-                        {{ r.content.length > 200 ? r.content.slice(0, 200) + '…' : r.content }}
-                      </n-text>
+                      <div class="retriever-chunk-body">
+                        <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">
+                          {{ r.content }}
+                        </n-text>
+                      </div>
                     </n-card>
-                    <n-text v-if="step.output.results.length > 5" depth="3" style="font-size: 12px; text-align: center">
-                      + {{ step.output.results.length - 5 }} more results
-                    </n-text>
                   </n-space>
                 </template>
                 <!-- Judges output: show each judge's metrics -->
                 <template v-else-if="step.id === 'judges' && step.output">
                   <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                    {{ step.output._num_judges || 3 }} judges evaluated
-                    <n-tag v-if="step.output._model" size="tiny" style="margin-left: 6px">{{ step.output._model }}</n-tag>
+                    {{ step.output.num_judges || step.output.judges?.length || 3 }} judges evaluated
                   </n-text>
                   <n-space vertical :size="8">
                     <n-card
-                      v-for="[judgeKey, judgeResult] in judgeEntries(step.output)"
-                      :key="judgeKey"
+                      v-for="(judgeResult, i) in step.output.judges"
+                      :key="i"
                       size="small"
                       embedded
                     >
-                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px">
-                        <n-tag :type="getJudgeTagType(judgeKey)" size="small">{{ formatJudgeKey(judgeKey) }}</n-tag>
+                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap">
+                        <n-tag :type="getJudgeTagType(judgeResult.judge_type)" size="small">
+                          {{ formatJudgeLabel(judgeResult.judge_type, i) }}
+                        </n-tag>
+                        <n-tag v-if="step.output.models?.[i]" size="tiny" :bordered="false">
+                          {{ step.output.models[i] }}
+                        </n-tag>
                         <n-text v-if="judgeResult.score != null" strong>
                           {{ (judgeResult.score * 100).toFixed(0) }}%
                         </n-text>
                       </div>
-                      <n-text v-if="judgeResult.feedback" style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">
-                        {{ judgeResult.feedback.length > 200 ? judgeResult.feedback.slice(0, 200) + '…' : judgeResult.feedback }}
-                      </n-text>
+                      <div v-if="getJudgeBody(judgeResult)" class="judge-body">
+                        <n-text style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">
+                          {{ getJudgeBody(judgeResult) }}
+                        </n-text>
+                      </div>
+                      <n-space v-if="judgeResult.issues?.length" vertical :size="4" style="margin-top: 8px">
+                        <n-text depth="3" style="font-size: 11px">Issues</n-text>
+                        <n-tag v-for="(issue, j) in judgeResult.issues" :key="j" size="small" type="warning">
+                          {{ typeof issue === 'string' ? issue : JSON.stringify(issue) }}
+                        </n-tag>
+                      </n-space>
                     </n-card>
                   </n-space>
                 </template>
@@ -379,15 +390,11 @@
                 Evidence Sources ({{ workflowRun.final_result.evidence.length }})
               </n-text>
               <n-space vertical :size="4">
-                <div v-for="(ev, i) in workflowRun.final_result.evidence.slice(0, 5)" :key="i"
-                  style="padding: 4px 8px; background: var(--n-color-embedded); border-radius: 4px">
-                  <n-text style="font-size: 11px; line-height: 1.4">
-                    {{ typeof ev === 'string' ? ev.substring(0, 120) : (ev.content || ev.text || '').substring(0, 120) }}{{ (typeof ev === 'string' ? ev.length : (ev.content || ev.text || '').length) > 120 ? '...' : '' }}
+                <div v-for="(ev, i) in workflowRun.final_result.evidence" :key="i" class="evidence-item">
+                  <n-text style="font-size: 11px; line-height: 1.4; white-space: pre-wrap">
+                    {{ typeof ev === 'string' ? ev : (ev.content || ev.text || JSON.stringify(ev)) }}
                   </n-text>
                 </div>
-                <n-text v-if="workflowRun.final_result.evidence.length > 5" depth="3" style="font-size: 11px">
-                  +{{ workflowRun.final_result.evidence.length - 5 }} more sources
-                </n-text>
               </n-space>
             </div>
           </div>
@@ -676,26 +683,13 @@ function addLog(text, type = 'info') {
 }
 
 // Judge helpers
-function judgeEntries(output) {
-  // Filter out metadata keys and return only judge results
-  if (!output) return []
-  return Object.entries(output).filter(([key]) =>
-    !key.startsWith('_') && key !== 'overall_score'
-  )
+function formatJudgeLabel(judgeType, index) {
+  const name = (judgeType || 'unknown').charAt(0).toUpperCase() + (judgeType || 'unknown').slice(1)
+  return `Judge #${index + 1} ${name}`
 }
 
-function formatJudgeKey(key) {
-  // Format judge key: "accuracy_3" -> "Judge #4 Accuracy"
-  const parts = key.split('_')
-  const name = parts[0]
-  const index = parts.length > 1 ? parseInt(parts[1]) + 1 : null
-  const formatted = name.charAt(0).toUpperCase() + name.slice(1)
-  return index ? `Judge #${index} ${formatted}` : formatted
-}
-
-function getJudgeTagType(key) {
-  // Color coding for judge types
-  const type = key.split('_')[0]
+function getJudgeTagType(judgeType) {
+  const type = (judgeType || '').split('_')[0]
   const map = {
     accuracy: 'success',
     compliance: 'warning',
@@ -704,6 +698,31 @@ function getJudgeTagType(key) {
     relevance: 'primary',
   }
   return map[type] || 'default'
+}
+
+const JUDGE_META_KEYS = new Set(['judge_type', 'model', 'index', 'score'])
+
+function getJudgeBody(result) {
+  if (!result || typeof result !== 'object') return ''
+  const textKeys = ['feedback', 'evaluation', 'analysis', 'summary', 'detailed_feedback', 'review', 'rationale']
+  for (const key of textKeys) {
+    const val = result[key]
+    if (typeof val === 'string' && val.trim()) return val.trim()
+  }
+  const parts = []
+  for (const [key, val] of Object.entries(result)) {
+    if (JUDGE_META_KEYS.has(key) || key === 'issues') continue
+    if (typeof val === 'string' && val.trim()) {
+      parts.push(val.trim())
+    } else if (val != null && typeof val !== 'object') {
+      parts.push(`${key}: ${val}`)
+    } else if (Array.isArray(val) && val.length) {
+      parts.push(`${key}:\n${val.map(v => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('\n')}`)
+    } else if (val && typeof val === 'object') {
+      parts.push(`${key}:\n${JSON.stringify(val, null, 2)}`)
+    }
+  }
+  return parts.join('\n\n')
 }
 
 // Actions
@@ -904,6 +923,21 @@ function formatStageOutput(stepId, stage) {
       method: searchMethod.value,
     }
   }
+  if (stepId === 'judges') {
+    if (Array.isArray(data)) {
+      return { judges: data, models: stage.model || [], num_judges: data.length }
+    }
+    if (data.output && Array.isArray(data.output)) {
+      return { judges: data.output, models: data.models || [], num_judges: data.num_judges || data.output.length }
+    }
+    const judges = Object.entries(data)
+      .filter(([key]) => !key.startsWith('_') && key !== 'overall_score')
+      .map(([key, result]) => {
+        const parts = key.split('_')
+        return { ...result, judge_type: result.judge_type || parts[0], index: parts.length > 1 ? parseInt(parts[1]) : 0 }
+      })
+    return { judges, models: data._model ? [data._model] : [], num_judges: data._num_judges || judges.length }
+  }
   return JSON.stringify(data, null, 2)
 }
 
@@ -1027,5 +1061,24 @@ function formatStageOutput(stepId, stage) {
   display: flex;
   gap: 8px;
   align-items: baseline;
+}
+
+.judge-body {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+.retriever-chunk-body {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.evidence-item {
+  padding: 4px 8px;
+  background: var(--n-color-embedded);
+  border-radius: 4px;
+  max-height: 200px;
+  overflow-y: auto;
 }
 </style>

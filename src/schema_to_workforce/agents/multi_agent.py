@@ -12,6 +12,7 @@ This module implements a 6-stage multi-agent workflow:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -104,7 +105,7 @@ Respond in JSON format:
         chunks_text = ""
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            content = chunk.get("content", "")[:500]
+            content = chunk.get("content", "")
             chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
         prompt = f"""Query: {query}
@@ -176,7 +177,7 @@ Respond in JSON format:
         chunks_text = ""
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            content = chunk.get("content", "")[:600]
+            content = chunk.get("content", "")
             chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
         prompt = f"""Query: {query}
@@ -199,7 +200,7 @@ Provide a comprehensive context resolution that will help answer the query accur
                 "scope": {"geographic": [], "temporal": "", "entities": []},
                 "exceptions": [],
                 "cross_references": [],
-                "enriched_context": chunks_text[:1000],
+                "enriched_context": chunks_text,
             }
 
 
@@ -241,10 +242,10 @@ Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.""
         prompt = f"""Query: {query}
 
 Context from Documents:
-{str(context)[:2000]}
+{str(context)}
 
 Scope & Context Resolution:
-{str(scope_context)[:1000]}
+{str(scope_context)}
 
 Evaluate the analysis based on your specific criteria.
 Provide a score (0-1) and detailed feedback."""
@@ -257,10 +258,11 @@ Provide a score (0-1) and detailed feedback."""
                 content = content.split("```json")[1].split("```")[0]
             return json.loads(content.strip())
         except Exception:
+            logger.error(f"Error evaluating judge: {traceback.format_exc()}")
             return {
                 "judge_type": self.judge_type,
-                "score": 0.7,
-                "feedback": response.msg.content[:500],
+                "score": None,
+                "feedback": response.msg.content,
                 "issues": [],
             }
 
@@ -308,8 +310,7 @@ Respond in JSON format:
         judges_text = ""
         for result in judge_results:
             judges_text += f"\n--- {result.get('judge_type', 'unknown')} ---\n"
-            judges_text += f"Score: {result.get('score', 0)}\n"
-            judges_text += f"Feedback: {result.get('feedback', '')[:300]}\n"
+            judges_text += json.dumps(result, indent=2, default=str) + "\n"
 
         prompt = f"""Query: {query}
 
@@ -317,7 +318,7 @@ Judge Agent Results:
 {judges_text}
 
 Original Context:
-{str(context)[:1500]}
+{str(context)}
 
 Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations."""
 
@@ -329,10 +330,11 @@ Aggregate these judge evaluations into a final comprehensive answer with support
                 content = content.split("```json")[1].split("```")[0]
             return json.loads(content.strip())
         except Exception:
+            logger.error(f"Error aggregating results: {traceback.format_exc()}")
             return {
-                "overall_score": 0.7,
+                "overall_score": None,
                 "metrics": {},
-                "answer": response.msg.content[:1000],
+                "answer": response.msg.content,
                 "evidence": [],
                 "citations": [],
             }
@@ -381,10 +383,10 @@ Respond in JSON format:
 Result to Validate:
 Answer: {result.get('answer', 'No answer provided')}
 Overall Score: {result.get('overall_score', 0)}
-Metrics: {str(result.get('metrics', {}))[:500]}
+Metrics: {result.get('metrics', {})}
 
 Evidence:
-{str(evidence)[:1000]}
+{evidence}
 
 Perform a thorough peer review of this analysis.
 Assess confidence and identify any issues."""
@@ -525,15 +527,15 @@ class MultiAgentPipeline:
                 "elapsed_seconds": retriever_elapsed,
                 "output": {
                     "num_results": len(retrieved_results),
-                    "results": retrieved_results[:10],  # Limit results
+                    "results": retrieved_results,
                 },
             }
-            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results[:10]})
+            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["resolver"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["judges"] = {"status": "skipped", "output": {"reason": "No results"}}
+                results["stages"]["judges"] = {"status": "skipped", "output": [], "model": []}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
                 # Mark remaining steps as skipped
@@ -597,7 +599,7 @@ class MultiAgentPipeline:
             # Define judge types (cycle through these for scalable judges)
             judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
             judge_results = []
-            judge_output = {}
+            judge_models_used: list[str] = []
 
             for i in range(num_judges):
                 judge_type = judge_types[i % len(judge_types)]
@@ -607,20 +609,29 @@ class MultiAgentPipeline:
                 else:
                     judge_model = self._resolve_model("judges", global_model, stage_models)
 
+                judge_models_used.append(judge_model)
                 judge_agent = JudgeAgent(judge_type, judge_model, None, None)
                 judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
-                judge_results.append(judge_result)
-                judge_output[f"{judge_type}_{i}" if i >= 3 else judge_type] = judge_result
+                judge_results.append({
+                    **judge_result,
+                    "judge_type": judge_result.get("judge_type", judge_type),
+                    "model": judge_model,
+                    "index": i,
+                })
 
             judges_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["judges"] = {
                 "status": "done",
                 "elapsed_seconds": judges_elapsed,
-                "output": judge_output,
-                "model": judge_model,  # Last judge's model (all use same unless judge_models specified)
+                "output": judge_results,
+                "model": judge_models_used,
                 "num_judges": num_judges,
             }
-            _track_step(4, "done", judges_elapsed, {**judge_output, "_model": judge_model, "_num_judges": num_judges})
+            _track_step(4, "done", judges_elapsed, {
+                "output": judge_results,
+                "models": judge_models_used,
+                "num_judges": num_judges,
+            })
 
             # Stage 5: Result Agent (create with configured model)
             stage_start = time.perf_counter()
