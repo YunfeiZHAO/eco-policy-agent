@@ -287,6 +287,31 @@
                     </n-text>
                   </n-space>
                 </template>
+                <!-- Judges output: show each judge's metrics -->
+                <template v-else-if="step.id === 'judges' && step.output">
+                  <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                    {{ step.output._num_judges || 3 }} judges evaluated
+                    <n-tag v-if="step.output._model" size="tiny" style="margin-left: 6px">{{ step.output._model }}</n-tag>
+                  </n-text>
+                  <n-space vertical :size="8">
+                    <n-card
+                      v-for="[judgeKey, judgeResult] in judgeEntries(step.output)"
+                      :key="judgeKey"
+                      size="small"
+                      embedded
+                    >
+                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px">
+                        <n-tag :type="getJudgeTagType(judgeKey)" size="small">{{ formatJudgeKey(judgeKey) }}</n-tag>
+                        <n-text v-if="judgeResult.score != null" strong>
+                          {{ (judgeResult.score * 100).toFixed(0) }}%
+                        </n-text>
+                      </div>
+                      <n-text v-if="judgeResult.feedback" style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">
+                        {{ judgeResult.feedback.length > 200 ? judgeResult.feedback.slice(0, 200) + '…' : judgeResult.feedback }}
+                      </n-text>
+                    </n-card>
+                  </n-space>
+                </template>
                 <!-- Generic output (other agents) -->
                 <template v-else>
                   <n-text style="font-size: 13px; white-space: pre-wrap">{{ step.output }}</n-text>
@@ -648,6 +673,37 @@ function addLog(text, type = 'info') {
   const ms = String(now.getMilliseconds()).padStart(3, '0')
   const time = `${h}:${m}:${s}.${ms}`
   logs.value.push({ time, text, type })
+}
+
+// Judge helpers
+function judgeEntries(output) {
+  // Filter out metadata keys and return only judge results
+  if (!output) return []
+  return Object.entries(output).filter(([key]) =>
+    !key.startsWith('_') && key !== 'overall_score'
+  )
+}
+
+function formatJudgeKey(key) {
+  // Format judge key: "accuracy_3" -> "Judge #4 Accuracy"
+  const parts = key.split('_')
+  const name = parts[0]
+  const index = parts.length > 1 ? parseInt(parts[1]) + 1 : null
+  const formatted = name.charAt(0).toUpperCase() + name.slice(1)
+  return index ? `Judge #${index} ${formatted}` : formatted
+}
+
+function getJudgeTagType(key) {
+  // Color coding for judge types
+  const type = key.split('_')[0]
+  const map = {
+    accuracy: 'success',
+    compliance: 'warning',
+    completeness: 'info',
+    consistency: 'default',
+    relevance: 'primary',
+  }
+  return map[type] || 'default'
 }
 
 // Actions
