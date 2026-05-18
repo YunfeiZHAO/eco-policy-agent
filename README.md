@@ -19,7 +19,7 @@ A policy document analysis system with two execution modes: **ChatAgent Pipeline
 - Per-judge model configuration
 
 ### Supported LLM Platforms
-
+- **MinMax** - via Antropic-compatible
 - **MiMo** (Xiaomi) - via OpenAI-compatible endpoint
 - **OpenAI** - GPT-4o, etc.
 - **Zhipu** - GLM-4

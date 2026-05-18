@@ -1,17 +1,35 @@
-FROM python:3.13-slim
-
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim
 WORKDIR /app
 
-COPY pyproject.toml uv.lock
-COPY src/ ./src/
+# Install uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-RUN uv sync --frozen --no-dev
+# Install runtime deps
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
 
-ENV BACKEND_HOST=0.0.0.0 \
-    BACKEND_PORT=8000
+# Copy lockfile and install dependencies (skip building the project itself)
+COPY pyproject.toml uv.lock README.md LICENSE ./
+
+# Copy source and install the project
+COPY src/ ./
+RUN uv sync --frozen
+
+# Create data directory and non-root user
+RUN mkdir -p /app/data/databases && \
+    useradd --create-home --shell /bin/bash appuser && \
+    chown -R appuser /app
+
+USER appuser
+
+ENV PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 
-ENTRYPOINT ["sh", "-c", "exec uv run uvicorn schema_to_workforce.backend.app:app --host ${BACKEND_HOST} --port ${BACKEND_PORT}"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+CMD uvicorn schema_to_workforce.backend.app:app --host 0.0.0.0 --port 8000

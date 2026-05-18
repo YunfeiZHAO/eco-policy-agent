@@ -3,7 +3,7 @@ name = "eco-policy-agent"
 version = "0.2.0"
 description = "Multi agents workforce for economie documents."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = { text = "MIT" }
 requires-python = ">=3.12"
 authors = [{ name = "Yunfei" }]
 keywords = ["rag", "retrieval", "policy", "chromadb", "langchain", "camel-ai", "fastapi"]
@@ -33,6 +33,10 @@ dependencies = [
     "python-multipart",
     "honcho>=2.0.0",
     "anthropic>=0.102.0",
+    # embeddings
+    "langchain-huggingface",
+    "sentence-transformers",
+    "torch",
 ]
 
 [project.optional-dependencies]
@@ -42,11 +46,7 @@ dev = [
     "ruff>=0.5.0",
     "ipykernel>=6.29.0",
 ]
-local = [
-    "langchain-huggingface",
-    "sentence-transformers",
-    "torch",
-]
+
 
 [project.scripts]
 schema-to-workforce = "schema_to_workforce:main"
@@ -95,8 +95,3 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
 ignore = ["E501"]
-
-[dependency-groups]
-dev = [
-    "pytest>=9.0.3",
-]

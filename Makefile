@@ -2,7 +2,7 @@
        docker-build docker-run docker-stop
 
 setup:
-	uv sync --all-extras --dev
+	uv sync
 	cd frontend && npm install
 
 install: setup
