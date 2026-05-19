@@ -34,7 +34,7 @@ class PolicyDocumentAgent:
         self,
         rag_pipeline: RAGPipeline,
         model_type: ModelType = ModelType.MINIMAX_M2_7,
-        model_platform: ModelPlatformType = ModelPlatformType.OPENAI_COMPATIBLE_MODEL,
+        model_platform: ModelPlatformType = ModelPlatformType.MINIMAX,
         api_key: str | None = None,
         base_url: str | None = None,
     ):
@@ -44,9 +44,9 @@ class PolicyDocumentAgent:
         Args:
             rag_pipeline: RAG pipeline for context retrieval
             model_type: CamelAI model type to use (default: MINIMAX_M2_7)
-            model_platform: Model platform type (default: OPENAI_COMPATIBLE_MODEL for MiniMax)
+            model_platform: Model platform type (default: MINIMAX)
             api_key: API key for the model (optional, reads from env if not provided)
-            base_url: Custom base URL for OpenAI-compatible endpoints
+            base_url: Custom base URL for the model endpoint
         """
         self.rag_pipeline = rag_pipeline
         self.model_type = model_type
