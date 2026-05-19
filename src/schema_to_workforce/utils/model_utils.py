@@ -35,8 +35,7 @@ def detect_platform_and_key() -> tuple[ModelPlatformType | None, ModelType | Non
     try:
         registry = get_provider_registry()
     except Exception as exc:
-        logger.error("Failed to initialize provider registry: %s", exc)
-        return None, None, None, None
+        raise RuntimeError(f"Failed to initialize provider registry: {exc}") from exc
 
     # Check providers in priority order
     priority = ["minimax", "openai", "mimo", "zhipu", "google", "deepseek", "qwen"]

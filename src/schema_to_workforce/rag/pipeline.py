@@ -252,8 +252,7 @@ class RAGPipeline:
             self._embed_store_chain.invoke(all_chunks)
         except Exception as exc:
             logger.error("Embedding/store step failed: %s", exc)
-            stats["errors"].append(f"Embedding & store failed: {exc}")
-            return stats
+            raise RuntimeError(f"Embedding & store failed: {exc}") from exc
         stats["embedded"] = len(all_chunks)
 
         lc_docs = [
@@ -269,7 +268,7 @@ class RAGPipeline:
             self._build_langchain_retrievers(lc_docs)
         except Exception as exc:
             logger.error("Failed to build retrievers after indexing: %s", exc)
-            stats["errors"].append(f"Retriever build failed: {exc}")
+            raise RuntimeError(f"Retriever build failed: {exc}") from exc
 
         print(f"\nIndexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
         return stats
