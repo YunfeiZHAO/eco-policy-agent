@@ -34,22 +34,32 @@ class WorkforceRunRequest(BaseModel):
 @router.post("/run")
 def run_workforce(db_id: str, req: WorkforceRunRequest):
     """Run the Workforce-based big-task mode."""
-    pipeline = get_or_create_workforce_pipeline(db_id)
+    try:
+        pipeline = get_or_create_workforce_pipeline(db_id)
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        logger.exception("run_workforce: pipeline creation failed for db=%s", db_id)
+        raise HTTPException(status_code=503, detail=f"Workforce pipeline unavailable: {exc}") from exc
     objective = req.objective or req.query
     if not objective:
         raise HTTPException(status_code=422, detail="Either objective or query is required")
-    return pipeline.run_pipeline(
-        query=objective,
-        top_k=req.top_k,
-        method=req.method,
-        hybrid_alpha=req.hybrid_alpha,
-        score_threshold=req.score_threshold,
-        bypass_cache=req.bypass_cache,
-        use_reranking=req.use_reranking,
-        use_query_expansion=req.use_query_expansion,
-        # Model configuration
-        global_model=req.global_model,
-        stage_models=req.stage_models,
-        num_judges=req.num_judges,
-        judge_models=req.judge_models,
-    )
+    try:
+        return pipeline.run_pipeline(
+            query=objective,
+            top_k=req.top_k,
+            method=req.method,
+            hybrid_alpha=req.hybrid_alpha,
+            score_threshold=req.score_threshold,
+            bypass_cache=req.bypass_cache,
+            use_reranking=req.use_reranking,
+            use_query_expansion=req.use_query_expansion,
+            # Model configuration
+            global_model=req.global_model,
+            stage_models=req.stage_models,
+            num_judges=req.num_judges,
+            judge_models=req.judge_models,
+        )
+    except Exception as exc:
+        logger.exception("run_workforce failed for db=%s objective=%r", db_id, objective)
+        raise HTTPException(status_code=500, detail=f"Workforce run failed: {exc}") from exc

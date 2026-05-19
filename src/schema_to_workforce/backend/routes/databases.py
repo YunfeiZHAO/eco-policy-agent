@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections import Counter
 from pathlib import Path
@@ -16,6 +17,8 @@ from schema_to_workforce.backend.deps import (
 )
 from schema_to_workforce.backend.schemas import CreateDatabaseRequest
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/databases", tags=["databases"])
 
@@ -100,10 +103,20 @@ def update_database(db_id: str, updates: dict):
 @router.get("/{db_id}/stats")
 def get_database_stats(db_id: str):
     """Get pipeline statistics for a database."""
-    pipeline = get_or_create_pipeline(db_id)
-    if isinstance(pipeline, EnhancedRAGPipeline):
-        return pipeline.get_enhanced_stats()
-    return pipeline.get_stats()
+    try:
+        pipeline = get_or_create_pipeline(db_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("get_database_stats: pipeline lookup failed for db=%s", db_id)
+        raise HTTPException(status_code=500, detail=f"Failed to load pipeline: {exc}") from exc
+    try:
+        if isinstance(pipeline, EnhancedRAGPipeline):
+            return pipeline.get_enhanced_stats()
+        return pipeline.get_stats()
+    except Exception as exc:
+        logger.exception("get_database_stats failed for db=%s", db_id)
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve stats: {exc}") from exc
 
 
 # ── Indexing ──────────────────────────────────────────────────────────────────
@@ -130,6 +143,11 @@ async def index_documents(db_id: str, files: list[UploadFile]):
 
         stats = pipeline.index_documents(saved_paths)
         return stats
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("index_documents failed for db=%s", db_id)
+        raise HTTPException(status_code=500, detail=f"Indexing failed: {exc}") from exc
     finally:
         for p in saved_paths:
             p.unlink(missing_ok=True)
@@ -142,7 +160,11 @@ async def index_documents(db_id: str, files: list[UploadFile]):
 def list_documents(db_id: str):
     """List all indexed documents with per-document chunk counts."""
     pipeline = get_or_create_pipeline(db_id)
-    all_chunks = pipeline.vector_store.get_all_documents()
+    try:
+        all_chunks = pipeline.vector_store.get_all_documents()
+    except Exception as exc:
+        logger.exception("list_documents: vector store read failed for db=%s", db_id)
+        raise HTTPException(status_code=500, detail=f"Failed to list documents: {exc}") from exc
 
     # Group by source document
     docs: dict[str, dict] = {}
@@ -164,7 +186,11 @@ def list_documents(db_id: str):
 def list_chunks(db_id: str, source: str, offset: int = 0, limit: int = 50):
     """List chunks belonging to a specific source document."""
     pipeline = get_or_create_pipeline(db_id)
-    all_chunks = pipeline.vector_store.get_all_documents()
+    try:
+        all_chunks = pipeline.vector_store.get_all_documents()
+    except Exception as exc:
+        logger.exception("list_chunks: vector store read failed for db=%s source=%s", db_id, source)
+        raise HTTPException(status_code=500, detail=f"Failed to list chunks: {exc}") from exc
 
     # Filter by source
     matched = [

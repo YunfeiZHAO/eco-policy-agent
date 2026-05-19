@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
@@ -9,6 +10,8 @@ from camel.models import ModelFactory
 from camel.types import ModelPlatformType, ModelType
 
 from schema_to_workforce.utils.provider_registry import get_provider_registry, ProviderConfig
+
+logger = logging.getLogger(__name__)
 
 
 # Platform string to CamelAI ModelPlatformType mapping
@@ -29,13 +32,21 @@ def detect_platform_and_key() -> tuple[ModelPlatformType | None, ModelType | Non
 
     Uses provider registry to find the first configured provider.
     """
-    registry = get_provider_registry()
+    try:
+        registry = get_provider_registry()
+    except Exception as exc:
+        logger.error("Failed to initialize provider registry: %s", exc)
+        return None, None, None, None
 
     # Check providers in priority order
     priority = ["minimax", "openai", "mimo", "zhipu", "google", "deepseek", "qwen"]
 
     for provider_name in priority:
-        provider = registry.get_provider(provider_name)
+        try:
+            provider = registry.get_provider(provider_name)
+        except Exception as exc:
+            logger.warning("Error checking provider %s: %s", provider_name, exc)
+            continue
         if provider and provider.is_configured():
             platform = PLATFORM_MAP.get(provider.platform)
             base_url = provider.get_base_url()
@@ -52,6 +63,7 @@ def detect_platform_and_key() -> tuple[ModelPlatformType | None, ModelType | Non
 
                 return platform, model_type, provider.get_api_key(), base_url
 
+    logger.warning("No configured LLM provider found in registry")
     return None, None, None, None
 
 
@@ -133,4 +145,11 @@ def create_model(
     if base_url:
         kwargs["url"] = base_url
 
-    return ModelFactory.create(**kwargs)
+    if not api_key:
+        logger.warning("Creating model %s with no API key — calls will likely fail", model_name)
+
+    try:
+        return ModelFactory.create(**kwargs)
+    except Exception as exc:
+        logger.error("ModelFactory.create failed for model=%s platform=%s: %s", model_name, platform, exc)
+        raise RuntimeError(f"Failed to create model '{model_name}' on platform '{platform}': {exc}") from exc

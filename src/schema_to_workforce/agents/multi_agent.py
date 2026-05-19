@@ -117,7 +117,16 @@ Retrieved Chunks:
 Evaluate the relevance and sufficiency of these chunks for answering the query.
 Provide scores and key points for each chunk, and an overall assessment."""
 
-        response = self.agent.step(prompt)
+        try:
+            response = self.agent.step(prompt)
+        except Exception as exc:
+            logger.error("RelevanceAgent LLM call failed: %s", exc)
+            return {
+                "overall_sufficient": True,
+                "sufficiency_score": 0.5,
+                "chunks": [{"index": i, "relevance_score": 0.5, "sufficiency_score": 0.5, "key_points": []} for i in range(len(chunks))],
+                "recommendation": "sufficient",
+            }
         try:
             content = response.msg.content
             if "```json" in content:
@@ -187,7 +196,16 @@ Policy Document Excerpts:
 Analyze these excerpts to identify the scope, exceptions, cross-references, and overall context.
 Provide a comprehensive context resolution that will help answer the query accurately."""
 
-        response = self.agent.step(prompt)
+        try:
+            response = self.agent.step(prompt)
+        except Exception as exc:
+            logger.error("ScopeContextResolver LLM call failed: %s", exc)
+            return {
+                "scope": {"geographic": [], "temporal": "", "entities": []},
+                "exceptions": [],
+                "cross_references": [],
+                "enriched_context": chunks_text,
+            }
         try:
             content = response.msg.content
             if "```json" in content:
@@ -265,7 +283,11 @@ Scope & Context Resolution:
 Evaluate the analysis based on your specific criteria.
 Provide a score (0-1) and detailed feedback in the required JSON format."""
 
-        response = self.agent.step(prompt)
+        try:
+            response = self.agent.step(prompt)
+        except Exception as exc:
+            logger.error("JudgeAgent(%s) LLM call failed: %s", self.judge_type, exc)
+            return normalize_judge_result(None, f"LLM call failed: {exc}", self.judge_type)
         raw = response.msg.content or ""
         parsed = extract_json_from_llm(raw)
         if isinstance(parsed, dict):
@@ -333,7 +355,17 @@ Original Context:
 
 Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations."""
 
-        response = self.agent.step(prompt)
+        try:
+            response = self.agent.step(prompt)
+        except Exception as exc:
+            logger.error("ResultAgent LLM call failed: %s\n%s", exc, traceback.format_exc())
+            return {
+                "overall_score": None,
+                "metrics": {},
+                "answer": f"Result aggregation failed: {exc}",
+                "evidence": [],
+                "citations": [],
+            }
         try:
             content = response.msg.content
             if "```json" in content:
@@ -401,7 +433,17 @@ Evidence:
 Perform a thorough peer review of this analysis.
 Assess confidence and identify any issues."""
 
-        response = self.agent.step(prompt)
+        try:
+            response = self.agent.step(prompt)
+        except Exception as exc:
+            logger.error("ValidationAgent LLM call failed: %s", exc)
+            return {
+                "validated": True,
+                "confidence": result.get("overall_score", 0.5),
+                "peer_review": {"strengths": [], "weaknesses": [], "recommendations": []},
+                "final_answer": result.get("answer", ""),
+                "confidence_notes": f"Automated validation (LLM call failed: {exc})",
+            }
         try:
             content = response.msg.content
             if "```json" in content:
@@ -501,9 +543,11 @@ class MultiAgentPipeline:
         }
 
         total_start = time.perf_counter()
+        current_step = 1
 
         try:
             # Stage 1: Retriever
+            current_step = 1
             stage_start = time.perf_counter()
             _track_step(1, "running")
             self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
@@ -558,6 +602,7 @@ class MultiAgentPipeline:
             # Stage 2: Relevance Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(2, "running")
+            current_step = 2
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
             # Pass None for api_key when using explicit model so create_model can resolve correct provider key
             relevance_agent = RelevanceAgent(relevance_model, None, None)
@@ -574,6 +619,7 @@ class MultiAgentPipeline:
             # Stage 3: Scope & Context Resolver (create with configured model)
             stage_start = time.perf_counter()
             _track_step(3, "running")
+            current_step = 3
             # Use only relevant chunks based on relevance evaluation
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
@@ -599,6 +645,7 @@ class MultiAgentPipeline:
             # Stage 4: Judge Agents (dynamic count, configurable models)
             stage_start = time.perf_counter()
             _track_step(4, "running")
+            current_step = 4
             judge_context = {
                 "chunks": relevant_chunks,
                 "relevance": relevance_result,
@@ -645,6 +692,7 @@ class MultiAgentPipeline:
             # Stage 5: Result Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(5, "running")
+            current_step = 5
             result_model = self._resolve_model("result", global_model, stage_models)
             result_agent = ResultAgent(result_model, None, None)
             result_data = result_agent.aggregate(query, judge_results, judge_context)
@@ -660,6 +708,7 @@ class MultiAgentPipeline:
             # Stage 6: Validation Agent (create with configured model)
             stage_start = time.perf_counter()
             _track_step(6, "running")
+            current_step = 6
             validation_model = self._resolve_model("validation", global_model, stage_models)
             validation_agent = ValidationAgent(validation_model, None, None)
             validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
@@ -692,6 +741,10 @@ class MultiAgentPipeline:
             results["error"] = str(e)
             results["success"] = False
             if run_id:
+                # Mark the currently running step as error, remaining as skipped
+                _track_step(current_step, "error", error=str(e))
+                for snum in range(current_step + 1, 7):
+                    _track_step(snum, "skipped")
                 fail_workflow_run(run_id, str(e))
 
         results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)

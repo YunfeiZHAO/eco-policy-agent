@@ -73,7 +73,10 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 run_id=run.run_id,
                 db_id=db_id,
             )
-            complete_workflow_run(run.run_id, result)
+            if result.get("success", False):
+                complete_workflow_run(run.run_id, result)
+            else:
+                fail_workflow_run(run.run_id, result.get("error", "Pipeline failed"))
         except Exception as e:
             logger.exception("workflow background run failed: %s", e)
             fail_workflow_run(run.run_id, str(e))

@@ -7,7 +7,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 # Install runtime deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
+    curl gcc g++ \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy lockfile and install dependencies (skip building the project itself)

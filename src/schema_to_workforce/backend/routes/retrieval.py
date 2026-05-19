@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -9,6 +10,8 @@ from fastapi import APIRouter, HTTPException
 from schema_to_workforce.backend.deps import get_or_create_pipeline
 from schema_to_workforce.backend.schemas import HybridAlphaRequest, QueryRequest
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/databases/{db_id}", tags=["retrieval"])
 
@@ -41,7 +44,11 @@ def query_documents(db_id: str, req: QueryRequest):
         if req.use_query_expansion is not None:
             query_kwargs["use_expansion"] = req.use_query_expansion
 
-    results = pipeline.query(req.query, **query_kwargs)
+    try:
+        results = pipeline.query(req.query, **query_kwargs)
+    except Exception as exc:
+        logger.exception("query_documents failed for db=%s query=%r", db_id, req.query)
+        raise HTTPException(status_code=500, detail=f"Query failed: {exc}") from exc
     elapsed = time.perf_counter() - t0
 
     # Score threshold filter
@@ -64,7 +71,11 @@ def get_context(db_id: str, req: QueryRequest):
     """Get formatted context string for a query."""
     pipeline = get_or_create_pipeline(db_id)
     pipeline.set_hybrid_alpha(req.hybrid_alpha)
-    ctx = pipeline.get_context(req.query, top_k=req.top_k)
+    try:
+        ctx = pipeline.get_context(req.query, top_k=req.top_k)
+    except Exception as exc:
+        logger.exception("get_context failed for db=%s query=%r", db_id, req.query)
+        raise HTTPException(status_code=500, detail=f"Context retrieval failed: {exc}") from exc
     return {"query": req.query, "context": ctx}
 
 
@@ -79,7 +90,13 @@ def get_hybrid_alpha(db_id: str):
 def set_hybrid_alpha(db_id: str, req: HybridAlphaRequest):
     """Set the hybrid search alpha (vector vs. keyword weight)."""
     pipeline = get_or_create_pipeline(db_id)
-    pipeline.set_hybrid_alpha(req.alpha)
+    try:
+        pipeline.set_hybrid_alpha(req.alpha)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("set_hybrid_alpha failed for db=%s alpha=%s", db_id, req.alpha)
+        raise HTTPException(status_code=500, detail=f"Failed to set alpha: {exc}") from exc
     return {"alpha": req.alpha}
 
 
@@ -111,12 +128,16 @@ def set_pipeline_features(db_id: str, body: dict):
     pipeline = get_or_create_pipeline(db_id)
     if not isinstance(pipeline, EnhancedRAGPipeline):
         raise HTTPException(status_code=400, detail="Database does not use enhanced pipeline")
-    if "use_query_expansion" in body:
-        pipeline.use_query_expansion = bool(body["use_query_expansion"])
-    if "use_multi_query" in body:
-        pipeline.use_multi_query = bool(body["use_multi_query"])
-    if "use_reranking" in body:
-        pipeline.use_reranking = bool(body["use_reranking"])
+    try:
+        if "use_query_expansion" in body:
+            pipeline.use_query_expansion = bool(body["use_query_expansion"])
+        if "use_multi_query" in body:
+            pipeline.use_multi_query = bool(body["use_multi_query"])
+        if "use_reranking" in body:
+            pipeline.use_reranking = bool(body["use_reranking"])
+    except Exception as exc:
+        logger.exception("set_pipeline_features failed for db=%s", db_id)
+        raise HTTPException(status_code=500, detail=f"Failed to update features: {exc}") from exc
     return get_pipeline_features(db_id)
 
 
@@ -126,7 +147,11 @@ def explain_query(db_id: str, req: QueryRequest):
     pipeline = get_or_create_pipeline(db_id)
     if not isinstance(pipeline, EnhancedRAGPipeline):
         raise HTTPException(status_code=400, detail="Database does not use enhanced pipeline")
-    return pipeline.query_with_explanation(req.query, top_k=req.top_k, method=req.method)
+    try:
+        return pipeline.query_with_explanation(req.query, top_k=req.top_k, method=req.method)
+    except Exception as exc:
+        logger.exception("explain_query failed for db=%s query=%r", db_id, req.query)
+        raise HTTPException(status_code=500, detail=f"Explain query failed: {exc}") from exc
 
 
 @router.post("/compare")
@@ -135,7 +160,11 @@ def compare_strategies(db_id: str, req: QueryRequest):
     pipeline = get_or_create_pipeline(db_id)
     if not isinstance(pipeline, EnhancedRAGPipeline):
         raise HTTPException(status_code=400, detail="Database does not use enhanced pipeline")
-    return pipeline.compare_strategies(req.query, top_k=req.top_k)
+    try:
+        return pipeline.compare_strategies(req.query, top_k=req.top_k)
+    except Exception as exc:
+        logger.exception("compare_strategies failed for db=%s query=%r", db_id, req.query)
+        raise HTTPException(status_code=500, detail=f"Strategy comparison failed: {exc}") from exc
 
 
 @router.post("/cache/clear")

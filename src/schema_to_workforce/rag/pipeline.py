@@ -13,6 +13,7 @@ answer = chain.invoke("What are the digital trade provisions?")
 """
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,8 @@ from schema_to_workforce.rag.chunker import ChunkingStrategy, DocumentChunker
 from schema_to_workforce.rag.embeddings import EmbeddingModel
 from schema_to_workforce.rag.vector_store import VectorStore
 from schema_to_workforce.utils.pdf_parser import PDFParser
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Module-level LCEL building blocks
@@ -244,8 +247,13 @@ class RAGPipeline:
             return stats
 
         print(f"\nEmbedding & storing {len(all_chunks)} chunks…")
-        # _embed_store_chain: list[DocumentChunk] → None (side-effect: writes to Chroma)
-        self._embed_store_chain.invoke(all_chunks)
+        try:
+            # _embed_store_chain: list[DocumentChunk] → None (side-effect: writes to Chroma)
+            self._embed_store_chain.invoke(all_chunks)
+        except Exception as exc:
+            logger.error("Embedding/store step failed: %s", exc)
+            stats["errors"].append(f"Embedding & store failed: {exc}")
+            return stats
         stats["embedded"] = len(all_chunks)
 
         lc_docs = [
@@ -257,7 +265,11 @@ class RAGPipeline:
         ]
 
         print("Building LangChain retrievers…")
-        self._build_langchain_retrievers(lc_docs)
+        try:
+            self._build_langchain_retrievers(lc_docs)
+        except Exception as exc:
+            logger.error("Failed to build retrievers after indexing: %s", exc)
+            stats["errors"].append(f"Retriever build failed: {exc}")
 
         print(f"\nIndexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
         return stats
@@ -377,7 +389,11 @@ class RAGPipeline:
     def _ensure_retrievers(self) -> None:
         if self._hybrid_retriever:
             return
-        raw_docs = self.vector_store.get_all_documents()
+        try:
+            raw_docs = self.vector_store.get_all_documents()
+        except Exception as exc:
+            logger.error("Failed to read documents from vector store: %s", exc)
+            raise ValueError(f"Failed to read from vector store: {exc}") from exc
         if not raw_docs:
             raise ValueError("No documents indexed. Call index_documents() first.")
         lc_docs = [
@@ -438,22 +454,33 @@ class RAGPipeline:
         }
 
     def save_index(self, path: str = "data/rag_index.json") -> None:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(
-                {
-                    "indexed_docs": list(self.indexed_docs),
-                    "hybrid_alpha": self.hybrid_alpha,
-                    "stats": self.get_stats(),
-                },
-                f,
-                indent=2,
-            )
-        print(f"Index metadata saved to {path}")
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w") as f:
+                json.dump(
+                    {
+                        "indexed_docs": list(self.indexed_docs),
+                        "hybrid_alpha": self.hybrid_alpha,
+                        "stats": self.get_stats(),
+                    },
+                    f,
+                    indent=2,
+                )
+            print(f"Index metadata saved to {path}")
+        except Exception as exc:
+            logger.error("Failed to save index to %s: %s", path, exc)
+            raise
 
     def load_index(self, path: str = "data/rag_index.json") -> None:
-        with open(path) as f:
-            metadata = json.load(f)
+        try:
+            with open(path) as f:
+                metadata = json.load(f)
+        except FileNotFoundError:
+            logger.warning("Index file not found: %s", path)
+            raise
+        except json.JSONDecodeError as exc:
+            logger.error("Invalid JSON in index file %s: %s", path, exc)
+            raise
 
         self.indexed_docs = set(metadata["indexed_docs"])
         self.hybrid_alpha = metadata.get("hybrid_alpha", 0.5)
@@ -474,4 +501,5 @@ class RAGPipeline:
             else:
                 print("  WARNING: No documents found in vector store")
         except Exception as exc:
+            logger.error("Failed to rebuild retrievers on load: %s", exc)
             print(f"  ERROR: {exc}")
