@@ -550,40 +550,50 @@ class MultiAgentPipeline:
             current_step = 1
             stage_start = time.perf_counter()
             _track_step(1, "running")
-            self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
+            try:
+                self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
 
-            # Build query kwargs
-            query_kwargs = {
-                "top_k": top_k,
-                "method": method,
-            }
-            if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
-                query_kwargs["bypass_cache"] = bypass_cache
-                query_kwargs["hybrid_alpha"] = hybrid_alpha
-                if use_reranking is not None:
-                    query_kwargs["use_rerank"] = use_reranking
-                if use_query_expansion is not None:
-                    query_kwargs["use_expansion"] = use_query_expansion
+                # Build query kwargs
+                query_kwargs = {
+                    "top_k": top_k,
+                    "method": method,
+                }
+                if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
+                    query_kwargs["bypass_cache"] = bypass_cache
+                    query_kwargs["hybrid_alpha"] = hybrid_alpha
+                    if use_reranking is not None:
+                        query_kwargs["use_rerank"] = use_reranking
+                    if use_query_expansion is not None:
+                        query_kwargs["use_expansion"] = use_query_expansion
 
-            retrieved_results = self.rag_pipeline.query(query, **query_kwargs)
+                retrieved_results = self.rag_pipeline.query(query, **query_kwargs)
 
-            # Apply score threshold
-            if score_threshold > 0:
-                retrieved_results = [
-                    r for r in retrieved_results
-                    if r.get("combined_score", r.get("score", 0)) >= score_threshold
-                ]
+                # Apply score threshold
+                if score_threshold > 0:
+                    retrieved_results = [
+                        r for r in retrieved_results
+                        if r.get("combined_score", r.get("score", 0)) >= score_threshold
+                    ]
 
-            retriever_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["retriever"] = {
-                "status": "done",
-                "elapsed_seconds": retriever_elapsed,
-                "output": {
-                    "num_results": len(retrieved_results),
-                    "results": retrieved_results,
-                },
-            }
-            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
+                retriever_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["retriever"] = {
+                    "status": "done",
+                    "elapsed_seconds": retriever_elapsed,
+                    "output": {
+                        "num_results": len(retrieved_results),
+                        "results": retrieved_results,
+                    },
+                }
+                _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
+            except Exception as e:
+                retriever_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["retriever"] = {
+                    "status": "error",
+                    "elapsed_seconds": retriever_elapsed,
+                    "error": str(e),
+                }
+                _track_step(1, "error", retriever_elapsed, None, str(e))
+                raise
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
@@ -600,126 +610,176 @@ class MultiAgentPipeline:
                 return results
 
             # Stage 2: Relevance Agent (create with configured model)
+            current_step = 2
             stage_start = time.perf_counter()
             _track_step(2, "running")
-            current_step = 2
-            relevance_model = self._resolve_model("relevance", global_model, stage_models)
-            # Pass None for api_key when using explicit model so create_model can resolve correct provider key
-            relevance_agent = RelevanceAgent(relevance_model, None, None)
-            relevance_result = relevance_agent.evaluate(query, retrieved_results)
-            relevance_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["relevance"] = {
-                "status": "done",
-                "elapsed_seconds": relevance_elapsed,
-                "output": relevance_result,
-                "model": relevance_model,
-            }
-            _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
+            try:
+                relevance_model = self._resolve_model("relevance", global_model, stage_models)
+                # Pass None for api_key when using explicit model so create_model can resolve correct provider key
+                relevance_agent = RelevanceAgent(relevance_model, None, None)
+                relevance_result = relevance_agent.evaluate(query, retrieved_results)
+                relevance_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["relevance"] = {
+                    "status": "done",
+                    "elapsed_seconds": relevance_elapsed,
+                    "output": relevance_result,
+                    "model": relevance_model,
+                }
+                _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
+            except Exception as e:
+                relevance_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["relevance"] = {
+                    "status": "error",
+                    "elapsed_seconds": relevance_elapsed,
+                    "error": str(e),
+                }
+                _track_step(2, "error", relevance_elapsed, None, str(e))
+                raise
 
             # Stage 3: Scope & Context Resolver (create with configured model)
+            current_step = 3
             stage_start = time.perf_counter()
             _track_step(3, "running")
-            current_step = 3
-            # Use only relevant chunks based on relevance evaluation
-            relevant_chunks = []
-            for chunk_info in relevance_result.get("chunks", []):
-                idx = chunk_info.get("index", 0)
-                if idx < len(retrieved_results) and chunk_info.get("relevance_score", 0) > 0.3:
-                    relevant_chunks.append(retrieved_results[idx])
+            try:
+                # Use only relevant chunks based on relevance evaluation
+                relevant_chunks = []
+                for chunk_info in relevance_result.get("chunks", []):
+                    idx = chunk_info.get("index", 0)
+                    if idx < len(retrieved_results) and chunk_info.get("relevance_score", 0) > 0.3:
+                        relevant_chunks.append(retrieved_results[idx])
 
-            if not relevant_chunks:
-                relevant_chunks = retrieved_results[:top_k]
+                if not relevant_chunks:
+                    relevant_chunks = retrieved_results[:top_k]
 
-            resolver_model = self._resolve_model("resolver", global_model, stage_models)
-            resolver_agent = ScopeContextResolver(resolver_model, None, None)
-            resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
-            resolver_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["resolver"] = {
-                "status": "done",
-                "elapsed_seconds": resolver_elapsed,
-                "output": resolver_result,
-                "model": resolver_model,
-            }
-            _track_step(3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
+                resolver_model = self._resolve_model("resolver", global_model, stage_models)
+                resolver_agent = ScopeContextResolver(resolver_model, None, None)
+                resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
+                resolver_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["resolver"] = {
+                    "status": "done",
+                    "elapsed_seconds": resolver_elapsed,
+                    "output": resolver_result,
+                    "model": resolver_model,
+                }
+                _track_step(3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
+            except Exception as e:
+                resolver_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["resolver"] = {
+                    "status": "error",
+                    "elapsed_seconds": resolver_elapsed,
+                    "error": str(e),
+                }
+                _track_step(3, "error", resolver_elapsed, None, str(e))
+                raise
 
             # Stage 4: Judge Agents (dynamic count, configurable models)
+            current_step = 4
             stage_start = time.perf_counter()
             _track_step(4, "running")
-            current_step = 4
-            judge_context = {
-                "chunks": relevant_chunks,
-                "relevance": relevance_result,
-                "resolver": resolver_result,
-            }
+            try:
+                judge_context = {
+                    "chunks": relevant_chunks,
+                    "relevance": relevance_result,
+                    "resolver": resolver_result,
+                }
 
-            # Define judge types (cycle through these for scalable judges)
-            judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
-            judge_results = []
-            judge_models_used: list[str] = []
+                # Define judge types (cycle through these for scalable judges)
+                judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
+                judge_results = []
+                judge_models_used: list[str] = []
 
-            for i in range(num_judges):
-                judge_type = judge_types[i % len(judge_types)]
-                # Resolve model for this judge (check judge_models list first)
-                if judge_models and i < len(judge_models) and judge_models[i]:
-                    judge_model = judge_models[i]
-                else:
-                    judge_model = self._resolve_model("judges", global_model, stage_models)
+                for i in range(num_judges):
+                    judge_type = judge_types[i % len(judge_types)]
+                    # Resolve model for this judge (check judge_models list first)
+                    if judge_models and i < len(judge_models) and judge_models[i]:
+                        judge_model = judge_models[i]
+                    else:
+                        judge_model = self._resolve_model("judges", global_model, stage_models)
 
-                judge_models_used.append(judge_model)
-                judge_agent = JudgeAgent(judge_type, judge_model, None, None)
-                judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
-                judge_results.append({
-                    **judge_result,
-                    "judge_type": judge_result.get("judge_type", judge_type),
-                    "model": judge_model,
-                    "index": i,
+                    judge_models_used.append(judge_model)
+                    judge_agent = JudgeAgent(judge_type, judge_model, None, None)
+                    judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
+                    judge_results.append({
+                        **judge_result,
+                        "judge_type": judge_result.get("judge_type", judge_type),
+                        "model": judge_model,
+                        "index": i,
+                    })
+
+                judges_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["judges"] = {
+                    "status": "done",
+                    "elapsed_seconds": judges_elapsed,
+                    "output": judge_results,
+                    "model": judge_models_used,
+                    "num_judges": num_judges,
+                }
+                _track_step(4, "done", judges_elapsed, {
+                    "output": judge_results,
+                    "models": judge_models_used,
+                    "num_judges": num_judges,
                 })
-
-            judges_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["judges"] = {
-                "status": "done",
-                "elapsed_seconds": judges_elapsed,
-                "output": judge_results,
-                "model": judge_models_used,
-                "num_judges": num_judges,
-            }
-            _track_step(4, "done", judges_elapsed, {
-                "output": judge_results,
-                "models": judge_models_used,
-                "num_judges": num_judges,
-            })
+            except Exception as e:
+                judges_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["judges"] = {
+                    "status": "error",
+                    "elapsed_seconds": judges_elapsed,
+                    "error": str(e),
+                }
+                _track_step(4, "error", judges_elapsed, None, str(e))
+                raise
 
             # Stage 5: Result Agent (create with configured model)
+            current_step = 5
             stage_start = time.perf_counter()
             _track_step(5, "running")
-            current_step = 5
-            result_model = self._resolve_model("result", global_model, stage_models)
-            result_agent = ResultAgent(result_model, None, None)
-            result_data = result_agent.aggregate(query, judge_results, judge_context)
-            result_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["result"] = {
-                "status": "done",
-                "elapsed_seconds": result_elapsed,
-                "output": result_data,
-                "model": result_model,
-            }
-            _track_step(5, "done", result_elapsed, {**result_data, "_model": result_model})
+            try:
+                result_model = self._resolve_model("result", global_model, stage_models)
+                result_agent = ResultAgent(result_model, None, None)
+                result_data = result_agent.aggregate(query, judge_results, judge_context)
+                result_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["result"] = {
+                    "status": "done",
+                    "elapsed_seconds": result_elapsed,
+                    "output": result_data,
+                    "model": result_model,
+                }
+                _track_step(5, "done", result_elapsed, {**result_data, "_model": result_model})
+            except Exception as e:
+                result_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["result"] = {
+                    "status": "error",
+                    "elapsed_seconds": result_elapsed,
+                    "error": str(e),
+                }
+                _track_step(5, "error", result_elapsed, None, str(e))
+                raise
 
             # Stage 6: Validation Agent (create with configured model)
+            current_step = 6
             stage_start = time.perf_counter()
             _track_step(6, "running")
-            current_step = 6
-            validation_model = self._resolve_model("validation", global_model, stage_models)
-            validation_agent = ValidationAgent(validation_model, None, None)
-            validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
-            validation_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["validation"] = {
-                "status": "done",
-                "elapsed_seconds": validation_elapsed,
-                "output": validation_result,
-                "model": validation_model,
-            }
-            _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
+            try:
+                validation_model = self._resolve_model("validation", global_model, stage_models)
+                validation_agent = ValidationAgent(validation_model, None, None)
+                validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
+                validation_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["validation"] = {
+                    "status": "done",
+                    "elapsed_seconds": validation_elapsed,
+                    "output": validation_result,
+                    "model": validation_model,
+                }
+                _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
+            except Exception as e:
+                validation_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["validation"] = {
+                    "status": "error",
+                    "elapsed_seconds": validation_elapsed,
+                    "error": str(e),
+                }
+                _track_step(6, "error", validation_elapsed, None, str(e))
+                raise
 
             # Final result
             results["success"] = True

@@ -73,6 +73,7 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 run_id=run.run_id,
                 db_id=db_id,
             )
+            # Only complete workflow if pipeline succeeded
             if result.get("success", False):
                 complete_workflow_run(run.run_id, result)
             else:
