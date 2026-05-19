@@ -5,12 +5,9 @@ WORKDIR /app
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# Install runtime and build deps
+# Install runtime deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
-    gcc \
-    g++ \
-    python3-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy lockfile and install dependencies (skip building the project itself)
