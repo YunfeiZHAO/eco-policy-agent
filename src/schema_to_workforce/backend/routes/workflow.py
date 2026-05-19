@@ -36,6 +36,7 @@ class WorkflowRunRequest(BaseModel):
     stage_models: dict[str, str] | None = None  # {stage_id: model_name}
     num_judges: int = Field(default=3, ge=1, le=5)
     judge_models: list[str] | None = None  # per-judge model overrides
+    max_retrieval_retries: int = Field(default=3, ge=1, le=5)  # relevance retry loops
 
 
 @router.post("/start")
@@ -70,10 +71,14 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 stage_models=req.stage_models,
                 num_judges=req.num_judges,
                 judge_models=req.judge_models,
+                max_retrieval_retries=req.max_retrieval_retries,
                 run_id=run.run_id,
                 db_id=db_id,
             )
-            complete_workflow_run(run.run_id, result)
+            if result.get("success", False):
+                complete_workflow_run(run.run_id, result)
+            else:
+                fail_workflow_run(run.run_id, result.get("error", "Pipeline failed"))
         except Exception as e:
             logger.exception("workflow background run failed: %s", e)
             fail_workflow_run(run.run_id, str(e))
@@ -113,6 +118,7 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
             stage_models=req.stage_models,
             num_judges=req.num_judges,
             judge_models=req.judge_models,
+            max_retrieval_retries=req.max_retrieval_retries,
             # Run tracking
             run_id=run.run_id,
             db_id=db_id,
@@ -165,7 +171,7 @@ def get_step_info(db_id: str, run_id: str, step_n: int):
         raise HTTPException(status_code=403, detail="Run does not belong to this database")
 
     if step_n not in run.steps:
-        raise HTTPException(status_code=404, detail=f"Step {step_n} not found (valid: 1-6)")
+        raise HTTPException(status_code=404, detail=f"Step {step_n} not found (valid: 1-5)")
 
     step = run.steps[step_n]
     return {

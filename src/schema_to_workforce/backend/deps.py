@@ -67,8 +67,8 @@ def create_workflow_run(db_id: str, query: str) -> WorkflowRun:
         query=query,
         started_at=time.time(),
     )
-    # Initialize all 6 steps
-    step_names = ["retriever", "relevance", "resolver", "judges", "result", "validation"]
+    # Initialize all 5 steps
+    step_names = ["retriever", "relevance", "resolver", "judges", "result"]
     for i, name in enumerate(step_names, 1):
         run.steps[i] = StepStatus(step_number=i, step_name=name)
     workflow_runs[run_id] = run

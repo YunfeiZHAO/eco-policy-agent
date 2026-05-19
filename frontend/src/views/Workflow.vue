@@ -17,16 +17,15 @@
         @keydown.ctrl.enter="onRun"
         @keydown.meta.enter="onRun"
       />
-      <!-- Global Model Selector -->
-      <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">
+      <n-grid :cols="4" :x-gap="12" style="margin-top: 8px">
         <n-gi>
-          <n-form-item label="Global Model" label-placement="left" size="small">
+          <n-form-item label="Model" label-placement="left" size="small">
             <n-select
               v-model:value="globalModel"
               :options="modelOptions"
               size="small"
               clearable
-              placeholder="Use API default"
+              placeholder="Default"
               :disabled="running"
               :consistent-menu-width="false"
             />
@@ -44,20 +43,19 @@
             />
           </n-form-item>
         </n-gi>
+        <n-gi>
+          <n-form-item label="Retries" label-placement="left" size="small">
+            <n-input-number
+              v-model:value="maxRetries"
+              :min="1"
+              :max="5"
+              size="small"
+              style="width: 100%"
+              :disabled="running"
+            />
+          </n-form-item>
+        </n-gi>
         <n-gi style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
-          <n-text depth="3" style="font-size: 12px; white-space: nowrap">Refresh</n-text>
-          <n-input-number
-            v-model:value="pollInterval"
-            :min="1"
-            :max="5"
-            :step="0.5"
-            size="small"
-            style="width: 80px"
-            :show-button="false"
-            :disabled="running"
-          >
-            <template #suffix>s</template>
-          </n-input-number>
           <n-button size="small" @click="onReset" :disabled="running">Reset</n-button>
           <n-button
             v-if="!running"
@@ -66,7 +64,7 @@
             :disabled="!query"
             @click="onRun"
           >
-            ▶ Run Pipeline
+            ▶ Run
           </n-button>
           <n-button v-else type="error" size="small" @click="onCancel">
             ■ Stop
@@ -139,8 +137,22 @@
               <!-- Config section (Retriever) -->
               <template v-if="step.id === 'retriever'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
-                  Configuration
+                  Config
                 </n-divider>
+                <n-collapse style="margin-top: 4px">
+                  <n-collapse-item title="Chunking Method">
+                    <n-text depth="3" style="font-size: 12px; line-height: 1.5; white-space: pre-wrap">
+Documents are split using hierarchical chunking:
+1. PDF parsed into sections (by headings)
+2. Short sections filtered out
+3. RecursiveCharacterTextSplitter splits by \n\n, \n, . then space
+4. Each chunk ~512 tokens with 50 overlap
+5. Chunks keep metadata: source, section_path, parent_section
+
+This preserves document structure while enabling granular retrieval.
+                    </n-text>
+                  </n-collapse-item>
+                </n-collapse>
                 <n-grid :cols="3" :x-gap="12" :y-gap="8">
                   <n-gi>
                     <n-form-item label="Method" label-placement="left" size="small">
@@ -165,13 +177,13 @@
                     </n-form-item>
                   </n-gi>
                   <n-gi>
-                    <n-form-item label="Model Override" label-placement="left" size="small">
+                    <n-form-item label="Model" label-placement="left" size="small">
                       <n-select
                         v-model:value="stageModels.retriever"
                         :options="modelOptions"
                         size="small"
                         clearable
-                        placeholder="Use global"
+                        placeholder="Global"
                         :disabled="running"
                       />
                     </n-form-item>
@@ -209,15 +221,15 @@
               <!-- Config section (non-retriever stages) -->
               <template v-if="step.id !== 'retriever' && step.id !== 'judges'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
-                  Configuration
+                  Config
                 </n-divider>
-                <n-form-item label="Model Override" label-placement="left" size="small">
+                <n-form-item label="Model" label-placement="left" size="small">
                   <n-select
                     v-model:value="stageModels[step.id]"
                     :options="modelOptions"
                     size="small"
                     clearable
-                    placeholder="Use global"
+                    placeholder="Global"
                     :disabled="running"
                     style="max-width: 300px"
                   />
@@ -227,14 +239,11 @@
               <!-- Config section (Judge Agents) -->
               <template v-if="step.id === 'judges'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
-                  Judge Configuration
+                  Judges
                 </n-divider>
-                <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                  Configure individual judge models (or leave empty to use global)
-                </n-text>
                 <n-space vertical :size="8">
                   <div v-for="i in numJudges" :key="i" style="display: flex; align-items: center; gap: 8px;">
-                    <n-tag size="small" :bordered="false" style="min-width: 60px">Judge #{{ i }}</n-tag>
+                    <n-tag size="small" :bordered="false" style="min-width: 50px">#{{ i }}</n-tag>
                     <n-select
                       v-model:value="judgeModels[i-1]"
                       :options="modelOptions"
@@ -256,8 +265,10 @@
                 <!-- Retriever output: search results -->
                 <template v-if="step.id === 'retriever' && step.output.results">
                   <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                    {{ step.output.num_results }} results in {{ step.output.elapsed_seconds }}s
-                    <n-tag v-if="step.output.method" size="tiny" style="margin-left: 6px">{{ step.output.method }}</n-tag>
+                    {{ step.output.num_results }} results
+                    <template v-if="step.output.retrieval_attempts > 1">
+                      ({{ step.output.retrieval_attempts }} attempts)
+                    </template>
                   </n-text>
                   <n-space vertical :size="8">
                     <n-card
@@ -289,7 +300,7 @@
                 <!-- Judges output: show each judge's metrics -->
                 <template v-else-if="step.id === 'judges' && step.output">
                   <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                    {{ step.output.num_judges || step.output.judges?.length || 3 }} judges evaluated
+                    {{ step.output.num_judges || step.output.judges?.length || 3 }} judges
                   </n-text>
                   <n-space vertical :size="8">
                     <n-card
@@ -353,67 +364,41 @@
 
       <!-- Right: Side Panel -->
       <div class="side-panel">
-        <!-- Final Result -->
-        <n-card v-if="workflowRun?.final_result?.final_answer" title="Final Answer" size="small">
-          <div class="final-answer-content">
-            <n-text style="font-size: 13px; line-height: 1.6; white-space: pre-wrap">
+        <!-- Result Labels -->
+        <n-card v-if="resultLabels" title="Result" size="small">
+          <n-space vertical :size="10">
+            <div v-for="(label, key) in resultLabels" :key="key" style="display: flex; align-items: center; gap: 8px">
+              <n-tag :type="labelType(key, label)" size="small" :bordered="false" style="min-width: 70px; text-align: center">
+                {{ label }}
+              </n-tag>
+              <n-text depth="3" style="font-size: 12px">{{ labelName(key) }}</n-text>
+            </div>
+          </n-space>
+          <div v-if="workflowRun?.final_result?.final_answer" style="margin-top: 12px">
+            <n-text style="font-size: 12px; line-height: 1.5; white-space: pre-wrap">
               {{ workflowRun.final_result.final_answer }}
             </n-text>
-
-            <!-- Confidence Score -->
-            <div v-if="workflowRun.final_result.confidence != null" style="margin-top: 12px">
-              <n-space align="center" :size="8">
-                <n-text depth="3" style="font-size: 12px">Confidence:</n-text>
-                <n-progress
-                  type="line"
-                  :percentage="Math.round(workflowRun.final_result.confidence * 100)"
-                  :border-radius="4"
-                  :height="6"
-                  :show-indicator="false"
-                  style="width: 80px"
-                  :status="workflowRun.final_result.confidence >= 0.7 ? 'success' : workflowRun.final_result.confidence >= 0.4 ? 'warning' : 'error'"
-                />
-                <n-text style="font-size: 12px; font-weight: 600">
-                  {{ Math.round(workflowRun.final_result.confidence * 100) }}%
+          </div>
+          <!-- Evidence -->
+          <div v-if="workflowRun?.final_result?.evidence?.length" style="margin-top: 10px">
+            <n-divider style="margin: 6px 0" />
+            <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">
+              Evidence ({{ workflowRun.final_result.evidence.length }})
+            </n-text>
+            <n-space vertical :size="4">
+              <div v-for="(ev, i) in workflowRun.final_result.evidence" :key="i" class="evidence-item">
+                <n-text style="font-size: 11px; line-height: 1.3; white-space: pre-wrap">
+                  {{ typeof ev === 'string' ? ev : (ev.content || ev.text || JSON.stringify(ev)) }}
                 </n-text>
-              </n-space>
-            </div>
-
-            <!-- Metadata (model info) -->
-            <div v-if="workflowRun.final_result.metadata" style="margin-top: 12px">
-              <n-divider style="margin: 8px 0" />
-              <n-space vertical :size="4">
-                <n-text depth="3" style="font-size: 11px">
-                  Model: {{ workflowRun.final_result.metadata.global_model || 'Unknown' }}
-                </n-text>
-                <n-text v-if="workflowRun.final_result.metadata.stage_models && Object.keys(workflowRun.final_result.metadata.stage_models).length > 0"
-                  depth="3" style="font-size: 11px">
-                  Stage overrides: {{ Object.keys(workflowRun.final_result.metadata.stage_models).length }}
-                </n-text>
-              </n-space>
-            </div>
-
-            <!-- Evidence/Citations -->
-            <div v-if="workflowRun.final_result.evidence && workflowRun.final_result.evidence.length > 0" style="margin-top: 12px">
-              <n-divider style="margin: 8px 0" />
-              <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 6px">
-                Evidence Sources ({{ workflowRun.final_result.evidence.length }})
-              </n-text>
-              <n-space vertical :size="4">
-                <div v-for="(ev, i) in workflowRun.final_result.evidence" :key="i" class="evidence-item">
-                  <n-text style="font-size: 11px; line-height: 1.4; white-space: pre-wrap">
-                    {{ typeof ev === 'string' ? ev : (ev.content || ev.text || JSON.stringify(ev)) }}
-                  </n-text>
-                </div>
-              </n-space>
-            </div>
+              </div>
+            </n-space>
           </div>
         </n-card>
 
         <!-- Execution Log -->
-        <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer ? 'margin-top: 12px' : ''">
-          <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
-            <n-text depth="3" style="font-size: 12px">No activity yet</n-text>
+        <n-card title="Log" size="small" :style="resultLabels ? 'margin-top: 12px' : ''">
+          <div v-if="logs.length === 0" style="text-align: center; padding: 8px 0">
+            <n-text depth="3" style="font-size: 12px">No activity</n-text>
           </div>
           <div v-else class="log-list">
             <div v-for="(log, i) in logs" :key="i" class="log-entry">
@@ -428,22 +413,20 @@
           </div>
         </n-card>
 
-        <!-- Pipeline Stats -->
-        <n-card title="Stats" size="small" style="margin-top: 12px">
-          <n-descriptions :column="1" label-placement="left" bordered size="small">
-            <n-descriptions-item label="Status">
-              <n-tag v-if="!hasRun" size="small" :bordered="false">Idle</n-tag>
-              <n-tag v-else-if="running" type="info" size="small" :bordered="false">Running</n-tag>
-              <n-tag v-else-if="hasError" type="error" size="small" :bordered="false">Error</n-tag>
-              <n-tag v-else type="success" size="small" :bordered="false">Complete</n-tag>
-            </n-descriptions-item>
-            <n-descriptions-item label="Steps">
-              {{ completedCount }} / {{ steps.length }}
-            </n-descriptions-item>
-            <n-descriptions-item label="Total Time">
+        <!-- Pipeline Stats (compact) -->
+        <n-card size="small" style="margin-top: 12px">
+          <n-space justify="space-between" align="center">
+            <n-tag v-if="!hasRun" size="small" :bordered="false">Idle</n-tag>
+            <n-tag v-else-if="running" type="info" size="small" :bordered="false">Running</n-tag>
+            <n-tag v-else-if="hasError" type="error" size="small" :bordered="false">Error</n-tag>
+            <n-tag v-else type="success" size="small" :bordered="false">Done</n-tag>
+            <n-text depth="3" style="font-size: 12px">
+              {{ completedCount }}/{{ steps.length }}
+            </n-text>
+            <n-text depth="3" style="font-size: 12px">
               {{ totalTime != null ? `${totalTime}s` : '--' }}
-            </n-descriptions-item>
-          </n-descriptions>
+            </n-text>
+          </n-space>
         </n-card>
       </div>
     </div>
@@ -465,7 +448,6 @@ const hasRun = ref(false)
 const cancelled = ref(false)
 const workflowRun = ref(null)
 const currentRunId = ref(null)
-const pollInterval = ref(2) // seconds between polls (1-5)
 let pollTimer = null
 
 // Init
@@ -491,9 +473,9 @@ const stageModels = ref({
   resolver: null,
   judges: null,
   result: null,
-  validation: null,
 })
 const judgeModels = ref([null, null, null])
+const maxRetries = ref(3)
 
 // Watch numJudges to adjust judgeModels array and update step display
 watch(numJudges, (newVal) => {
@@ -520,13 +502,13 @@ const methodOptions = [
   { label: 'Keyword', value: 'bm25' },
 ]
 
-// Pipeline steps (matching @Inoki's workflow diagram)
+// Pipeline steps (5 stages, no validation)
 const steps = ref([
   {
     id: 'retriever',
     icon: '🔍',
     name: 'Retriever',
-    description: 'Hybrid Retrieval (Vector + BM25) with Query Expansion loop',
+    description: 'Hybrid search (Vector + BM25)',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -537,8 +519,8 @@ const steps = ref([
   {
     id: 'relevance',
     icon: '🎯',
-    name: 'Relevance Agent',
-    description: 'Evaluate if retrieved evidence is sufficient; loops back if not',
+    name: 'Relevance',
+    description: 'Check sufficiency; retry if not enough',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -549,8 +531,8 @@ const steps = ref([
   {
     id: 'resolver',
     icon: '🔗',
-    name: 'Scope & Context Resolver',
-    description: 'Resolve scope/exception context and merge with validated chunks',
+    name: 'Context',
+    description: 'Find scope/exceptions at source level',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -561,8 +543,8 @@ const steps = ref([
   {
     id: 'judges',
     icon: '⚖️',
-    name: 'Judge Agents (×3)',
-    description: 'Three parallel judge agents produce independent metrics',
+    name: 'Judges',
+    description: 'Parallel evaluation',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -573,20 +555,8 @@ const steps = ref([
   {
     id: 'result',
     icon: '📊',
-    name: 'Result Agent',
-    description: 'Aggregate metrics into results with supporting evidence',
-    status: 'pending',
-    elapsed: null,
-    progress: null,
-    expanded: false,
-    output: null,
-    error: null,
-  },
-  {
-    id: 'validation',
-    icon: '✅',
-    name: 'Validation Agent',
-    description: 'Peer review validation and confidence assessment',
+    name: 'Result',
+    description: 'Output 3 labels',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -743,6 +713,25 @@ function getJudgeBody(result) {
   return parts.join('\n\n')
 }
 
+// Result labels helper
+const resultLabels = computed(() => {
+  if (!workflowRun.value?.final_result?.labels) return null
+  return workflowRun.value.final_result.labels
+})
+
+function labelName(key) {
+  const map = { compliance: 'Compliance', risk: 'Risk', coverage: 'Coverage' }
+  return map[key] || key
+}
+
+function labelType(key, value) {
+  const v = (value || '').toLowerCase()
+  if (key === 'compliance') return v === 'compliant' ? 'success' : v === 'non-compliant' ? 'error' : 'warning'
+  if (key === 'risk') return v === 'high' ? 'error' : v === 'low' ? 'success' : 'warning'
+  if (key === 'coverage') return v === 'complete' ? 'success' : v === 'insufficient' ? 'error' : 'warning'
+  return 'default'
+}
+
 // Actions
 function onReset() {
   if (pollTimer) {
@@ -790,7 +779,7 @@ async function onRun() {
   })
 
   // Step ID to step number mapping (backend uses 1-indexed)
-  const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
+  const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5 }
 
   // Update steps from backend status
   function updateStepsFromStatus(status) {
@@ -858,6 +847,7 @@ async function onRun() {
       ),
       num_judges: numJudges.value,
       judge_models: judgeModels.value.filter(m => m !== null),
+      max_retrieval_retries: maxRetries.value,
     }
 
     // Start workflow in background - returns run_id immediately
@@ -867,7 +857,7 @@ async function onRun() {
 
     // Start polling for real-time step updates
     pollSteps()
-    pollTimer = setInterval(pollSteps, pollInterval.value * 1000)
+    pollTimer = setInterval(pollSteps, 2000)
 
     // Wait for workflow to complete by polling
     let waitCount = 0
