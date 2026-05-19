@@ -82,10 +82,7 @@
           <div style="display: flex; align-items: center; gap: 12px;">
             <span style="font-size: 28px;">🏗️</span>
             <div>
-              <n-text strong style="font-size: 16px">Workforce Orchestrator</n-text>
-              <n-text depth="3" style="display: block; font-size: 12px">
-                CamelAI Workforce receives one objective and decomposes work across general-purpose workers
-              </n-text>
+              <n-text strong style="font-size: 16px">Workforce</n-text>
             </div>
             <n-tag :type="statusTagType(pipelineStatus)" style="margin-left: auto">
               {{ statusLabel(pipelineStatus) }}
@@ -172,14 +169,12 @@
         <!-- Architecture Info -->
         <n-card title="Architecture" size="small">
           <n-space vertical :size="8">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <n-tag type="info" size="tiny">NEW</n-tag>
-              <n-text style="font-size: 12px">Workforce Big Task Mode</n-text>
-            </div>
             <n-text depth="3" style="font-size: 11px; display: block">
-              Sends one broad objective plus retrieved context to CamelAI Workforce, then lets it decide task decomposition.
-              Compare with the fixed ChatAgent Workflow page.
+              CamelAI Workforce autonomously decomposes tasks.
             </n-text>
+            <n-button size="small" block text @click="router.push(`/workflow/${props.id}`)">
+              → Compare with ChatAgent Workflow
+            </n-button>
           </n-space>
         </n-card>
 
@@ -219,15 +214,6 @@
           </n-descriptions>
         </n-card>
 
-        <!-- Comparison Link -->
-        <n-card size="small" style="margin-top: 12px">
-          <n-space vertical :size="8">
-            <n-text strong style="font-size: 12px">Compare Architectures</n-text>
-            <n-button size="small" block @click="router.push(`/workflow/${props.id}`)">
-              → View ChatAgent Workflow
-            </n-button>
-          </n-space>
-        </n-card>
       </div>
     </div>
   </div>

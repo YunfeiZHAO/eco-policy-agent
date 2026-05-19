@@ -256,9 +256,12 @@
                 <!-- Retriever output: search results -->
                 <template v-if="step.id === 'retriever' && step.output.results">
                   <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                    {{ step.output.num_results }} results in {{ step.output.elapsed_seconds }}s
+                    {{ step.output.num_results }} chunks in {{ step.output.elapsed_seconds }}s
                     <n-tag v-if="step.output.method" size="tiny" style="margin-left: 6px">{{ step.output.method }}</n-tag>
                   </n-text>
+                  <n-alert type="info" size="small" :bordered="false" style="margin-bottom: 8px">
+                    <n-text style="font-size: 11px">Chunks are extracted hierarchically: Module → Chapter → Article. Each chunk preserves its structural context for accurate retrieval.</n-text>
+                  </n-alert>
                   <n-space vertical :size="8">
                     <n-card
                       v-for="(r, j) in step.output.results"

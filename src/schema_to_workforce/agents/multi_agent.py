@@ -1,13 +1,12 @@
 """
 Multi-agent pipeline for policy document analysis.
 
-This module implements a 6-stage multi-agent workflow:
+This module implements a 5-stage multi-agent workflow:
 1. Retriever - Hybrid RAG retrieval with query expansion
 2. Relevance Agent - Evaluate evidence sufficiency
 3. Scope & Context Resolver - Resolve scope/exception context
 4. Judge Agents (×3) - Three parallel judges for metrics
 5. Result Agent - Aggregate metrics into results
-6. Validation Agent - Peer review and confidence assessment
 """
 
 from __future__ import annotations
@@ -161,8 +160,14 @@ class ScopeContextResolver:
 Your task is to identify and resolve:
 1. **Scope**: What is the scope of application? (geographic, temporal, entity types)
 2. **Exceptions**: What exceptions, exemptions, or special conditions apply?
-3. **Context Relationships**: How do different policy sections relate to each other?
-4. **Dependencies**: What other policies or regulations does this reference?
+3. **Context at Same Level**: Find context at the same hierarchical level:
+   - Module: Find related chapters within the same module
+   - Chapter: Find related articles within the same chapter
+   - Article: Find the full article context including scope and general exceptions
+4. **Cross-references**: How do different policy sections relate to each other?
+
+When analyzing chunks, group them by their source hierarchy (module/chapter/article)
+and provide context at each level.
 
 Respond in JSON format:
 {
@@ -172,29 +177,36 @@ Respond in JSON format:
         "entities": ["types of entities covered"]
     },
     "exceptions": [
-        {"condition": "...", "description": "..."}
+        {"condition": "...", "description": "...", "level": "module|chapter|article"}
     ],
-    "cross_references": [
-        {"document": "...", "section": "...", "relevance": "..."}
-    ],
+    "hierarchical_context": {
+        "module": [{"name": "...", "scope": "...", "exceptions": [...] }],
+        "chapter": [{"name": "...", "scope": "...", "exceptions": [...] }],
+        "article": [{"name": "...", "scope": "...", "exceptions": [...] }]
+    },
     "enriched_context": "Summary of the policy context with scope and exceptions"
 }"""
 
     def resolve(self, query: str, chunks: list[dict], relevance_result: dict) -> dict:
-        """Resolve scope and context from validated chunks."""
+        """Resolve scope and context from validated chunks, finding context at same hierarchical level."""
         chunks_text = ""
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
+            section = chunk.get("metadata", {}).get("section_title", "")
             content = chunk.get("content", "")
-            chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
+            chunks_text += f"\n--- Chunk {i} (Source: {source}, Section: {section}) ---\n{content}\n"
 
         prompt = f"""Query: {query}
 
-Policy Document Excerpts:
+Policy Document Chunks:
 {chunks_text}
 
-Analyze these excerpts to identify the scope, exceptions, cross-references, and overall context.
-Provide a comprehensive context resolution that will help answer the query accurately."""
+Analyze these chunks to identify:
+1. Scope and exceptions at each hierarchical level (module/chapter/article)
+2. Group context by the same level (e.g., all chunks from the same chapter)
+3. Find general exceptions that apply at each level
+
+Provide hierarchical context resolution with scope and exceptions grouped by level."""
 
         try:
             response = self.agent.step(prompt)
@@ -203,7 +215,7 @@ Provide a comprehensive context resolution that will help answer the query accur
             return {
                 "scope": {"geographic": [], "temporal": "", "entities": []},
                 "exceptions": [],
-                "cross_references": [],
+                "hierarchical_context": {"module": [], "chapter": [], "article": []},
                 "enriched_context": chunks_text,
             }
         try:
@@ -215,7 +227,7 @@ Provide a comprehensive context resolution that will help answer the query accur
             return {
                 "scope": {"geographic": [], "temporal": "", "entities": []},
                 "exceptions": [],
-                "cross_references": [],
+                "hierarchical_context": {"module": [], "chapter": [], "article": []},
                 "enriched_context": chunks_text,
             }
 
@@ -319,19 +331,18 @@ class ResultAgent:
 
 Your task is to:
 1. Collect metrics from multiple judge agents
-2. Weight and aggregate scores
-3. Compile supporting evidence with citations
-4. Generate a comprehensive policy analysis result
+2. Output three labels directly: accuracy, compliance, completeness
+3. Each label is a score from 0-1 with a brief summary
 
 Respond in JSON format:
 {
     "overall_score": 0.0-1.0,
-    "metrics": {
+    "labels": {
         "accuracy": {"score": 0.0-1.0, "summary": "..."},
         "compliance": {"score": 0.0-1.0, "summary": "..."},
         "completeness": {"score": 0.0-1.0, "summary": "..."}
     },
-    "answer": "Comprehensive answer to the query",
+    "answer": "Brief summary based on the three labels",
     "evidence": [
         {"source": "...", "content": "...", "relevance": "..."}
     ],
@@ -353,7 +364,8 @@ Judge Agent Results:
 Original Context:
 {str(context)}
 
-Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations."""
+Aggregate these judge evaluations into three labels (accuracy, compliance, completeness) with scores 0-1.
+Provide a brief summary for each label."""
 
         try:
             response = self.agent.step(prompt)
@@ -361,7 +373,11 @@ Aggregate these judge evaluations into a final comprehensive answer with support
             logger.error("ResultAgent LLM call failed: %s\n%s", exc, traceback.format_exc())
             return {
                 "overall_score": None,
-                "metrics": {},
+                "labels": {
+                    "accuracy": {"score": None, "summary": "Failed"},
+                    "compliance": {"score": None, "summary": "Failed"},
+                    "completeness": {"score": None, "summary": "Failed"},
+                },
                 "answer": f"Result aggregation failed: {exc}",
                 "evidence": [],
                 "citations": [],
@@ -375,7 +391,11 @@ Aggregate these judge evaluations into a final comprehensive answer with support
             logger.error(f"Error aggregating results: {traceback.format_exc()}")
             return {
                 "overall_score": None,
-                "metrics": {},
+                "labels": {
+                    "accuracy": {"score": None, "summary": "Error"},
+                    "compliance": {"score": None, "summary": "Error"},
+                    "completeness": {"score": None, "summary": "Error"},
+                },
                 "answer": response.msg.content,
                 "evidence": [],
                 "citations": [],
@@ -463,13 +483,12 @@ class MultiAgentPipeline:
     """
     Multi-agent pipeline for policy document analysis.
 
-    Orchestrates 6 stages:
+    Orchestrates 5 stages:
     1. Retriever - Uses existing RAG pipeline
     2. Relevance Agent - Evaluate evidence sufficiency
     3. Scope & Context Resolver - Resolve context
     4. Judge Agents (×3) - Parallel evaluation
     5. Result Agent - Aggregate results
-    6. Validation Agent - Peer review
     """
 
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
@@ -490,7 +509,6 @@ class MultiAgentPipeline:
         self.judge_compliance = JudgeAgent("compliance", default_model, self.api_key, self.model_platform, self.base_url)
         self.judge_completeness = JudgeAgent("completeness", default_model, self.api_key, self.model_platform, self.base_url)
         self.result_agent = ResultAgent(default_model, self.api_key, self.model_platform, self.base_url)
-        self.validation_agent = ValidationAgent(default_model, self.api_key, self.model_platform, self.base_url)
 
     def _get_api_key(self) -> str:
         return os.getenv("MINIMAX_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ZHIPU_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
@@ -600,9 +618,8 @@ class MultiAgentPipeline:
                 results["stages"]["resolver"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["judges"] = {"status": "skipped", "output": [], "model": []}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
                 # Mark remaining steps as skipped
-                for step_num in [2, 3, 4, 5, 6]:
+                for step_num in [2, 3, 4, 5]:
                     _track_step(step_num, "skipped")
                 results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
                 if run_id:
@@ -610,31 +627,89 @@ class MultiAgentPipeline:
                 return results
 
             # Stage 2: Relevance Agent (create with configured model)
-            current_step = 2
-            stage_start = time.perf_counter()
-            _track_step(2, "running")
-            try:
-                relevance_model = self._resolve_model("relevance", global_model, stage_models)
-                # Pass None for api_key when using explicit model so create_model can resolve correct provider key
-                relevance_agent = RelevanceAgent(relevance_model, None, None)
-                relevance_result = relevance_agent.evaluate(query, retrieved_results)
-                relevance_elapsed = round(time.perf_counter() - stage_start, 4)
-                results["stages"]["relevance"] = {
-                    "status": "done",
-                    "elapsed_seconds": relevance_elapsed,
-                    "output": relevance_result,
-                    "model": relevance_model,
-                }
-                _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
-            except Exception as e:
-                relevance_elapsed = round(time.perf_counter() - stage_start, 4)
-                results["stages"]["relevance"] = {
-                    "status": "error",
-                    "elapsed_seconds": relevance_elapsed,
-                    "error": str(e),
-                }
-                _track_step(2, "error", relevance_elapsed, None, str(e))
-                raise
+            # Support retry if chunks are not credible enough
+            max_retries = 2  # Allow up to 2 retries (3 total attempts)
+            relevance_result = None
+            retrieved_results_to_use = retrieved_results
+
+            for retry_attempt in range(max_retries + 1):
+                current_step = 2
+                stage_start = time.perf_counter()
+                _track_step(2, "running")
+                try:
+                    relevance_model = self._resolve_model("relevance", global_model, stage_models)
+                    # Pass None for api_key when using explicit model so create_model can resolve correct provider key
+                    relevance_agent = RelevanceAgent(relevance_model, None, None)
+                    relevance_result = relevance_agent.evaluate(query, retrieved_results_to_use)
+
+                    # Check if chunks are sufficient
+                    sufficiency_score = relevance_result.get("sufficiency_score", 0.5)
+                    overall_sufficient = relevance_result.get("overall_sufficient", True)
+                    recommendation = relevance_result.get("recommendation", "sufficient")
+
+                    # If sufficient, break out of retry loop
+                    if overall_sufficient and sufficiency_score >= 0.5:
+                        relevance_elapsed = round(time.perf_counter() - stage_start, 4)
+                        results["stages"]["relevance"] = {
+                            "status": "done",
+                            "elapsed_seconds": relevance_elapsed,
+                            "output": relevance_result,
+                            "model": relevance_model,
+                            "retry_attempt": retry_attempt,
+                        }
+                        _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
+                        break
+
+                    # If not sufficient and we have retries left, retry retrieval
+                    if retry_attempt < max_retries:
+                        logger.info("Relevance evaluation insufficient (score: %.2f), retrying retrieval (attempt %d/%d)",
+                                   sufficiency_score, retry_attempt + 1, max_retries)
+                        # Retry with different parameters or query expansion
+                        query_kwargs = {
+                            "top_k": top_k + 5,  # Increase top_k for retry
+                            "method": "vector" if method == "bm25" else "bm25" if method == "vector" else method,
+                        }
+                        if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
+                            query_kwargs["bypass_cache"] = True
+                            query_kwargs["hybrid_alpha"] = 1.0 - hybrid_alpha  # Try different alpha
+                            query_kwargs["use_expansion"] = True  # Enable query expansion
+
+                        self.rag_pipeline.set_hybrid_alpha(1.0 - hybrid_alpha if method == "hybrid" else hybrid_alpha)
+                        retrieved_results_to_use = self.rag_pipeline.query(query, **query_kwargs)
+
+                        # Apply score threshold
+                        if score_threshold > 0:
+                            retrieved_results_to_use = [
+                                r for r in retrieved_results_to_use
+                                if r.get("combined_score", r.get("score", 0)) >= score_threshold
+                            ]
+                        continue
+                    else:
+                        # Last attempt and still not sufficient, use what we have
+                        relevance_elapsed = round(time.perf_counter() - stage_start, 4)
+                        results["stages"]["relevance"] = {
+                            "status": "done",
+                            "elapsed_seconds": relevance_elapsed,
+                            "output": relevance_result,
+                            "model": relevance_model,
+                            "retry_attempt": retry_attempt,
+                            "warning": f"Low sufficiency after {max_retries + 1} attempts",
+                        }
+                        _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
+                        break
+
+                except Exception as e:
+                    relevance_elapsed = round(time.perf_counter() - stage_start, 4)
+                    results["stages"]["relevance"] = {
+                        "status": "error",
+                        "elapsed_seconds": relevance_elapsed,
+                        "error": str(e),
+                    }
+                    _track_step(2, "error", relevance_elapsed, None, str(e))
+                    raise
+
+            # Update retrieved_results to use the final results after retries
+            retrieved_results = retrieved_results_to_use
 
             # Stage 3: Scope & Context Resolver (create with configured model)
             current_step = 3
@@ -755,36 +830,10 @@ class MultiAgentPipeline:
                 _track_step(5, "error", result_elapsed, None, str(e))
                 raise
 
-            # Stage 6: Validation Agent (create with configured model)
-            current_step = 6
-            stage_start = time.perf_counter()
-            _track_step(6, "running")
-            try:
-                validation_model = self._resolve_model("validation", global_model, stage_models)
-                validation_agent = ValidationAgent(validation_model, None, None)
-                validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
-                validation_elapsed = round(time.perf_counter() - stage_start, 4)
-                results["stages"]["validation"] = {
-                    "status": "done",
-                    "elapsed_seconds": validation_elapsed,
-                    "output": validation_result,
-                    "model": validation_model,
-                }
-                _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
-            except Exception as e:
-                validation_elapsed = round(time.perf_counter() - stage_start, 4)
-                results["stages"]["validation"] = {
-                    "status": "error",
-                    "elapsed_seconds": validation_elapsed,
-                    "error": str(e),
-                }
-                _track_step(6, "error", validation_elapsed, None, str(e))
-                raise
-
-            # Final result
+            # Final result (from Result Agent)
             results["success"] = True
-            results["final_answer"] = validation_result.get("final_answer", result_data.get("answer", ""))
-            results["confidence"] = validation_result.get("confidence", result_data.get("overall_score", 0.5))
+            results["final_answer"] = result_data.get("answer", "")
+            results["confidence"] = result_data.get("overall_score", 0.5)
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
             results["metadata"] = {
@@ -803,7 +852,7 @@ class MultiAgentPipeline:
             if run_id:
                 # Mark the currently running step as error, remaining as skipped
                 _track_step(current_step, "error", error=str(e))
-                for snum in range(current_step + 1, 7):
+                for snum in range(current_step + 1, 6):
                     _track_step(snum, "skipped")
                 fail_workflow_run(run_id, str(e))
 
