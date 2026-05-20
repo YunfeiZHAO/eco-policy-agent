@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,29 +24,12 @@ from camel.agents import ChatAgent
 
 logger = logging.getLogger(__name__)
 from camel.messages import BaseMessage
-from camel.models import ModelFactory
-from camel.types import ModelPlatformType, ModelType, RoleType
+from camel.types import RoleType
 
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
 from schema_to_workforce.utils.llm_response import extract_json_from_llm, normalize_judge_result
-from schema_to_workforce.utils.model_utils import create_model, detect_platform_and_key
-
-
-def _get_model_and_platform() -> tuple[Any, str | None, str | None]:
-    """Detect the best available LLM platform, API key, and base URL."""
-    platform, _, api_key, base_url = detect_platform_and_key()
-    return platform, api_key, base_url
-
-
-def _create_model(model_type: Any, api_key: str | None, platform: Any = None, base_url: str | None = None) -> Any:
-    """Create a model instance based on platform."""
-    # Handle ModelType enum or string
-    if hasattr(model_type, 'value'):
-        model_name = model_type.value
-    else:
-        model_name = model_type or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
-    return create_model(model_name, api_key, platform, base_url)
+from schema_to_workforce.utils.model_utils import create_model
 
 
 @dataclass
@@ -66,8 +48,8 @@ class RelevanceAgent:
     """Agent that evaluates if retrieved evidence is sufficient for the query."""
 
 
-    def __init__(self, model: Any, api_key: str | None = None, model_platform: Any = None, base_url: str | None = None):
-        self.model = _create_model(model, api_key, model_platform, base_url)
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
         system_message = BaseMessage(
             role_name="Relevance Evaluator",
             role_type=RoleType.ASSISTANT,
@@ -136,8 +118,8 @@ class ScopeContextResolver:
     """Agent that resolves scope and exception context from policy documents."""
 
 
-    def __init__(self, model: Any, api_key: str | None = None, model_platform: Any = None, base_url: str | None = None):
-        self.model = _create_model(model, api_key, model_platform, base_url)
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
         system_message = BaseMessage(
             role_name="Scope & Context Resolver",
             role_type=RoleType.ASSISTANT,
@@ -240,10 +222,9 @@ Score: 0-1 for relevance.
 Identify: Off-topic content, missing key query aspects, or insufficient focus.""",
     }
 
-    # Removed old __init__ with 'platform' argument
-    def __init__(self, judge_type: str, model: Any, api_key: str | None = None, model_platform: Any = None, base_url: str | None = None):
+    def __init__(self, judge_type: str, model_key: str | None = None):
         self.judge_type = judge_type
-        self.model = _create_model(model, api_key, model_platform, base_url)
+        self.model = create_model(model_key)
         system_message = BaseMessage(
             role_name=f"Judge Agent ({judge_type})",
             role_type=RoleType.ASSISTANT,
@@ -282,8 +263,8 @@ class ResultAgent:
     """Agent that aggregates judge metrics into final results with evidence."""
 
 
-    def __init__(self, model: Any, api_key: str | None = None, model_platform: Any = None, base_url: str | None = None):
-        self.model = _create_model(model, api_key, model_platform, base_url)
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
         system_message = BaseMessage(
             role_name="Result Aggregator",
             role_type=RoleType.ASSISTANT,
@@ -354,8 +335,8 @@ class ValidationAgent:
     """Agent that performs peer review validation and confidence assessment."""
 
 
-    def __init__(self, model: Any, api_key: str | None = None, model_platform: Any = None, base_url: str | None = None):
-        self.model = _create_model(model, api_key, model_platform, base_url)
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
         system_message = BaseMessage(
             role_name="Validation Reviewer",
             role_type=RoleType.ASSISTANT,
@@ -433,36 +414,11 @@ class MultiAgentPipeline:
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
         self.rag_pipeline = rag_pipeline
 
-        # Detect platform, API key, and base URL
-        self.model_platform, detected_key, self.base_url = _get_model_and_platform()
-        self.api_key = api_key or detected_key or ""
-
-        # Get the default model type based on platform detection
-        _, detected_model_type, _, _ = detect_platform_and_key()
-        default_model = detected_model_type or ModelType.GLM_4_AIR
-
-        # Initialize agents with the detected platform
-        self.relevance_agent = RelevanceAgent(default_model, self.api_key, self.model_platform, self.base_url)
-        self.resolver_agent = ScopeContextResolver(default_model, self.api_key, self.model_platform, self.base_url)
-        self.judge_accuracy = JudgeAgent("accuracy", default_model, self.api_key, self.model_platform, self.base_url)
-        self.judge_compliance = JudgeAgent("compliance", default_model, self.api_key, self.model_platform, self.base_url)
-        self.judge_completeness = JudgeAgent("completeness", default_model, self.api_key, self.model_platform, self.base_url)
-        self.result_agent = ResultAgent(default_model, self.api_key, self.model_platform, self.base_url)
-        self.validation_agent = ValidationAgent(default_model, self.api_key, self.model_platform, self.base_url)
-
-    def _get_api_key(self) -> str:
-        return os.getenv("MINIMAX_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ZHIPU_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
-
-    def _resolve_model(self, stage_id: str, global_model: str | None, stage_models: dict[str, str] | None) -> str:
-        """Resolve the model to use for a given stage."""
-        # First check stage-specific override
+    def _resolve_model(self, stage_id: str, global_model: str | None, stage_models: dict[str, str] | None) -> str | None:
+        """Return the model key for a stage, or None to auto-detect."""
         if stage_models and stage_id in stage_models:
             return stage_models[stage_id]
-        # Then check global model
-        if global_model:
-            return global_model
-        # Default to env model or MINIMAX_M2_7
-        return os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
+        return global_model
 
     def run_pipeline(
         self,
@@ -560,7 +516,7 @@ class MultiAgentPipeline:
             _track_step(2, "running")
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
             # Pass None for api_key when using explicit model so create_model can resolve correct provider key
-            relevance_agent = RelevanceAgent(relevance_model, None, None)
+            relevance_agent = RelevanceAgent(relevance_model)
             relevance_result = relevance_agent.evaluate(query, retrieved_results)
             relevance_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["relevance"] = {
@@ -585,7 +541,7 @@ class MultiAgentPipeline:
                 relevant_chunks = retrieved_results[:top_k]
 
             resolver_model = self._resolve_model("resolver", global_model, stage_models)
-            resolver_agent = ScopeContextResolver(resolver_model, None, None)
+            resolver_agent = ScopeContextResolver(resolver_model)
             resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
             resolver_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["resolver"] = {
@@ -619,7 +575,7 @@ class MultiAgentPipeline:
                     judge_model = self._resolve_model("judges", global_model, stage_models)
 
                 judge_models_used.append(judge_model)
-                judge_agent = JudgeAgent(judge_type, judge_model, None, None)
+                judge_agent = JudgeAgent(judge_type, judge_model)
                 judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
                 judge_results.append({
                     **judge_result,
@@ -646,7 +602,7 @@ class MultiAgentPipeline:
             stage_start = time.perf_counter()
             _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
-            result_agent = ResultAgent(result_model, None, None)
+            result_agent = ResultAgent(result_model)
             result_data = result_agent.aggregate(query, judge_results, judge_context)
             result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
@@ -661,7 +617,7 @@ class MultiAgentPipeline:
             stage_start = time.perf_counter()
             _track_step(6, "running")
             validation_model = self._resolve_model("validation", global_model, stage_models)
-            validation_agent = ValidationAgent(validation_model, None, None)
+            validation_agent = ValidationAgent(validation_model)
             validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
             validation_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["validation"] = {

@@ -8,20 +8,17 @@ This module implements a "big task" mode where:
 4. Results are aggregated into plan + artifacts + final_report
 """
 
+
 from __future__ import annotations
 
 import json
 import logging
-import os
 import time
+import traceback
 from dataclasses import dataclass
 from typing import Any
 
-import traceback
-
 from camel.agents import ChatAgent
-
-logger = logging.getLogger(__name__)
 from camel.messages import BaseMessage
 from camel.societies.workforce import Workforce
 from camel.tasks import Task
@@ -29,19 +26,9 @@ from camel.types import RoleType
 
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
-from schema_to_workforce.utils.model_utils import create_model, detect_platform_and_key
+from schema_to_workforce.utils.model_utils import create_model
 
-
-def _get_model_and_platform() -> tuple[Any, str | None, str | None]:
-    """Detect the best available LLM platform, API key, and base URL."""
-    platform, _, api_key, base_url = detect_platform_and_key()
-    return platform, api_key, base_url
-
-
-def _create_model(model_name: str | None, api_key: str, platform: Any, base_url: str | None = None) -> Any:
-    """Create a model instance."""
-    model = model_name or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
-    return create_model(model, api_key, platform, base_url)
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -142,8 +129,6 @@ class WorkforcePipeline:
 
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
         self.rag_pipeline = rag_pipeline
-        self.platform, detected_key, self.base_url = _get_model_and_platform()
-        self.api_key = api_key or detected_key or ""
         self.worker_infos: list[WorkerInfo] = []
 
     def _parse_json_response(self, content: str) -> dict:
@@ -235,9 +220,7 @@ class WorkforcePipeline:
             # Create Workforce with general-purpose workers. The important
             # difference from the fixed workflow is that every worker receives
             # the same big objective and context, and Workforce owns decomposition.
-            model_name = global_model or os.getenv("MINIMAX_MODEL", "MINIMAX_M2_7")
-            # Pass None for api_key/platform so _create_model can resolve correct provider
-            default_model = _create_model(model_name, None, None)
+            default_model = create_model(global_model)
             worker_count = max(1, min(num_judges, 3))
 
             workforce = Workforce(
@@ -252,10 +235,7 @@ class WorkforcePipeline:
                     meta_dict=None,
                     content=POLICY_ANALYST_PROMPT,
                 ),
-                model=_create_model(
-                    stage_models.get("analyst", model_name),
-                    None, None
-                ),
+                model=create_model(stage_models.get("analyst", global_model)),
             )
             self.worker_infos.append(WorkerInfo(
                 worker_id="analyst",
@@ -275,10 +255,7 @@ class WorkforcePipeline:
                         meta_dict=None,
                         content=QUALITY_REVIEWER_PROMPT,
                     ),
-                    model=_create_model(
-                        stage_models.get("reviewer", model_name),
-                        None, None
-                    ),
+                    model=create_model(stage_models.get("reviewer", global_model)),
                 )
                 self.worker_infos.append(WorkerInfo(
                     worker_id="reviewer",
@@ -298,10 +275,7 @@ class WorkforcePipeline:
                         meta_dict=None,
                         content=REPORT_WRITER_PROMPT,
                     ),
-                    model=_create_model(
-                        stage_models.get("writer", model_name),
-                        None, None
-                    ),
+                    model=create_model(stage_models.get("writer", global_model)),
                 )
                 self.worker_infos.append(WorkerInfo(
                     worker_id="writer",

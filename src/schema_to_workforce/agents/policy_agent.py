@@ -6,14 +6,13 @@ about policy documents using the RAG system for context retrieval.
 """
 
 from typing import Any
-import os
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
-from camel.models import ModelFactory
-from camel.types import ModelType, RoleType, ModelPlatformType
+from camel.types import RoleType
 
 from schema_to_workforce.rag.pipeline import RAGPipeline
+from schema_to_workforce.utils.model_utils import create_model
 
 
 class PolicyDocumentAgent:
@@ -33,44 +32,10 @@ class PolicyDocumentAgent:
     def __init__(
         self,
         rag_pipeline: RAGPipeline,
-        model_type: ModelType = ModelType.MINIMAX_M2_7,
-        model_platform: ModelPlatformType = ModelPlatformType.ANTHROPIC,
-        api_key: str | None = None,
-        base_url: str | None = None,
+        model_key: str | None = None,
     ):
-        """
-        Initialize the policy document agent.
-
-        Args:
-            rag_pipeline: RAG pipeline for context retrieval
-            model_type: CamelAI model type to use (default: MINIMAX_M2_7)
-            model_platform: Model platform type (default: ANTHROPIC for MiniMax)
-            api_key: API key for the model (optional, reads from env if not provided)
-            base_url: Custom base URL for Anthropic-compatible endpoints
-        """
         self.rag_pipeline = rag_pipeline
-        self.model_type = model_type
-        self.model_platform = model_platform
-
-        # Get API key
-        if api_key is None:
-            # Try MINIMAX_API_KEY first, then OPENAI_API_KEY as fallback
-            api_key = os.getenv("MINIMAX_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ZHIPU_API_KEY")
-            if not api_key:
-                raise ValueError(
-                    "API key not found. Set MINIMAX_API_KEY, OPENAI_API_KEY, or ZHIPU_API_KEY environment variable "
-                    "or pass api_key parameter."
-                )
-
-        # Configure model with platform
-        kwargs = {
-            "model_platform": model_platform,
-            "model_type": model_type,
-            "api_key": api_key,
-        }
-        if base_url:
-            kwargs["url"] = base_url
-        self.model = ModelFactory.create(**kwargs)
+        self.model = create_model(model_key)
 
         # Create system message
         system_message = BaseMessage(

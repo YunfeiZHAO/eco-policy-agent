@@ -146,19 +146,17 @@ def health():
 @app.get("/api/models", tags=["system"])
 def get_available_models():
     """Return available LLM models grouped by provider."""
-    from schema_to_workforce.utils.model_utils import detect_platform_and_key
+    from schema_to_workforce.utils.model_utils import get_default_model_key
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
 
-    platform, default_model, _, _ = detect_platform_and_key()
-    provider = None
-    if platform is not None:
-        provider = platform.value if hasattr(platform, "value") else str(platform)
+    default_key = get_default_model_key()
+    provider_name = None
+    if default_key:
+        p = get_provider_registry().get_model_provider(default_key)
+        provider_name = p.name if p else None
     return {
-        "provider": provider,
-        "default_model": default_model.value
-        if default_model and hasattr(default_model, "value")
-        else str(default_model)
-        if default_model
-        else None,
+        "provider": provider_name,
+        "default_model": default_key,
         "models": LLM_MODELS,
     }
 
