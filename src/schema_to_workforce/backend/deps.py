@@ -168,7 +168,7 @@ def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
     if cache_key in agents:
         return agents[cache_key]
 
-    from schema_to_workforce.agents.policy_agent import PolicyDocumentAgent
+    from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
 
     pipeline = get_or_create_pipeline(db_id)
     agent = PolicyDocumentAgent(rag_pipeline=pipeline, model_key=model_name)
@@ -181,7 +181,7 @@ def get_or_create_multi_agent_pipeline(db_id: str) -> Any:
     if db_id in multi_agent_pipelines:
         return multi_agent_pipelines[db_id]
 
-    from schema_to_workforce.agents.multi_agent import MultiAgentPipeline
+    from schema_to_workforce.agents.multi_agent_workflow import MultiAgentPipeline
 
     pipeline = get_or_create_pipeline(db_id)
     multi_agent = MultiAgentPipeline(rag_pipeline=pipeline)
