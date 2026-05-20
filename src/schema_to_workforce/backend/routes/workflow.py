@@ -36,6 +36,8 @@ class WorkflowRunRequest(BaseModel):
     stage_models: dict[str, str] | None = None  # {stage_id: model_name}
     num_judges: int = Field(default=3, ge=1, le=5)
     judge_models: list[str] | None = None  # per-judge model overrides
+    # Lead agent: full policy text to decompose into question, explanation, output_format
+    policy_text: str | None = None
 
 
 @router.post("/start")
@@ -52,7 +54,7 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
             status_code=503,
             detail=f"Workflow unavailable: missing dependency ({e}). Try rebuilding the Docker image."
         )
-    run = create_workflow_run(db_id, req.query)
+    run = create_workflow_run(db_id, req.query, has_lead_agent=bool(req.policy_text))
 
     def _run_in_background():
         """Run the pipeline in a background thread."""
@@ -72,6 +74,7 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 judge_models=req.judge_models,
                 run_id=run.run_id,
                 db_id=db_id,
+                policy_text=req.policy_text,
             )
             complete_workflow_run(run.run_id, result)
         except Exception as e:
@@ -96,7 +99,7 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
         )
 
     # Create a workflow run for step tracking
-    run = create_workflow_run(db_id, req.query)
+    run = create_workflow_run(db_id, req.query, has_lead_agent=bool(req.policy_text))
 
     try:
         result = pipeline.run_pipeline(
@@ -116,6 +119,8 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
             # Run tracking
             run_id=run.run_id,
             db_id=db_id,
+            # Lead agent
+            policy_text=req.policy_text,
         )
         result["run_id"] = run.run_id
         return result

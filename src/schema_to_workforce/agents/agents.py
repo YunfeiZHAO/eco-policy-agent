@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
@@ -16,6 +17,99 @@ from schema_to_workforce.utils.llm_response import extract_json_from_llm, normal
 from schema_to_workforce.utils.model_utils import create_model
 
 logger = logging.getLogger(__name__)
+
+
+class LeadAgent:
+    """Agent that decomposes a policy question into Question, Explanation, and Output format."""
+
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
+        system_message = BaseMessage(
+            role_name="Lead Question Decomposer",
+            role_type=RoleType.ASSISTANT,
+            meta_dict=None,
+            content=self._get_system_prompt(),
+        )
+        self.agent = ChatAgent(system_message=system_message, model=self.model)
+
+    def _get_system_prompt(self) -> str:
+        return """You are a lead agent for decomposing policy evaluation questions.
+
+Your task is to analyze a policy question and decompose it into three clear parts:
+
+1. **Question**: The core yes/no question being asked (should be answerable with output options)
+2. **Explanation**: Detailed background and context explaining what the question means, any nuances, scope limitations, and what qualifies as a "yes"
+3. **Output Format**: The scoring system that indicates how to judge the answer (e.g., "0: no, 1: yes (soft), 2: yes (hard)")
+
+IMPORTANT INSTRUCTIONS:
+- The Question should be a direct, focused question that can be answered using document evidence
+- The Explanation should clarify scope, definitions, and what constitutes evidence for each output level
+- The Output Format must be parsed exactly as the scoring system (it may be simple "0/1" or complex multi-level)
+- Preserve all nuances from the original text, especially technical terms and qualifications
+
+Respond in JSON format with exactly these fields:
+{
+    "question": "the core question being asked",
+    "explanation": "detailed explanation with scope, definitions, and nuances",
+    "output_format": "the scoring/answer format as written"
+}"""
+
+    def work(self, policy_text: str) -> dict:
+        """Decompose a policy question text into its three parts."""
+        prompt = f"""Decompose the following policy question into Question, Explanation, and Output Format:
+
+--- INPUT POLICY TEXT ---
+{policy_text}
+--- END INPUT ---
+
+Analyze the text and extract the three components as specified in your system prompt."""
+
+        response = self.agent.step(prompt)
+        try:
+            content = response.msg.content
+            if "```json" in content:
+                content = content.split("```json")[1].split("```")[0]
+            elif "```" in content:
+                content = content.split("```")[1].split("```")[0]
+            result = json.loads(content.strip())
+            return {
+                "question": result.get("question", ""),
+                "explanation": result.get("explanation", ""),
+                "output_format": result.get("output_format", ""),
+            }
+        except Exception as e:
+            logger.warning("LeadAgent failed to parse JSON: %s, raw: %s", e, response.msg.content[:500] if response.msg.content else "empty")
+            return self._fallback_decompose(policy_text)
+
+    def _fallback_decompose(self, policy_text: str) -> dict:
+        """Fallback parsing when JSON fails."""
+        text = policy_text.strip()
+
+        # Try to find the question (usually starts after numbering like "1.1.3.")
+        question_match = re.search(r'\]\s*(.+?)(?:\n|$)', text)
+        question = question_match.group(1).strip() if question_match else text[:200]
+
+        # Look for explanation (usually follows "Explanation:")
+        explanation_match = re.search(r'Explanation:\s*(.+?)(?=Example:|$)', text, re.DOTALL)
+        explanation = explanation_match.group(1).strip() if explanation_match else ""
+
+        # Look for output format (usually follows scoring like "0: no")
+        output_match = re.search(r'(?:^|\n)(0:\s*.+?(?:\n|$))+', text)
+        output_format = output_match.group(0).strip() if output_match else ""
+
+        # If still empty, extract from the end
+        if not output_format:
+            lines = text.split('\n')
+            for line in lines:
+                if re.match(r'^\d+:', line):
+                    output_format = line.strip()
+                    break
+
+        return {
+            "question": question,
+            "explanation": explanation,
+            "output_format": output_format,
+        }
 
 
 class RelevanceAgent:
@@ -36,8 +130,12 @@ class RelevanceAgent:
 
 Your task is to evaluate whether the retrieved document chunks provide sufficient evidence to answer the user's question.
 
+When evaluating relevance, use BOTH the Question and the Explanation together:
+- The Question tells you what answer is being sought
+- The Explanation provides crucial context about scope, definitions, and what qualifies as evidence
+
 For each chunk, assess:
-1. **Relevance Score** (0-1): How directly related is the content to the query?
+1. **Relevance Score** (0-1): How directly related is the content to the query and its explanation?
 2. **Sufficiency** (0-1): Does this chunk alone contain enough information?
 3. **Key Points**: What specific information does this chunk provide?
 
@@ -56,7 +154,7 @@ Respond in JSON format:
     "recommendation": "sufficient" | "needs_more" | "try_expansion"
 }"""
 
-    def evaluate(self, query: str, chunks: list[dict]) -> dict:
+    def work(self, query: str, chunks: list[dict], explanation: str | None = None) -> dict:
         """Evaluate the relevance and sufficiency of retrieved chunks."""
         chunks_text = ""
         for i, chunk in enumerate(chunks):
@@ -64,7 +162,11 @@ Respond in JSON format:
             content = chunk.get("content", "")
             chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
-        prompt = f"""Query: {query}
+        query_section = f"Query: {query}"
+        if explanation:
+            query_section += f"\n\nExplanation & Context:\n{explanation}"
+
+        prompt = f"""{query_section}
 
 Retrieved Chunks:
 {chunks_text}
@@ -125,7 +227,7 @@ Respond in JSON format:
     "enriched_context": "Summary of the policy context with scope and exceptions"
 }"""
 
-    def resolve(self, query: str, chunks: list[dict], relevance_result: dict) -> dict:
+    def work(self, query: str, chunks: list[dict], relevance_result: dict) -> dict:
         """Resolve scope and context from validated chunks."""
         chunks_text = ""
         for i, chunk in enumerate(chunks):
@@ -205,7 +307,7 @@ Identify: Off-topic content, missing key query aspects, or insufficient focus.""
         )
         self.agent = ChatAgent(system_message=system_message, model=self.model)
 
-    def evaluate(self, query: str, context: dict, scope_context: dict) -> dict:
+    def work(self, query: str, context: dict, scope_context: dict) -> dict:
         """Evaluate a specific aspect of the policy analysis."""
         prompt = f"""Query: {query}
 
@@ -268,7 +370,7 @@ Respond in JSON format:
     "citations": ["list of source citations"]
 }"""
 
-    def aggregate(self, query: str, judge_results: list[dict], context: dict) -> dict:
+    def work(self, query: str, judge_results: list[dict], context: dict) -> dict:
         """Aggregate judge results into final answer with evidence."""
         import traceback
 
@@ -339,7 +441,7 @@ Respond in JSON format:
     "confidence_notes": "Explanation of confidence level"
 }"""
 
-    def validate(self, query: str, result: dict, evidence: list[dict]) -> dict:
+    def work(self, query: str, result: dict, evidence: list[dict]) -> dict:
         """Perform peer review validation on the result."""
         prompt = f"""Query: {query}
 

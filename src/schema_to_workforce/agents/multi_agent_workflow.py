@@ -21,6 +21,7 @@ import traceback
 
 from schema_to_workforce.agents.agents import (
     JudgeAgent,
+    LeadAgent,
     RelevanceAgent,
     ResultAgent,
     ScopeContextResolver,
@@ -84,6 +85,8 @@ class MultiAgentPipeline:
         # Run tracking (optional - for step-by-step status)
         run_id: str | None = None,
         db_id: str | None = None,
+        # Lead agent decomposition (optional pre-processing)
+        policy_text: str | None = None,
     ) -> dict[str, Any]:
         """
         Run the full multi-agent pipeline.
@@ -92,11 +95,45 @@ class MultiAgentPipeline:
         """
         from schema_to_workforce.backend.deps import update_step_status, complete_workflow_run, fail_workflow_run
 
+        # Lead agent decomposition: split policy_text into Question, Explanation, Output Format
+        lead_decomposition: dict[str, Any] = {"status": "skipped"}
+        resolved_question = query  # Default to using query directly
+        resolved_explanation: str | None = None
+        output_format: str | None = None
+
+        # Default step mapping (retriever=1, relevance=2, etc.)
+        _track_step_fn = lambda step: step
+
+        # Define _track_step before using it - it depends on _track_step_fn
         def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
             if run_id:
-                update_step_status(run_id, step_num, status, elapsed, output, error)
+                update_step_status(run_id, _track_step_fn(step_num), status, elapsed, output, error)
+
+        if policy_text:
+            stage_start = time.perf_counter()
+            _track_step(1, "running")  # Lead agent is step 1 now
+            lead_model = self._resolve_model("lead", global_model, stage_models)
+            lead_agent = LeadAgent(lead_model)
+            lead_result = lead_agent.work(policy_text)
+            lead_elapsed = round(time.perf_counter() - stage_start, 4)
+            lead_decomposition = {
+                "status": "done",
+                "elapsed_seconds": lead_elapsed,
+                "output": lead_result,
+                "model": lead_model,
+            }
+            resolved_question = lead_result.get("question", query)
+            resolved_explanation = lead_result.get("explanation")
+            output_format = lead_result.get("output_format")
+            _track_step(1, "done", lead_elapsed, {**lead_result, "_model": lead_model})
+            # Adjust step numbers for the rest: retriever is now step 2
+            _track_step_fn = lambda step: step + 1
+
         results = {
             "query": query,
+            "lead_decomposition": lead_decomposition,
+            "resolved_question": resolved_question,
+            "output_format": output_format,
             "stages": {},
             "elapsed_seconds": 0.0,
             "success": False,
@@ -105,9 +142,9 @@ class MultiAgentPipeline:
         total_start = time.perf_counter()
 
         try:
-            # Stage 1: Retriever
+            # Stage 1 (or 2 if lead agent): Retriever - use resolved_question from lead agent
             stage_start = time.perf_counter()
-            _track_step(1, "running")
+            _track_step(2 if policy_text else 1, "running")
             self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
 
             # Build query kwargs
@@ -123,7 +160,9 @@ class MultiAgentPipeline:
                 if use_query_expansion is not None:
                     query_kwargs["use_expansion"] = use_query_expansion
 
-            retrieved_results = self.rag_pipeline.query(query, **query_kwargs)
+            # Use resolved_question from lead agent, not the original query
+            retrieval_query = resolved_question if policy_text else query
+            retrieved_results = self.rag_pipeline.query(retrieval_query, **query_kwargs)
 
             # Apply score threshold
             if score_threshold > 0:
@@ -141,7 +180,7 @@ class MultiAgentPipeline:
                     "results": retrieved_results,
                 },
             }
-            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
+            _track_step(2 if policy_text else 1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
@@ -149,21 +188,22 @@ class MultiAgentPipeline:
                 results["stages"]["judges"] = {"status": "skipped", "output": [], "model": []}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
-                # Mark remaining steps as skipped
-                for step_num in [2, 3, 4, 5, 6]:
+                # Mark remaining steps as skipped (use adjusted step numbers)
+                skipped_steps = [3, 4, 5, 6, 7] if policy_text else [2, 3, 4, 5, 6]
+                for step_num in skipped_steps:
                     _track_step(step_num, "skipped")
                 results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
                 if run_id:
                     complete_workflow_run(run_id, results)
                 return results
 
-            # Stage 2: Relevance Agent (create with configured model)
+            # Stage 2 (or 3 if lead agent): Relevance Agent - use question+explanation together
             stage_start = time.perf_counter()
-            _track_step(2, "running")
+            _track_step(3 if policy_text else 2, "running")
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
             # Pass None for api_key when using explicit model so create_model can resolve correct provider key
             relevance_agent = RelevanceAgent(relevance_model)
-            relevance_result = relevance_agent.evaluate(query, retrieved_results)
+            relevance_result = relevance_agent.work(resolved_question, retrieved_results, explanation=resolved_explanation)
             relevance_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["relevance"] = {
                 "status": "done",
@@ -171,11 +211,11 @@ class MultiAgentPipeline:
                 "output": relevance_result,
                 "model": relevance_model,
             }
-            _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
+            _track_step(3 if policy_text else 2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
 
-            # Stage 3: Scope & Context Resolver (create with configured model)
+            # Stage 3 (or 4 if lead agent): Scope & Context Resolver
             stage_start = time.perf_counter()
-            _track_step(3, "running")
+            _track_step(4 if policy_text else 3, "running")
             # Use only relevant chunks based on relevance evaluation
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
@@ -188,7 +228,7 @@ class MultiAgentPipeline:
 
             resolver_model = self._resolve_model("resolver", global_model, stage_models)
             resolver_agent = ScopeContextResolver(resolver_model)
-            resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
+            resolver_result = resolver_agent.work(resolved_question, relevant_chunks, relevance_result)
             resolver_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["resolver"] = {
                 "status": "done",
@@ -196,11 +236,11 @@ class MultiAgentPipeline:
                 "output": resolver_result,
                 "model": resolver_model,
             }
-            _track_step(3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
+            _track_step(4 if policy_text else 3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
 
-            # Stage 4: Judge Agents (dynamic count, configurable models)
+            # Stage 4 (or 5 if lead agent): Judge Agents
             stage_start = time.perf_counter()
-            _track_step(4, "running")
+            _track_step(5 if policy_text else 4, "running")
             judge_context = {
                 "chunks": relevant_chunks,
                 "relevance": relevance_result,
@@ -222,7 +262,7 @@ class MultiAgentPipeline:
 
                 judge_models_used.append(judge_model)
                 judge_agent = JudgeAgent(judge_type, judge_model)
-                judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
+                judge_result = judge_agent.work(resolved_question, judge_context, resolver_result)
                 judge_results.append({
                     **judge_result,
                     "judge_type": judge_result.get("judge_type", judge_type),
@@ -238,18 +278,18 @@ class MultiAgentPipeline:
                 "model": judge_models_used,
                 "num_judges": num_judges,
             }
-            _track_step(4, "done", judges_elapsed, {
+            _track_step(5 if policy_text else 4, "done", judges_elapsed, {
                 "output": judge_results,
                 "models": judge_models_used,
                 "num_judges": num_judges,
             })
 
-            # Stage 5: Result Agent (create with configured model)
+            # Stage 5 (or 6 if lead agent): Result Agent
             stage_start = time.perf_counter()
-            _track_step(5, "running")
+            _track_step(6 if policy_text else 5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
             result_agent = ResultAgent(result_model)
-            result_data = result_agent.aggregate(query, judge_results, judge_context)
+            result_data = result_agent.work(resolved_question, judge_results, judge_context)
             result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
                 "status": "done",
@@ -257,14 +297,14 @@ class MultiAgentPipeline:
                 "output": result_data,
                 "model": result_model,
             }
-            _track_step(5, "done", result_elapsed, {**result_data, "_model": result_model})
+            _track_step(6 if policy_text else 5, "done", result_elapsed, {**result_data, "_model": result_model})
 
-            # Stage 6: Validation Agent (create with configured model)
+            # Stage 6 (or 7 if lead agent): Validation Agent
             stage_start = time.perf_counter()
-            _track_step(6, "running")
+            _track_step(7 if policy_text else 6, "running")
             validation_model = self._resolve_model("validation", global_model, stage_models)
             validation_agent = ValidationAgent(validation_model)
-            validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
+            validation_result = validation_agent.work(resolved_question, result_data, result_data.get("evidence", []))
             validation_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["validation"] = {
                 "status": "done",
@@ -272,7 +312,7 @@ class MultiAgentPipeline:
                 "output": validation_result,
                 "model": validation_model,
             }
-            _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
+            _track_step(7 if policy_text else 6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
 
             # Final result
             results["success"] = True

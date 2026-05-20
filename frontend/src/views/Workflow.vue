@@ -9,7 +9,24 @@
 
     <!-- Query Input + Global Model Config -->
     <n-card size="small" style="margin-bottom: 16px">
+      <!-- Lead Agent Toggle -->
+      <n-checkbox v-model:checked="leadEnabled" style="margin-bottom: 8px" :disabled="running">
+        Enable Lead Agent (decompose policy text into Question, Explanation, Output Format)
+      </n-checkbox>
+      <!-- Policy Text Input (shown when Lead Agent is enabled) -->
       <n-input
+        v-if="leadEnabled"
+        v-model:value="policyText"
+        type="textarea"
+        :rows="4"
+        placeholder="Paste the full policy question text here (e.g., '1.1.3. [ec_tech_neutrality] Does the agreement include a principle of technological neutrality...')"
+        style="margin-bottom: 8px"
+        @keydown.ctrl.enter="onRun"
+        @keydown.meta.enter="onRun"
+      />
+      <!-- Simple Query Input (shown when Lead Agent is disabled) -->
+      <n-input
+        v-else
         v-model:value="query"
         type="textarea"
         :rows="2"
@@ -63,7 +80,7 @@
             v-if="!running"
             type="primary"
             size="small"
-            :disabled="!query"
+            :disabled="leadEnabled ? !policyText : !query"
             @click="onRun"
           >
             ▶ Run Pipeline
@@ -286,6 +303,41 @@
                     </n-card>
                   </n-space>
                 </template>
+                <!-- Lead Agent output: show decomposition -->
+                <template v-if="step.id === 'lead' && step.output">
+                  <n-grid :cols="1" :y-gap="12">
+                    <n-gi>
+                      <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">Question</n-text>
+                      <n-input
+                        :value="step.output.question || ''"
+                        type="textarea"
+                        :rows="2"
+                        readonly
+                        size="small"
+                      />
+                    </n-gi>
+                    <n-gi>
+                      <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">Explanation</n-text>
+                      <n-input
+                        :value="step.output.explanation || ''"
+                        type="textarea"
+                        :rows="4"
+                        readonly
+                        size="small"
+                      />
+                    </n-gi>
+                    <n-gi>
+                      <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">Output Format</n-text>
+                      <n-input
+                        :value="step.output.output_format || ''"
+                        type="textarea"
+                        :rows="2"
+                        readonly
+                        size="small"
+                      />
+                    </n-gi>
+                  </n-grid>
+                </template>
                 <!-- Judges output: show each judge's metrics -->
                 <template v-else-if="step.id === 'judges' && step.output">
                   <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
@@ -460,6 +512,8 @@ const props = defineProps({ id: String })
 
 // Query
 const query = ref('')
+const policyText = ref('')
+const leadEnabled = ref(false)
 const running = ref(false)
 const hasRun = ref(false)
 const cancelled = ref(false)
@@ -486,6 +540,7 @@ const useExpansion = ref(true)
 const globalModel = ref('')
 const numJudges = ref(3)
 const stageModels = ref({
+  lead: null,
   retriever: null,
   relevance: null,
   resolver: null,
@@ -523,6 +578,20 @@ const methodOptions = [
 // Pipeline steps (matching @Inoki's workflow diagram)
 const steps = ref([
   {
+    id: 'lead',
+    icon: '🎯',
+    name: 'Lead Agent',
+    description: 'Decompose policy text into Question, Explanation, and Output Format',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: true,
+    output: null,
+    error: null,
+    // Hide this step when lead is disabled
+    skipWhenDisabled: true,
+  },
+  {
     id: 'retriever',
     icon: '🔍',
     name: 'Retriever',
@@ -545,6 +614,7 @@ const steps = ref([
     expanded: false,
     output: null,
     error: null,
+    skipWhenDisabled: true,
   },
   {
     id: 'resolver',
@@ -557,6 +627,7 @@ const steps = ref([
     expanded: false,
     output: null,
     error: null,
+    skipWhenDisabled: true,
   },
   {
     id: 'judges',
@@ -773,7 +844,15 @@ function onCancel() {
 }
 
 async function onRun() {
-  if (!query.value || running.value) return
+  if (running.value) return
+  if (leadEnabled.value && !policyText.value) {
+    addLog('Policy text is required when Lead Agent is enabled', 'error')
+    return
+  }
+  if (!leadEnabled.value && !query.value) {
+    addLog('Query is required', 'error')
+    return
+  }
   running.value = true
   hasRun.value = true
   cancelled.value = false
@@ -790,13 +869,21 @@ async function onRun() {
   })
 
   // Step ID to step number mapping (backend uses 1-indexed)
-  const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
+  // When lead is enabled: lead=1, retriever=2, relevance=3, resolver=4, judges=5, result=6, validation=7
+  // When lead is disabled: retriever=1, relevance=2, resolver=3, judges=4, result=5, validation=6
+  const stepIdToNum = leadEnabled.value
+    ? { lead: 1, retriever: 2, relevance: 3, resolver: 4, judges: 5, result: 6, validation: 7 }
+    : { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
 
   // Update steps from backend status
   function updateStepsFromStatus(status) {
     if (!status) return
+    // Re-compute step mapping in case leadEnabled changed
+    const mapping = leadEnabled.value
+      ? { lead: 1, retriever: 2, relevance: 3, resolver: 4, judges: 5, result: 6, validation: 7 }
+      : { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
     for (const step of steps.value) {
-      const stepInfo = status.steps?.[stepIdToNum[step.id]]
+      const stepInfo = status.steps?.[mapping[step.id]]
       if (stepInfo) {
         const prevStatus = step.status
         step.status = stepInfo.status
@@ -858,6 +945,8 @@ async function onRun() {
       ),
       num_judges: numJudges.value,
       judge_models: judgeModels.value.filter(m => m !== null),
+      // Lead agent - only include when enabled
+      ...(leadEnabled.value ? { policy_text: policyText.value } : {}),
     }
 
     // Start workflow in background - returns run_id immediately
@@ -933,8 +1022,20 @@ async function onRun() {
 
 function formatStageOutput(stepId, stage) {
   if (!stage) return null
-  const data = stage.output
-  if (!data) return null
+  const rawData = stage.output
+  if (!rawData) return null
+
+  // If output is a string (JSON), parse it
+  const data = typeof rawData === 'string' ? JSON.parse(rawData) : rawData
+
+  if (stepId === 'lead') {
+    // Lead agent output: {question, explanation, output_format}
+    return {
+      question: data.question || '',
+      explanation: data.explanation || '',
+      output_format: data.output_format || '',
+    }
+  }
   if (stepId === 'retriever') {
     return {
       ...data,
