@@ -15,8 +15,7 @@
         type="textarea"
         :rows="2"
         placeholder="Describe a broad policy task for Workforce to decompose…"
-        @keydown.ctrl.enter="onRun"
-        @keydown.meta.enter="onRun"
+        @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onRun()"
       />
       <!-- Config Row -->
       <n-grid :cols="5" :x-gap="12" style="margin-top: 8px">

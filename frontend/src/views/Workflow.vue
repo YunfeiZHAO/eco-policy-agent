@@ -14,8 +14,7 @@
         type="textarea"
         :rows="2"
         placeholder="Enter your policy question…"
-        @keydown.ctrl.enter="onRun"
-        @keydown.meta.enter="onRun"
+        @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onRun()"
       />
       <!-- Global Model Selector -->
       <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">

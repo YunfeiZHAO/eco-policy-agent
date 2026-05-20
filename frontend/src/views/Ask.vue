@@ -22,8 +22,7 @@
           type="textarea"
           :rows="3"
           placeholder="Search policy documents…"
-          @keydown.ctrl.enter="onSearch"
-          @keydown.meta.enter="onSearch"
+          @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onSearch()"
         />
         <n-text depth="3" style="font-size: 11px; margin-top: 4px; display: block">
           Ctrl+Enter to search
@@ -162,8 +161,7 @@
             :rows="2"
             placeholder="Ask the agent… (Ctrl+Enter to send)"
             style="flex: 1"
-            @keydown.ctrl.enter="onChat"
-            @keydown.meta.enter="onChat"
+            @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onChat()"
           />
           <div class="chat-controls">
             <n-space align="center" size="small">

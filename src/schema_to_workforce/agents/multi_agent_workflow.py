@@ -90,7 +90,7 @@ class MultiAgentPipeline:
 
         Returns results from all stages with timing and status information.
         """
-        from schema_to_workforce.backend.deps import update_step_status, complete_workflow_run, fail_workflow_run
+        from schema_to_workforce.backend.deps import update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run
 
         def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
             if run_id:
@@ -294,6 +294,14 @@ class MultiAgentPipeline:
             results["error"] = str(e)
             results["success"] = False
             if run_id:
+                # Mark any step still "running" as error, remaining "pending" as skipped
+                active_run = get_workflow_run(run_id)
+                if active_run:
+                    for step_num, step in active_run.steps.items():
+                        if step.status == "running":
+                            _track_step(step_num, "error", error=str(e))
+                        elif step.status == "pending":
+                            _track_step(step_num, "skipped")
                 fail_workflow_run(run_id, str(e))
 
         results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
