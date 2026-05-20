@@ -22,17 +22,6 @@ CHUNKING_STRATEGIES = {
 }
 
 
-def _get_llm_models() -> dict[str, dict[str, str]]:
-    """Get available LLM models from provider registry."""
-    from schema_to_workforce.utils.provider_registry import get_provider_registry
-
-    registry = get_provider_registry()
-    return registry.get_all_model_options()
-
-
-# Models grouped by provider (e.g., {"openai": {"GPT_4O": "GPT-4o (OpenAI)", ...}})
-LLM_MODELS = _get_llm_models()
-
 
 # ── Workflow ──────────────────────────────────────────────────────────────────
 

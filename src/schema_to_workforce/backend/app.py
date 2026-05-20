@@ -27,7 +27,7 @@ from schema_to_workforce.backend.routes import (
     workflow,
     workforce,
 )
-from schema_to_workforce.backend.schemas import CHUNKING_STRATEGIES, EMBEDDING_MODELS, LLM_MODELS
+from schema_to_workforce.backend.schemas import CHUNKING_STRATEGIES, EMBEDDING_MODELS
 from schema_to_workforce.rag.database_manager import DatabaseManager
 
 load_dotenv()
@@ -76,6 +76,7 @@ _ENV_FILE = Path(__file__).resolve().parent.parent.parent.parent / ".env"
 
 _KEY_ENV_MAP = {
     "openai_api_key": "OPENAI_API_KEY",
+    "anthropic_api_key": "ANTHROPIC_API_KEY",
     "google_api_key": "GOOGLE_API_KEY",
     "zhipu_api_key": "ZHIPU_API_KEY",
     "minimax_api_key": "MINIMAX_API_KEY",
@@ -101,6 +102,7 @@ def _write_env_file() -> None:
 
 class ApiKeysPayload(BaseModel):
     openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
     google_api_key: str | None = None
     zhipu_api_key: str | None = None
     minimax_api_key: str | None = None
@@ -117,6 +119,7 @@ def get_api_keys():
 
     return {
         "openai_api_key": _mask(os.getenv("OPENAI_API_KEY")),
+        "anthropic_api_key": _mask(os.getenv("ANTHROPIC_API_KEY")),
         "google_api_key": _mask(os.getenv("GOOGLE_API_KEY")),
         "zhipu_api_key": _mask(os.getenv("ZHIPU_API_KEY")),
         "minimax_api_key": _mask(os.getenv("MINIMAX_API_KEY")),
@@ -145,19 +148,20 @@ def health():
 
 @app.get("/api/models", tags=["system"])
 def get_available_models():
-    """Return available LLM models grouped by provider."""
+    """Return available LLM models for configured providers."""
     from schema_to_workforce.utils.model_utils import get_default_model_key
     from schema_to_workforce.utils.provider_registry import get_provider_registry
 
+    registry = get_provider_registry()
     default_key = get_default_model_key()
     provider_name = None
     if default_key:
-        p = get_provider_registry().get_model_provider(default_key)
+        p = registry.get_model_provider(default_key)
         provider_name = p.name if p else None
     return {
         "provider": provider_name,
         "default_model": default_key,
-        "models": LLM_MODELS,
+        "models": registry.get_configured_model_options(),
     }
 
 
@@ -226,10 +230,12 @@ def update_provider(name: str, updates: dict):
 @app.get("/api/config", tags=["system"])
 def get_config_options():
     """Return all configurable options for database creation."""
+    from schema_to_workforce.utils.provider_registry import get_provider_registry
+
     return {
         "embedding_models": EMBEDDING_MODELS,
         "chunking_strategies": CHUNKING_STRATEGIES,
-        "llm_models": LLM_MODELS,
+        "llm_models": get_provider_registry().get_configured_model_options(),
     }
 
 

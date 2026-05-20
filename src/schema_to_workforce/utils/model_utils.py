@@ -74,4 +74,8 @@ def create_model(model_key: str | None = None) -> Any:
     if base_url:
         kwargs["url"] = base_url
 
+    # hard coded model-specific config for max tokens — ideally this would be more dynamic/configurable
+    if provider.platform == "anthropic" and model_key.startswith("claude-haiku"):
+        kwargs["model_config_dict"] = {"max_tokens": 16384}
+
     return ModelFactory.create(**kwargs)

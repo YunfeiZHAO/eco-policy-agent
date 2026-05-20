@@ -249,6 +249,14 @@ class ProviderRegistry:
             if config.enabled and config.models
         }
 
+    def get_configured_model_options(self) -> dict[str, dict[str, str]]:
+        """Get models for providers that have an API key configured."""
+        return {
+            name: config.models
+            for name, config in self.providers.items()
+            if config.enabled and config.models and config.is_configured()
+        }
+
 # Global instance
 _registry: ProviderRegistry | None = None
 
