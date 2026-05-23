@@ -1,9 +1,6 @@
 <template>
   <div>
-    <n-space align="center" style="margin-bottom: 24px">
-      <n-button text @click="router.push('/')">← Databases</n-button>
-      <n-text tag="h2" style="font-size: 22px; font-weight: 600">{{ db?.name || id }}</n-text>
-    </n-space>
+    <n-text tag="h2" style="font-size: 22px; font-weight: 600; margin-bottom: 24px; display: block">Manage</n-text>
 
     <n-alert v-if="error" type="error" style="margin-bottom: 16px">{{ error }}</n-alert>
 

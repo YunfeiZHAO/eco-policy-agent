@@ -1,7 +1,6 @@
 <template>
   <div>
     <n-space align="center" style="margin-bottom: 24px">
-      <n-button text @click="router.push('/')">← Databases</n-button>
       <n-text tag="h2" style="font-size: 22px; font-weight: 600">Workforce Big Task Mode</n-text>
       <n-tag type="info" size="small">Flexible Decomposition</n-tag>
     </n-space>

@@ -1,10 +1,7 @@
 <template>
   <div>
     <n-space justify="space-between" align="flex-end" style="margin-bottom: 24px">
-      <n-space align="center">
-        <n-button text @click="router.push('/')">← Databases</n-button>
-        <n-text tag="h2" style="font-size: 22px; font-weight: 600">Ask</n-text>
-      </n-space>
+      <n-text tag="h2" style="font-size: 22px; font-weight: 600">Ask</n-text>
       <n-radio-group v-model:value="mode" size="small">
         <n-radio-button value="rag">RAG Search</n-radio-button>
         <n-radio-button value="agent">Agent Chat</n-radio-button>

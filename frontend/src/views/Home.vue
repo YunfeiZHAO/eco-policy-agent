@@ -80,11 +80,7 @@
           </n-space>
 
           <n-space justify="end" style="margin-top: 12px" size="small">
-            <n-button quaternary size="small" @click="router.push(`/database/${db.db_id}`)">Manage</n-button>
-            <n-button quaternary size="small" @click="router.push(`/history/${db.db_id}`)">History</n-button>
-            <n-button size="small" @click="router.push(`/workflow/${db.db_id}`)">Workflow</n-button>
-            <n-button size="small" @click="router.push(`/workforce/${db.db_id}`)">Workforce</n-button>
-            <n-button type="primary" size="small" @click="router.push(`/ask/${db.db_id}`)">Ask</n-button>
+            <n-button type="primary" size="small" @click="router.push(`/database/${db.db_id}`)">Open</n-button>
           </n-space>
         </n-card>
       </n-gi>
