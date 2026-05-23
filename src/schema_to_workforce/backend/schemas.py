@@ -100,6 +100,11 @@ class AnnotationRequest(BaseModel):
     is_good: bool | None = None
 
 
+class FeedbackRequest(BaseModel):
+    rating: int  # 1–5
+    comment: str | None = None
+
+
 # ── System ──────────────────────────────────────────────────────────────────
 
 class LLMModelRequest(BaseModel):

@@ -1,13 +1,12 @@
 """
 Multi-agent pipeline for policy document analysis.
 
-This module implements a 6-stage multi-agent workflow:
+This module implements a 5-stage multi-agent workflow:
 1. Retriever - Hybrid RAG retrieval with query expansion
 2. Relevance Agent - Evaluate evidence sufficiency
 3. Scope & Context Resolver - Resolve scope/exception context
 4. Judge Agents (×3) - Three parallel judges for metrics
 5. Result Agent - Aggregate metrics into results
-6. Validation Agent - Peer review and confidence assessment
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from schema_to_workforce.agents.agents import (
     RelevanceAgent,
     ResultAgent,
     ScopeContextResolver,
-    ValidationAgent,
 )
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
@@ -48,13 +46,12 @@ class MultiAgentPipeline:
     """
     Multi-agent pipeline for policy document analysis.
 
-    Orchestrates 6 stages:
+    Orchestrates 5 stages:
     1. Retriever - Uses existing RAG pipeline
     2. Relevance Agent - Evaluate evidence sufficiency
     3. Scope & Context Resolver - Resolve context
     4. Judge Agents (×3) - Parallel evaluation
     5. Result Agent - Aggregate results
-    6. Validation Agent - Peer review
     """
 
     def __init__(self, rag_pipeline: RAGPipeline, api_key: str | None = None):
@@ -148,9 +145,8 @@ class MultiAgentPipeline:
                 results["stages"]["resolver"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["judges"] = {"status": "skipped", "output": [], "model": []}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
-                results["stages"]["validation"] = {"status": "skipped", "output": {"reason": "No results"}}
                 # Mark remaining steps as skipped
-                for step_num in [2, 3, 4, 5, 6]:
+                for step_num in [2, 3, 4, 5]:
                     _track_step(step_num, "skipped")
                 results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
                 if run_id:
@@ -259,25 +255,10 @@ class MultiAgentPipeline:
             }
             _track_step(5, "done", result_elapsed, {**result_data, "_model": result_model})
 
-            # Stage 6: Validation Agent (create with configured model)
-            stage_start = time.perf_counter()
-            _track_step(6, "running")
-            validation_model = self._resolve_model("validation", global_model, stage_models)
-            validation_agent = ValidationAgent(validation_model)
-            validation_result = validation_agent.validate(query, result_data, result_data.get("evidence", []))
-            validation_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["validation"] = {
-                "status": "done",
-                "elapsed_seconds": validation_elapsed,
-                "output": validation_result,
-                "model": validation_model,
-            }
-            _track_step(6, "done", validation_elapsed, {**validation_result, "_model": validation_model})
-
             # Final result
             results["success"] = True
-            results["final_answer"] = validation_result.get("final_answer", result_data.get("answer", ""))
-            results["confidence"] = validation_result.get("confidence", result_data.get("overall_score", 0.5))
+            results["final_answer"] = result_data.get("answer", "")
+            results["confidence"] = result_data.get("overall_score", 0.5)
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
             results["metadata"] = {

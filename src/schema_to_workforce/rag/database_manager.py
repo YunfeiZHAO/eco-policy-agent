@@ -56,6 +56,11 @@ class QueryRecord:
     llm_response: str | None = None  # LLM-generated answer
     model_name: str | None = None  # Model used for LLM response
     model_endpoint: str | None = None  # Endpoint used (e.g., "xiaomimimo.com")
+    feedback_rating: int | None = None  # 1–5 user star rating
+    feedback_comment: str | None = None  # optional free-text comment
+    source: str | None = None  # "workflow" | "ask" | "workforce"
+    conversation_id: str | None = None  # groups messages in same chat session
+    workflow_output: dict | None = None  # full workflow JSON for re-show
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -67,6 +72,16 @@ class QueryRecord:
             data["model_name"] = None
         if "model_endpoint" not in data:
             data["model_endpoint"] = None
+        if "feedback_rating" not in data:
+            data["feedback_rating"] = None
+        if "feedback_comment" not in data:
+            data["feedback_comment"] = None
+        if "source" not in data:
+            data["source"] = None
+        if "conversation_id" not in data:
+            data["conversation_id"] = None
+        if "workflow_output" not in data:
+            data["workflow_output"] = None
         return cls(**data)
 
 
@@ -353,6 +368,36 @@ class DatabaseManager:
 
                 # Save updated history
                 with open(history_path, "w") as f:
+                    json.dump(history, f, indent=2)
+                return True
+
+        return False
+
+    def update_feedback(
+        self,
+        db_id: str,
+        query_id: str,
+        rating: int,
+        comment: str | None,
+    ) -> bool:
+        """Save user feedback (1–5 star rating and optional comment) for a query."""
+        if db_id not in self.registry:
+            return False
+
+        db_path = self.base_path / db_id
+        history_path = db_path / "query_history.json"
+
+        if not history_path.exists():
+            return False
+
+        with open(history_path, "r", encoding="utf-8") as f:
+            history = json.load(f)
+
+        for record in history:
+            if record.get("query_id") == query_id:
+                record["feedback_rating"] = rating
+                record["feedback_comment"] = comment
+                with open(history_path, "w", encoding="utf-8") as f:
                     json.dump(history, f, indent=2)
                 return True
 

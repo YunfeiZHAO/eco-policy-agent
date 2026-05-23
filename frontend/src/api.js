@@ -78,6 +78,9 @@ export const agentChat = (id, data) => request('POST', `/api/databases/${id}/age
 
 // History
 export const getHistory = (id) => request('GET', `/api/databases/${id}/history`)
+export const getHistoryRecord = (id, queryId) => request('GET', `/api/databases/${id}/history/${queryId}`)
+export const submitFeedback = (id, queryId, rating, comment) =>
+  request('PUT', `/api/databases/${id}/history/${queryId}/feedback`, { rating, comment })
 export const annotateResult = (id, queryId, resultId, isGood) =>
   request('PUT', `/api/databases/${id}/history/${queryId}/results/${resultId}/annotate`, { is_good: isGood })
 

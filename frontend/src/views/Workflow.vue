@@ -406,6 +406,12 @@
                 </div>
               </n-space>
             </div>
+
+            <!-- User feedback -->
+            <div v-if="workflowRun.run_id" style="margin-top: 12px">
+              <n-divider style="margin: 8px 0" />
+              <FeedbackWidget :db-id="id" :query-id="workflowRun.run_id" />
+            </div>
           </div>
         </n-card>
 
@@ -453,6 +459,7 @@
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase } from '../api.js'
+import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
 const props = defineProps({ id: String })

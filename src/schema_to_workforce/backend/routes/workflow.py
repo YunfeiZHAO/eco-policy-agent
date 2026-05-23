@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import uuid
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -13,13 +14,38 @@ from schema_to_workforce.backend.deps import (
     complete_workflow_run,
     create_workflow_run,
     fail_workflow_run,
+    get_db_manager,
     get_or_create_multi_agent_pipeline,
     get_workflow_run,
 )
+from schema_to_workforce.rag.database_manager import QueryRecord
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/databases/{db_id}/workflow", tags=["workflow"])
+
+
+def _save_workflow_to_history(db_id: str, run_id: str, query: str, result: dict) -> None:
+    """Persist a completed workflow result as a QueryRecord for feedback/history."""
+    try:
+        mgr = get_db_manager()
+        retriever_out = result.get("stages", {}).get("retriever", {}).get("output", {})
+        record = QueryRecord(
+            query_id=run_id,
+            query=query,
+            timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            num_results=retriever_out.get("num_results", 0),
+            query_time=result.get("elapsed_seconds", 0.0),
+            score_threshold=0.0,
+            results=result.get("evidence", []),
+            annotations={},
+            llm_response=result.get("final_answer"),
+            source="workflow",
+            workflow_output=result,
+        )
+        mgr.save_query_record(db_id, record)
+    except Exception:
+        logger.exception("Failed to save workflow result to history for run %s", run_id)
 
 
 class WorkflowRunRequest(BaseModel):
@@ -51,7 +77,7 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
         raise HTTPException(
             status_code=503,
             detail=f"Workflow unavailable: missing dependency ({e}). Try rebuilding the Docker image."
-        )
+        ) from e
     run = create_workflow_run(db_id, req.query)
 
     def _run_in_background():
@@ -74,6 +100,8 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 db_id=db_id,
             )
             complete_workflow_run(run.run_id, result)
+            if result.get("success"):
+                _save_workflow_to_history(db_id, run.run_id, req.query, result)
         except Exception as e:
             logger.exception("workflow background run failed: %s", e)
             fail_workflow_run(run.run_id, str(e))
@@ -93,7 +121,7 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
         raise HTTPException(
             status_code=503,
             detail=f"Workflow unavailable: missing dependency ({e}). Try rebuilding the Docker image."
-        )
+        ) from e
 
     # Create a workflow run for step tracking
     run = create_workflow_run(db_id, req.query)
@@ -118,6 +146,8 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
             db_id=db_id,
         )
         result["run_id"] = run.run_id
+        if result.get("success"):
+            _save_workflow_to_history(db_id, run.run_id, req.query, result)
         return result
     except Exception:
         logger.exception("workflow.run_workflow(%s, query=%r) failed", db_id, req.query)
@@ -165,7 +195,7 @@ def get_step_info(db_id: str, run_id: str, step_n: int):
         raise HTTPException(status_code=403, detail="Run does not belong to this database")
 
     if step_n not in run.steps:
-        raise HTTPException(status_code=404, detail=f"Step {step_n} not found (valid: 1-6)")
+        raise HTTPException(status_code=404, detail=f"Step {step_n} not found (valid: 1-5)")
 
     step = run.steps[step_n]
     return {

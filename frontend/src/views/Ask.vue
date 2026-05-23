@@ -144,6 +144,11 @@
               <!-- eslint-disable-next-line vue/no-v-html -->
               <div v-html="renderMarkdown(msg.text)" class="chat-bubble-text bubble-text" />
               <div v-if="msg.elapsed" class="chat-bubble-meta">{{ msg.elapsed }}s</div>
+              <FeedbackWidget
+                v-if="msg.role === 'assistant' && msg.query_id"
+                :db-id="id"
+                :query-id="msg.query_id"
+              />
             </div>
             <div v-if="agentThinking" class="chat-bubble chat-bubble-agent">
               <div class="chat-bubble-label">Agent</div>
@@ -191,6 +196,7 @@ import { ref, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { queryDocuments, agentChat, agentQuery, getFeatures, setFeatures, getModels } from '../api.js'
 import { marked } from 'marked'
+import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -325,6 +331,7 @@ async function onChat() {
       role: 'assistant',
       text: res.answer,
       elapsed: res.elapsed_seconds,
+      query_id: res.query_id,
     })
   } catch (e) {
     chatMessages.value.push({ role: 'assistant', text: `Error: ${e.message}` })
