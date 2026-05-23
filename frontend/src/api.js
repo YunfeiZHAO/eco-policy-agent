@@ -83,6 +83,11 @@ export const submitFeedback = (id, queryId, rating, comment) =>
   request('PUT', `/api/databases/${id}/history/${queryId}/feedback`, { rating, comment })
 export const annotateResult = (id, queryId, resultId, isGood) =>
   request('PUT', `/api/databases/${id}/history/${queryId}/results/${resultId}/annotate`, { is_good: isGood })
+export const getWorkflowHistory = (id) => request('GET', `/api/databases/${id}/history?source=workflow`)
+export const saveWorkflowName = (id, queryId, name) =>
+  request('PUT', `/api/databases/${id}/history/${queryId}/name`, { name })
+export const submitValidation = (id, queryId, rating, comment) =>
+  request('PUT', `/api/databases/${id}/history/${queryId}/validation`, { rating, comment })
 
 // System
 export const getApiKeys = () => request('GET', '/api/keys')

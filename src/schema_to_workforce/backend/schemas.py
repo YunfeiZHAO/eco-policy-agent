@@ -105,6 +105,15 @@ class FeedbackRequest(BaseModel):
     comment: str | None = None
 
 
+class WorkflowNameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ValidationRequest(BaseModel):
+    rating: int  # 1–5
+    comment: str | None = None
+
+
 # ── System ──────────────────────────────────────────────────────────────────
 
 class LLMModelRequest(BaseModel):
