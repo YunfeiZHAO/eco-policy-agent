@@ -567,15 +567,15 @@
               <n-text strong style="font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                 {{ record.workflow_name || record.query }}
               </n-text>
-              <n-text depth="3" style="font-size: 11px">{{ formatTime(record.timestamp) }}</n-text>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0">
-              <n-text v-if="record.workflow_output?.confidence != null" style="font-size: 12px; font-weight: 600">
-                {{ Math.round(record.workflow_output.confidence * 100) }}%
-              </n-text>
-              <span v-if="record.validation_rating" style="font-size: 13px; color: #f0a020">
-                {{ '★'.repeat(record.validation_rating) }}
-              </span>
+              <div style="display: flex; align-items: center; gap: 10px; margin-top: 3px; flex-wrap: wrap">
+                <n-text depth="3" style="font-size: 11px">{{ formatTime(record.timestamp) }}</n-text>
+                <n-text v-if="record.workflow_output?.confidence != null" depth="3" style="font-size: 11px">
+                  Confidence: <span style="font-weight: 600; color: inherit">{{ Math.round(record.workflow_output.confidence * 100) }}%</span>
+                </n-text>
+                <span v-if="record.validation_rating" style="font-size: 12px; color: #f0a020">
+                  {{ '★'.repeat(record.validation_rating) }}
+                </span>
+              </div>
             </div>
           </div>
         </div>
