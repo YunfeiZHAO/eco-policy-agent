@@ -59,7 +59,7 @@
 import { ref, onMounted, h, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { darkTheme, NIcon, useOsTheme } from 'naive-ui'
-import { HomeOutline, SettingsOutline, DocumentOutline, ChatbubbleOutline, GitNetworkOutline, PeopleOutline, TimeOutline } from '@vicons/ionicons5'
+import { HomeOutline, SettingsOutline, DocumentOutline, GitNetworkOutline, PeopleOutline, TimeOutline } from '@vicons/ionicons5'
 import { getDatabase } from './api.js'
 
 const osTheme = useOsTheme()
@@ -89,7 +89,7 @@ const currentDbId = ref(null)
 const currentDbName = ref('')
 
 watch(() => route.path, async (path) => {
-  const dbPrefixes = ['/database/', '/ask/', '/workflow/', '/workforce/', '/history/']
+  const dbPrefixes = ['/database/', '/workflow/', '/workforce/', '/history/']
   const isDbRoute = dbPrefixes.some(prefix => path.startsWith(prefix))
   if (isDbRoute) {
     const id = path.split('/')[2]
@@ -118,7 +118,6 @@ const menuOptions = computed(() => {
       key: 'db-group',
       children: [
         { label: 'Manage', key: `/database/${currentDbId.value}`, icon: icon(DocumentOutline) },
-        { label: 'Ask', key: `/ask/${currentDbId.value}`, icon: icon(ChatbubbleOutline) },
         { label: 'Workflow', key: `/workflow/${currentDbId.value}`, icon: icon(GitNetworkOutline) },
         { label: 'Workforce', key: `/workforce/${currentDbId.value}`, icon: icon(PeopleOutline) },
         { label: 'History', key: `/history/${currentDbId.value}`, icon: icon(TimeOutline) },

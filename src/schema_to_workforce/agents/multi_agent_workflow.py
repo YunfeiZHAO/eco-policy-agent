@@ -91,7 +91,8 @@ class MultiAgentPipeline:
 
         Returns results from all stages with timing and status information.
         """
-        from schema_to_workforce.backend.deps import update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run
+        from schema_to_workforce.backend.deps import (
+            update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run)
 
         def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
             if run_id:
@@ -284,6 +285,9 @@ class MultiAgentPipeline:
             results["confidence"] = result_data.get("overall_score", 0.5)
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
+            results["assigned_code"] = result_data.get("assigned_code")
+            results["assigned_label"] = result_data.get("assigned_label")
+            results["code_explanation"] = result_data.get("code_explanation", "")
             results["metadata"] = {
                 "global_model": global_model or self._resolve_model("default", global_model, stage_models),
                 "stage_models": stage_models or {},

@@ -8,9 +8,21 @@ Run with::
 
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+
+# Prevent HuggingFace tokenizer parallelism warnings and threading issues on Windows
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+# Disable ChromaDB telemetry (avoids network socket errors on restricted networks)
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+os.environ.setdefault("CHROMA_ANONYMIZED_TELEMETRY", "false")
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -24,6 +36,7 @@ from schema_to_workforce.backend.routes import (
     databases,
     history,
     retrieval,
+    single_agent,
     workflow,
     workforce,
 )
@@ -67,6 +80,7 @@ app.include_router(retrieval.router)
 app.include_router(agent.router)
 app.include_router(history.router)
 app.include_router(workflow.router)
+app.include_router(single_agent.router)
 app.include_router(workforce.router)
 
 

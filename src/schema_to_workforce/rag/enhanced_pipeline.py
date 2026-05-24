@@ -100,12 +100,18 @@ class EnhancedRAGPipeline(RAGPipeline):
 
         @chain
         def enhanced_retrieve(query: str) -> list[Document]:
+            import logging as _log
+            _logger = _log.getLogger(__name__)
+
             # 1. Cache read (early return)
             if cache and not _bypass:
-                cached = cache.get(query, method, _top_k, hybrid_alpha=pipeline.hybrid_alpha)
-                if cached is not None:
-                    print("[cache hit]")
-                    return pipeline._results_to_docs(cached[:_top_k])
+                try:
+                    cached = cache.get(query, method, _top_k, hybrid_alpha=pipeline.hybrid_alpha)
+                    if cached is not None:
+                        print("[cache hit]")
+                        return pipeline._results_to_docs(cached[:_top_k])
+                except Exception as _ce:
+                    _logger.warning("Cache read failed (skipping cache): %s", _ce)
 
             # 2. Retrieve with optional expansion
             pipeline._ensure_retrievers()
@@ -138,7 +144,10 @@ class EnhancedRAGPipeline(RAGPipeline):
 
             # 4. Cache write
             if cache and not _bypass:
-                cache.set(query, pipeline._docs_to_results(docs, _top_k), method, _top_k, pipeline.hybrid_alpha)
+                try:
+                    cache.set(query, pipeline._docs_to_results(docs, _top_k), method, _top_k, pipeline.hybrid_alpha)
+                except Exception as _ce:
+                    _logger.warning("Cache write failed (ignoring): %s", _ce)
 
             return docs
 
