@@ -285,6 +285,9 @@ class MultiAgentPipeline:
             results["confidence"] = result_data.get("overall_score", 0.5)
             results["evidence"] = result_data.get("evidence", [])
             results["citations"] = result_data.get("citations", [])
+            results["assigned_code"] = result_data.get("assigned_code")
+            results["assigned_label"] = result_data.get("assigned_label")
+            results["code_explanation"] = result_data.get("code_explanation", "")
             results["metadata"] = {
                 "global_model": global_model or self._resolve_model("default", global_model, stage_models),
                 "stage_models": stage_models or {},

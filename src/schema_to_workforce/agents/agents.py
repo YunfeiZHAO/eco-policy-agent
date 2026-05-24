@@ -328,30 +328,28 @@ class ResultAgent:
         self.agent = ChatAgent(system_message=system_message, model=self.model)
 
     def _get_system_prompt(self) -> str:
-        return """You are a result aggregation agent for policy analysis.
+        return """You are a result aggregation agent for policy coding analysis.
 
-Your task is to:
-1. Collect metrics from multiple judge agents
-2. Weight and aggregate scores
-3. Compile supporting evidence with citations
-4. Generate a comprehensive policy analysis result
-5. If a coding scheme is provided, assign the final code and explain your reasoning
+Your PRIMARY task is to assign the correct code from the coding scheme, then support that decision with evidence from the judge evaluations.
 
-Respond in JSON format:
+IMPORTANT: The coding assignment must come FIRST in the output. The answer and explanation must directly reference the assigned code and follow the coding scheme structure.
+
+Respond in JSON format — code assignment fields MUST appear first:
 {
+    "assigned_code": "the code value from the coding scheme that best applies (required when coding scheme provided, else null)",
+    "assigned_label": "the full label of the assigned code",
+    "code_explanation": "2-4 sentences explaining why this code applies, citing specific evidence from the documents",
     "overall_score": 0.0-1.0,
+    "answer": "Narrative explanation structured around the coding decision. Start with: 'Coded as [code]: [label]. [Evidence-based reasoning that references the coding scheme options and explains why this code was chosen over others.]'",
     "metrics": {
         "accuracy": {"score": 0.0-1.0, "summary": "..."},
         "compliance": {"score": 0.0-1.0, "summary": "..."},
         "completeness": {"score": 0.0-1.0, "summary": "..."}
     },
-    "answer": "Comprehensive answer to the query",
     "evidence": [
         {"source": "...", "content": "...", "relevance": "..."}
     ],
-    "citations": ["list of source citations"],
-    "assigned_code": "the code value from the coding scheme that best applies, or null",
-    "code_explanation": "explanation for why this code was assigned"
+    "citations": ["list of source citations"]
 }"""
 
     def aggregate(self, query: str, judge_results: list[dict], context: dict, decompose_result: DecomposeResult | None = None) -> dict:
@@ -368,21 +366,26 @@ Respond in JSON format:
             scheme_lines = "\n".join(
                 f"  {opt.code}: {opt.label}" for opt in decompose_result.coding_scheme
             )
-            # Collect judge code suggestions
             judge_codes = [r.get("assigned_code") for r in judge_results if r.get("assigned_code")]
             code_votes = f"\nJudge code suggestions: {judge_codes}" if judge_codes else ""
-            coding_section = f"\nCoding Scheme:\n{scheme_lines}{code_votes}\n"
+            coding_section = (
+                f"Coding Scheme (ASSIGN ONE — this is your primary task):\n{scheme_lines}{code_votes}\n"
+            )
 
         prompt = f"""Query: {query}
+
 {coding_section}
+Step 1 — Assign a code: Review the coding scheme above and the judge evaluations below. Choose the single best code.
+Step 2 — Explain: Justify your code assignment with specific evidence from the documents.
+Step 3 — Aggregate: Summarise judge scores and compile supporting evidence.
+
 Judge Agent Results:
 {judges_text}
 
 Original Context:
 {str(context)}
 
-Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations.
-If a coding scheme is provided, assign the final code and give a clear explanation for your choice."""
+Output the JSON with assigned_code and assigned_label FIRST, then code_explanation, then the rest."""
 
         response = self.agent.step(prompt)
         try:
@@ -393,11 +396,12 @@ If a coding scheme is provided, assign the final code and give a clear explanati
         except Exception:
             logger.error(f"Error aggregating results: {traceback.format_exc()}")
             return {
+                "assigned_code": None,
+                "assigned_label": None,
+                "code_explanation": "",
                 "overall_score": None,
-                "metrics": {},
                 "answer": response.msg.content,
+                "metrics": {},
                 "evidence": [],
                 "citations": [],
-                "assigned_code": None,
-                "code_explanation": "",
             }
