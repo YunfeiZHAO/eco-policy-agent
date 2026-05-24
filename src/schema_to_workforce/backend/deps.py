@@ -54,6 +54,9 @@ class WorkflowRun:
     # Pause-and-confirm support for decompose step
     confirm_event: threading.Event = field(default_factory=threading.Event)
     decompose_override: dict | None = None
+    # Pause-and-confirm support for retrieval decision (single-agent only)
+    retrieval_confirm_event: threading.Event = field(default_factory=threading.Event)
+    retrieval_choice: str | None = None  # "stop" | "continue"
 
 
 # Global registry of active workflow runs: run_id -> WorkflowRun
@@ -179,6 +182,31 @@ def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
     agent = PolicyDocumentAgent(rag_pipeline=pipeline, model_key=model_name)
     agents[cache_key] = agent
     return agent
+
+
+def create_single_agent_run(db_id: str, query: str) -> WorkflowRun:
+    """Create and register a new single-agent run: step 0=retriever, step 1=agent."""
+    import time
+    run_id = uuid.uuid4().hex[:12]
+    run = WorkflowRun(run_id=run_id, db_id=db_id, query=query, started_at=time.time())
+    run.steps[0] = StepStatus(step_number=0, step_name="retriever")
+    run.steps[1] = StepStatus(step_number=1, step_name="agent")
+    workflow_runs[run_id] = run
+    return run
+
+
+def get_or_create_single_agent_pipeline(db_id: str) -> Any:
+    """Return a cached SingleAgentPipeline, creating one on first access."""
+    cache_key = f"single:{db_id}"
+    if cache_key in multi_agent_pipelines:
+        return multi_agent_pipelines[cache_key]
+
+    from schema_to_workforce.agents.single_agent_workflow import SingleAgentPipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    single = SingleAgentPipeline(rag_pipeline=pipeline)
+    multi_agent_pipelines[cache_key] = single
+    return single
 
 
 def get_or_create_multi_agent_pipeline(db_id: str) -> Any:

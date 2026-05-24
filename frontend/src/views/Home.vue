@@ -62,7 +62,7 @@
 
       <n-grid :cols="1" :y-gap="16">
       <n-gi v-for="db in databases" :key="db.db_id">
-        <n-card hoverable>
+        <n-card hoverable style="cursor: pointer" @click="router.push(`/database/${db.db_id}`)">
           <n-space justify="space-between" align="flex-start">
             <div>
               <n-text strong style="font-size: 16px">{{ db.name }}</n-text>
@@ -70,17 +70,13 @@
                 {{ db.description }}
               </n-text>
             </div>
-            <n-button text type="error" @click="onDelete(db.db_id)" title="Delete">✕</n-button>
+            <n-button text type="error" @click.stop="onDelete(db.db_id)" title="Delete">✕</n-button>
           </n-space>
 
           <n-space style="margin-top: 12px" size="small">
             <n-tag type="info" size="small">{{ db.embedding_model }}</n-tag>
             <n-tag type="warning" size="small">{{ db.chunking_strategy }}</n-tag>
             <n-text depth="3" style="font-size: 12px">{{ db.document_count || 0 }} docs</n-text>
-          </n-space>
-
-          <n-space justify="end" style="margin-top: 12px" size="small">
-            <n-button type="primary" size="small" @click="router.push(`/database/${db.db_id}`)">Open</n-button>
           </n-space>
         </n-card>
       </n-gi>

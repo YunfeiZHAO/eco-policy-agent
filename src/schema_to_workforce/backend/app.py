@@ -24,6 +24,7 @@ from schema_to_workforce.backend.routes import (
     databases,
     history,
     retrieval,
+    single_agent,
     workflow,
     workforce,
 )
@@ -67,6 +68,7 @@ app.include_router(retrieval.router)
 app.include_router(agent.router)
 app.include_router(history.router)
 app.include_router(workflow.router)
+app.include_router(single_agent.router)
 app.include_router(workforce.router)
 
 

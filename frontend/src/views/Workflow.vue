@@ -1,6 +1,12 @@
 <template>
   <div>
-    <n-text tag="h2" style="font-size: 22px; font-weight: 600; margin-bottom: 24px; display: block">Workflow</n-text>
+    <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px">
+      <n-text tag="h2" style="font-size: 22px; font-weight: 600; margin: 0">Workflow</n-text>
+      <n-radio-group v-model:value="agentMode" size="small" :disabled="running">
+        <n-radio-button value="multi">Multi-Agent</n-radio-button>
+        <n-radio-button value="single">Single Agent</n-radio-button>
+      </n-radio-group>
+    </div>
 
     <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
 
@@ -37,7 +43,7 @@
           </n-form-item>
         </n-gi>
         <n-gi>
-          <n-form-item label="Judges" label-placement="left" size="small">
+          <n-form-item v-if="agentMode === 'multi'" label="Judges" label-placement="left" size="small">
             <n-input-number
               v-model:value="numJudges"
               :min="1"
@@ -103,7 +109,7 @@
     <div class="workflow-layout">
       <!-- Left: Pipeline Steps -->
       <div class="pipeline-area">
-        <div v-for="(step, i) in steps" :key="step.id" class="pipeline-step">
+        <div v-for="(step, i) in activeSteps" :key="step.id" class="pipeline-step">
           <!-- Connector line (between steps) -->
           <div v-if="i > 0" class="pipeline-connector">
             <div class="connector-line" />
@@ -439,6 +445,32 @@
                       </div>
                     </n-card>
                   </n-space>
+                  <!-- Single-agent: retrieval decision buttons -->
+                  <template v-if="agentMode === 'single'">
+                    <div v-if="step.status === 'waiting_confirmation' && !retrievalChoice" style="margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+                      <n-text depth="3" style="font-size: 13px">Continue with these results?</n-text>
+                      <n-button size="small" :disabled="retrievalConfirming" @click="onConfirmRetrieval('stop')">
+                        Stop Here
+                      </n-button>
+                      <n-button size="small" type="primary" :loading="retrievalConfirming" @click="onConfirmRetrieval('continue')">
+                        Ask Agent
+                      </n-button>
+                      <n-text v-if="retrievalConfirmError" type="error" style="font-size: 12px">{{ retrievalConfirmError }}</n-text>
+                    </div>
+                    <div v-else-if="retrievalChoice === 'stop'" style="margin-top: 8px">
+                      <n-tag size="small" :bordered="false">Retrieval only</n-tag>
+                    </div>
+                  </template>
+                </template>
+                <!-- Single-agent step output: answer text + retrieved chunks count -->
+                <template v-else-if="step.id === 'agent' && step.output">
+                  <div v-if="step.output.answer" style="margin-bottom: 8px">
+                    <n-text style="font-size: 13px; line-height: 1.6; white-space: pre-wrap">{{ step.output.answer }}</n-text>
+                  </div>
+                  <n-text v-if="step.output.retrieved_count != null" depth="3" style="font-size: 11px">
+                    Based on {{ step.output.retrieved_count }} retrieved chunks
+                    <n-tag v-if="step.output.model" size="tiny" :bordered="false" style="margin-left: 6px">{{ step.output.model }}</n-tag>
+                  </n-text>
                 </template>
                 <!-- Result step output: coding scheme + assigned code + explanation -->
                 <template v-else-if="step.id === 'result' && step.output">
@@ -543,7 +575,7 @@
       <!-- Right: Side Panel -->
       <div class="side-panel">
         <!-- Final Result -->
-        <n-card v-if="workflowRun?.final_result?.final_answer" title="Final Answer" size="small">
+        <n-card v-if="workflowRun?.final_result?.final_answer && agentMode === 'multi'" title="Final Answer" size="small">
           <div class="final-answer-content">
             <n-text style="font-size: 13px; line-height: 1.6; white-space: pre-wrap">
               {{ workflowRun.final_result.final_answer }}
@@ -606,7 +638,7 @@
         </n-card>
 
         <!-- Execution Log -->
-        <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer ? 'margin-top: 12px' : ''">
+        <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer && agentMode === 'multi' ? 'margin-top: 12px' : ''">
           <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
             <n-text depth="3" style="font-size: 12px">No activity yet</n-text>
           </div>
@@ -696,7 +728,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose, startSingleAgent, getSingleAgentRunStatus, confirmSingleAgentDecompose, confirmSingleAgentRetrieval } from '../api.js'
 import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
@@ -712,6 +744,9 @@ const currentRunId = ref(null)
 const pollInterval = ref(2) // seconds between polls (1-5)
 let pollTimer = null
 
+// Pipeline mode: 'multi' = full multi-agent, 'single' = single-agent (Decompose → Retrieve → Agent)
+const agentMode = ref('multi')
+
 // Decompose step (step 0) — pause-and-confirm
 const decomposeQuestion = ref('')
 const decomposeExplanation = ref('')
@@ -719,6 +754,11 @@ const decomposeCodingScheme = ref([])   // [{code, label}]
 const decomposeConfirming = ref(false)
 const decomposeConfirmError = ref('')
 const decomposeConfirmed = ref(false)
+
+// Retrieval decision (single-agent only): "stop" = keep chunks only, "continue" = run agent
+const retrievalChoice = ref(null)
+const retrievalConfirming = ref(false)
+const retrievalConfirmError = ref('')
 
 // Validation (step 6 — human reviewer)
 const validationRating = ref(0)
@@ -880,6 +920,28 @@ const steps = ref([
   },
 ])
 
+// Single-agent steps (used when agentMode === 'single')
+const singleSteps = ref([
+  {
+    id: 'retriever', icon: '🔍', name: 'Retriever',
+    description: 'Hybrid Retrieval (Vector + BM25) — review chunks or continue to agent',
+    status: 'pending', elapsed: null, progress: null, expanded: true, output: null, error: null,
+  },
+  {
+    id: 'agent', icon: '🤖', name: 'Policy Agent',
+    description: 'Single-agent LLM answer using retrieved context',
+    status: 'pending', elapsed: null, progress: null, expanded: false, output: null, error: null,
+  },
+  {
+    id: 'validation', icon: '✅', name: 'Validation',
+    description: 'Peer review validation and confidence assessment',
+    status: 'pending', elapsed: null, progress: null, expanded: false, output: null, error: null,
+  },
+])
+
+// Active steps depend on mode
+const activeSteps = computed(() => agentMode.value === 'single' ? singleSteps.value : steps.value)
+
 // Execution log
 const logs = ref([])
 
@@ -891,11 +953,14 @@ const totalTime = computed(() => {
   return total > 0 ? total.toFixed(1) : null
 })
 
-const steps1to5Done = computed(() =>
-  steps.value
-    .filter(s => ['decompose', 'retriever', 'relevance', 'resolver', 'judges', 'result'].includes(s.id))
+const steps1to5Done = computed(() => {
+  const pipelineIds = agentMode.value === 'single'
+    ? ['retriever', 'agent']
+    : ['decompose', 'retriever', 'relevance', 'resolver', 'judges', 'result']
+  return activeSteps.value
+    .filter(s => pipelineIds.includes(s.id))
     .every(s => ['done', 'skipped', 'error'].includes(s.status))
-)
+})
 const step6Active = computed(() =>
   steps1to5Done.value && !running.value && hasRun.value && replayRecord.value === null
 )
@@ -1045,7 +1110,7 @@ function onReset() {
     clearInterval(pollTimer)
     pollTimer = null
   }
-  steps.value.forEach(s => {
+  ;[...steps.value, ...singleSteps.value].forEach(s => {
     s.status = 'pending'
     s.elapsed = null
     s.progress = null
@@ -1072,6 +1137,9 @@ function onReset() {
   decomposeConfirming.value = false
   decomposeConfirmError.value = ''
   decomposeConfirmed.value = false
+  retrievalChoice.value = null
+  retrievalConfirming.value = false
+  retrievalConfirmError.value = ''
 }
 
 function onCancel() {
@@ -1088,7 +1156,8 @@ async function onConfirmDecompose() {
   decomposeConfirming.value = true
   decomposeConfirmError.value = ''
   try {
-    await confirmWorkflowDecompose(props.id, currentRunId.value, {
+    const confirmFn = agentMode.value === 'single' ? confirmSingleAgentDecompose : confirmWorkflowDecompose
+    await confirmFn(props.id, currentRunId.value, {
       question: decomposeQuestion.value,
       explanation: decomposeExplanation.value,
       coding_scheme: decomposeCodingScheme.value,
@@ -1102,6 +1171,21 @@ async function onConfirmDecompose() {
   }
 }
 
+async function onConfirmRetrieval(choice) {
+  if (!currentRunId.value) return
+  retrievalConfirming.value = true
+  retrievalConfirmError.value = ''
+  try {
+    await confirmSingleAgentRetrieval(props.id, currentRunId.value, { choice })
+    retrievalChoice.value = choice
+    addLog(choice === 'stop' ? 'Stopping at retrieved chunks' : 'Continuing to agent', 'success')
+  } catch (e) {
+    retrievalConfirmError.value = e.message
+  } finally {
+    retrievalConfirming.value = false
+  }
+}
+
 async function onRun() {
   if (!query.value || running.value) return
   running.value = true
@@ -1112,7 +1196,7 @@ async function onRun() {
   addLog('Pipeline started')
 
   // Reset all steps and validation state
-  steps.value.forEach(s => {
+  ;[...steps.value, ...singleSteps.value].forEach(s => {
     s.status = 'pending'
     s.elapsed = null
     s.output = null
@@ -1131,14 +1215,19 @@ async function onRun() {
   decomposeConfirming.value = false
   decomposeConfirmError.value = ''
   decomposeConfirmed.value = false
+  retrievalChoice.value = null
+  retrievalConfirming.value = false
+  retrievalConfirmError.value = ''
 
-  // Step ID to step number mapping (backend uses 0-indexed for decompose, 1-5 for pipeline)
-  const stepIdToNum = { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
+  // Step ID to step number mapping (varies by mode)
+  const stepIdToNum = agentMode.value === 'single'
+    ? { retriever: 0, agent: 1 }
+    : { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
 
   // Update steps from backend status
   function updateStepsFromStatus(status) {
     if (!status) return
-    for (const step of steps.value) {
+    for (const step of activeSteps.value) {
       const stepInfo = status.steps?.[stepIdToNum[step.id]]
       if (stepInfo) {
         const prevStatus = step.status
@@ -1165,6 +1254,9 @@ async function onRun() {
             }
           } else if (stepInfo.status === 'done') {
             addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
+            if (step.id === 'agent' && agentMode.value === 'single') {
+              step.expanded = true
+            }
           } else if (stepInfo.status === 'error') {
             addLog(`${step.name}: error`, 'error')
           } else if (stepInfo.status === 'skipped') {
@@ -1176,9 +1268,10 @@ async function onRun() {
   }
 
   // Polling function to refresh step statuses from backend
+  const statusFn = agentMode.value === 'single' ? getSingleAgentRunStatus : getWorkflowRunStatus
   function pollSteps() {
     if (!currentRunId.value || cancelled.value) return
-    getWorkflowRunStatus(props.id, currentRunId.value)
+    statusFn(props.id, currentRunId.value)
       .then(status => {
         if (!status || cancelled.value) return
         updateStepsFromStatus(status)
@@ -1211,8 +1304,9 @@ async function onRun() {
       judge_models: judgeModels.value.filter(m => m !== null),
     }
 
-    // Start workflow in background - returns run_id immediately
-    const startResult = await startWorkflow(props.id, data)
+    // Start pipeline in background - returns run_id immediately
+    const startFn = agentMode.value === 'single' ? startSingleAgent : startWorkflow
+    const startResult = await startFn(props.id, data)
     currentRunId.value = startResult.run_id
     addLog(`Pipeline started (run: ${startResult.run_id})`)
 
@@ -1228,7 +1322,7 @@ async function onRun() {
       waitCount++
 
       // Check if workflow is done
-      const status = await getWorkflowRunStatus(props.id, currentRunId.value)
+      const status = await statusFn(props.id, currentRunId.value)
       if (status.status === 'completed' || status.status === 'error') {
         // Update final step states
         updateStepsFromStatus(status)
@@ -1240,7 +1334,7 @@ async function onRun() {
         } else {
           addLog(`Pipeline complete (${status.completed_at - status.started_at}s)`, 'success')
           // Activate validation step (human input)
-          const vStep = steps.value.find(s => s.id === 'validation')
+          const vStep = activeSteps.value.find(s => s.id === 'validation')
           if (vStep) {
             vStep.status = 'waiting'
             vStep.expanded = true

@@ -3,8 +3,15 @@ CamelAI agent for querying policy documents using RAG.
 
 This module implements an intelligent agent that can answer questions
 about policy documents using the RAG system for context retrieval.
+It also provides SingleAgentPipeline — a step-tracked wrapper that
+mirrors the MultiAgentPipeline interface with fewer stages.
 """
 
+from __future__ import annotations
+
+import logging
+import time
+import traceback
 from typing import Any
 
 from camel.agents import ChatAgent
@@ -307,3 +314,187 @@ Answer:"""
             explanation += "\n"
 
         return explanation
+
+
+logger = logging.getLogger(__name__)
+
+
+class SingleAgentPipeline:
+    """
+    Step-tracked single-agent pipeline.
+
+    Mirrors the MultiAgentPipeline interface with three stages:
+      0. Decompose Agent  — parse raw input, pause for confirmation
+      1. Retriever        — hybrid RAG retrieval
+      2. Agent            — single LLM call with retrieved context
+    """
+
+    def __init__(self, rag_pipeline: RAGPipeline):
+        self.rag_pipeline = rag_pipeline
+
+    def _resolve_model(
+        self,
+        stage_id: str,
+        global_model: str | None,
+        stage_models: dict[str, str] | None,
+    ) -> str | None:
+        if stage_models and stage_id in stage_models:
+            return stage_models[stage_id]
+        return global_model
+
+    def run_pipeline(
+        self,
+        query: str,
+        top_k: int = 5,
+        method: str = "hybrid",
+        hybrid_alpha: float = 0.5,
+        score_threshold: float = 0.0,
+        bypass_cache: bool = False,
+        use_reranking: bool | None = None,
+        use_query_expansion: bool | None = None,
+        global_model: str | None = None,
+        stage_models: dict[str, str] | None = None,
+        run_id: str | None = None,
+        db_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Run the single-agent pipeline: Retriever → optional Agent."""
+        from schema_to_workforce.backend.deps import (
+            complete_workflow_run,
+            fail_workflow_run,
+            get_workflow_run,
+            update_step_status,
+        )
+        from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
+
+        def _track(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
+            if run_id:
+                update_step_status(run_id, step_num, status, elapsed, output, error)
+
+        results: dict[str, Any] = {
+            "query": query,
+            "stages": {},
+            "elapsed_seconds": 0.0,
+            "success": False,
+        }
+        total_start = time.perf_counter()
+
+        try:
+            # Step 0: Retriever
+            _track(0, "running")
+            t0 = time.perf_counter()
+            self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
+
+            query_kwargs: dict[str, Any] = {"top_k": top_k, "method": method}
+            if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
+                query_kwargs["bypass_cache"] = bypass_cache
+                query_kwargs["hybrid_alpha"] = hybrid_alpha
+                if use_reranking is not None:
+                    query_kwargs["use_rerank"] = use_reranking
+                if use_query_expansion is not None:
+                    query_kwargs["use_expansion"] = use_query_expansion
+
+            retrieved_results = self.rag_pipeline.query(query, **query_kwargs)
+            if score_threshold > 0:
+                retrieved_results = [
+                    r for r in retrieved_results
+                    if r.get("combined_score", r.get("score", 0)) >= score_threshold
+                ]
+
+            retriever_elapsed = round(time.perf_counter() - t0, 4)
+            retriever_output = {"num_results": len(retrieved_results), "results": retrieved_results}
+            results["stages"]["retriever"] = {
+                "status": "done",
+                "elapsed_seconds": retriever_elapsed,
+                "output": retriever_output,
+            }
+
+            if not retrieved_results:
+                _track(0, "done", retriever_elapsed, retriever_output)
+                _track(1, "skipped")
+                results["stages"]["agent"] = {"status": "skipped", "output": {"reason": "No results"}}
+                results["final_answer"] = "No relevant document sections found for this query."
+                results["evidence"] = []
+                results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
+                results["success"] = True
+                if run_id:
+                    complete_workflow_run(run_id, results)
+                return results
+
+            # Pause: user decides to stop at chunks or continue to agent
+            _track(0, "waiting_confirmation", retriever_elapsed, retriever_output)
+            retrieval_choice = "continue"
+            if run_id:
+                active_run = get_workflow_run(run_id)
+                if active_run:
+                    active_run.retrieval_confirm_event.wait(timeout=300)
+                    retrieval_choice = active_run.retrieval_choice or "continue"
+
+            _track(0, "done", retriever_elapsed, retriever_output)
+
+            if retrieval_choice == "stop":
+                _track(1, "skipped")
+                results["stages"]["agent"] = {"status": "skipped", "output": {}}
+                results["success"] = True
+                results["final_answer"] = None
+                results["evidence"] = [
+                    {"source": r.get("source", r.get("metadata", {}).get("source", "")), "content": r.get("content", "")}
+                    for r in retrieved_results
+                ]
+                results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
+                if run_id:
+                    complete_workflow_run(run_id, results)
+                return results
+
+            # Step 1: Agent
+            _track(1, "running")
+            t1 = time.perf_counter()
+            agent_model = self._resolve_model("agent", global_model, stage_models)
+            agent = PolicyDocumentAgent(self.rag_pipeline, model_key=agent_model)
+            answer = agent.query_with_results(query, retrieved_results)
+            agent_elapsed = round(time.perf_counter() - t1, 4)
+
+            agent_output = {
+                "answer": answer,
+                "retrieved_count": len(retrieved_results),
+                "model": agent_model,
+            }
+            _track(1, "done", agent_elapsed, agent_output)
+            results["stages"]["agent"] = {
+                "status": "done",
+                "elapsed_seconds": agent_elapsed,
+                "output": agent_output,
+            }
+
+            results["success"] = True
+            results["final_answer"] = answer
+            results["confidence"] = None
+            results["evidence"] = [
+                {"source": r.get("source", r.get("metadata", {}).get("source", "")), "content": r.get("content", "")}
+                for r in retrieved_results
+            ]
+            results["citations"] = []
+            results["metadata"] = {
+                "global_model": global_model,
+                "stage_models": stage_models or {},
+                "pipeline": "single_agent",
+            }
+            if run_id:
+                results["run_id"] = run_id
+                complete_workflow_run(run_id, results)
+
+        except Exception as e:
+            logger.error("SingleAgentPipeline exception: %s\n%s", e, traceback.format_exc())
+            results["error"] = str(e)
+            results["success"] = False
+            if run_id:
+                active_run = get_workflow_run(run_id)
+                if active_run:
+                    for step_num, step in active_run.steps.items():
+                        if step.status in ("running", "waiting_confirmation"):
+                            _track(step_num, "error", error=str(e))
+                        elif step.status == "pending":
+                            _track(step_num, "skipped")
+                fail_workflow_run(run_id, str(e))
+
+        results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
+        return results
