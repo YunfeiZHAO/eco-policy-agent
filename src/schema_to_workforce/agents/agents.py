@@ -30,6 +30,69 @@ class DecomposeResult(PydanticBaseModel):
     coding_scheme: list[CodingOption]
 
 
+class DecomposeAgent:
+    """Agent that parses raw user input into question, explanation, and coding scheme."""
+
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
+        system_message = BaseMessage(
+            role_name="Input Decomposer",
+            role_type=RoleType.ASSISTANT,
+            meta_dict=None,
+            content=self._get_system_prompt(),
+        )
+        self.agent = ChatAgent(system_message=system_message, model=self.model)
+
+    def _get_system_prompt(self) -> str:
+        return """You are an input decomposition agent for policy coding tasks.
+
+Your task is to parse a raw user input into three structured parts:
+1. question: The core policy question being asked (a single sentence)
+2. explanation: The contextual explanation or coding guidance provided
+3. coding_scheme: The list of valid response codes with their labels
+
+Respond with valid JSON only:
+{
+    "question": "...",
+    "explanation": "...",
+    "coding_scheme": [
+        {"code": "0", "label": "no"},
+        {"code": "1", "label": "yes"}
+    ]
+}"""
+
+    def decompose(self, raw_input: str) -> DecomposeResult:
+        """Parse raw user input into structured question, explanation, and coding scheme."""
+        prompt = f"""Parse this raw policy coding task into the structured JSON format:
+
+{raw_input}
+
+Extract:
+- The core policy question (single sentence)
+- Any contextual explanation or coding guidance
+- The coding scheme options with their code values and descriptive labels"""
+
+        response = self.agent.step(prompt)
+        raw = response.msg.content or ""
+        parsed = extract_json_from_llm(raw)
+
+        if isinstance(parsed, dict):
+            try:
+                return DecomposeResult(
+                    question=parsed.get("question", ""),
+                    explanation=parsed.get("explanation", ""),
+                    coding_scheme=[
+                        CodingOption(code=str(opt.get("code", "")), label=str(opt.get("label", "")))
+                        for opt in parsed.get("coding_scheme", [])
+                        if isinstance(opt, dict)
+                    ],
+                )
+            except Exception:
+                logger.exception("Failed to build DecomposeResult from parsed JSON")
+
+        return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
+
+
 class RelevanceAgent:
     """Agent that evaluates if retrieved evidence is sufficient for the query."""
 
@@ -97,70 +160,6 @@ Provide scores and key points for each chunk, and an overall assessment."""
                 "chunks": [{"index": i, "relevance_score": 0.5, "sufficiency_score": 0.5, "key_points": []} for i in range(len(chunks))],
                 "recommendation": "sufficient",
             }
-
-
-class DecomposeAgent:
-    """Agent that parses raw user input into question, explanation, and coding scheme."""
-
-    def __init__(self, model_key: str | None = None):
-        self.model = create_model(model_key)
-        system_message = BaseMessage(
-            role_name="Input Decomposer",
-            role_type=RoleType.ASSISTANT,
-            meta_dict=None,
-            content=self._get_system_prompt(),
-        )
-        self.agent = ChatAgent(system_message=system_message, model=self.model)
-
-    def _get_system_prompt(self) -> str:
-        return """You are an input decomposition agent for policy coding tasks.
-
-Your task is to parse a raw user input into three structured parts:
-1. question: The core policy question being asked (a single sentence)
-2. explanation: The contextual explanation or coding guidance provided
-3. coding_scheme: The list of valid response codes with their labels
-
-Respond with valid JSON only:
-{
-    "question": "...",
-    "explanation": "...",
-    "coding_scheme": [
-        {"code": "0", "label": "no"},
-        {"code": "1", "label": "yes"}
-    ]
-}"""
-
-    def decompose(self, raw_input: str) -> DecomposeResult:
-        """Parse raw user input into structured question, explanation, and coding scheme."""
-        prompt = f"""Parse this raw policy coding task into the structured JSON format:
-
-{raw_input}
-
-Extract:
-- The core policy question (single sentence)
-- Any contextual explanation or coding guidance
-- The coding scheme options with their code values and descriptive labels"""
-
-        response = self.agent.step(prompt)
-        raw = response.msg.content or ""
-        parsed = extract_json_from_llm(raw)
-
-        if isinstance(parsed, dict):
-            try:
-                return DecomposeResult(
-                    question=parsed.get("question", ""),
-                    explanation=parsed.get("explanation", ""),
-                    coding_scheme=[
-                        CodingOption(code=str(opt.get("code", "")), label=str(opt.get("label", "")))
-                        for opt in parsed.get("coding_scheme", [])
-                        if isinstance(opt, dict)
-                    ],
-                )
-            except Exception:
-                logger.exception("Failed to build DecomposeResult from parsed JSON")
-
-        return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
-
 
 class ScopeContextResolver:
     """Agent that resolves scope and exception context from policy documents."""

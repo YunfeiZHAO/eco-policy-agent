@@ -483,18 +483,20 @@ class SingleAgentPipeline:
                 complete_workflow_run(run_id, results)
 
         except Exception as e:
-            logger.error("SingleAgentPipeline exception: %s\n%s", e, traceback.format_exc())
-            results["error"] = str(e)
+            tb = traceback.format_exc()
+            logger.error("SingleAgentPipeline exception: %s\n%s", e, tb)
+            full_error = f"{e}\n{tb}"
+            results["error"] = full_error
             results["success"] = False
             if run_id:
                 active_run = get_workflow_run(run_id)
                 if active_run:
                     for step_num, step in active_run.steps.items():
                         if step.status in ("running", "waiting_confirmation"):
-                            _track(step_num, "error", error=str(e))
+                            _track(step_num, "error", error=full_error)
                         elif step.status == "pending":
                             _track(step_num, "skipped")
-                fail_workflow_run(run_id, str(e))
+                fail_workflow_run(run_id, full_error)
 
         results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
         return results

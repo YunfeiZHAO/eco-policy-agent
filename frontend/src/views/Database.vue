@@ -56,7 +56,7 @@
       <!-- Overview -->
       <n-grid :cols="3" :x-gap="16" style="margin-bottom: 16px">
         <n-gi>
-          <n-statistic label="Indexed Documents" :value="stats.indexed_documents ?? '—'" />
+          <n-statistic label="Indexed Documents" :value="documents.length" />
         </n-gi>
         <n-gi>
           <n-statistic label="Vector Chunks" :value="stats.vector_store?.count ?? '—'" />

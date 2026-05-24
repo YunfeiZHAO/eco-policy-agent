@@ -91,7 +91,8 @@ class MultiAgentPipeline:
 
         Returns results from all stages with timing and status information.
         """
-        from schema_to_workforce.backend.deps import update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run
+        from schema_to_workforce.backend.deps import (
+            update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run)
 
         def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
             if run_id:

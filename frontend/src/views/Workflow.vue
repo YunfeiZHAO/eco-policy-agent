@@ -462,6 +462,85 @@
                     </div>
                   </template>
                 </template>
+                <!-- Relevance agent output -->
+                <template v-else-if="step.id === 'relevance' && step.output">
+                  <!-- Overall verdict row -->
+                  <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap">
+                    <n-tag
+                      size="small"
+                      :type="step.output.overall_sufficient ? 'success' : 'warning'"
+                    >
+                      {{ step.output.overall_sufficient ? 'Sufficient' : 'Insufficient' }}
+                    </n-tag>
+                    <n-tag
+                      v-if="step.output.recommendation"
+                      size="small"
+                      :type="step.output.recommendation === 'sufficient' ? 'success' : step.output.recommendation === 'needs_more' ? 'warning' : 'error'"
+                      :bordered="false"
+                    >
+                      {{ step.output.recommendation.replace(/_/g, ' ') }}
+                    </n-tag>
+                    <div v-if="step.output.sufficiency_score != null" style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 120px">
+                      <n-text depth="3" style="font-size: 11px; white-space: nowrap">Overall</n-text>
+                      <n-progress
+                        type="line"
+                        :percentage="Math.round(step.output.sufficiency_score * 100)"
+                        :border-radius="4"
+                        :height="6"
+                        :show-indicator="false"
+                        style="flex: 1"
+                        :status="step.output.sufficiency_score >= 0.7 ? 'success' : step.output.sufficiency_score >= 0.4 ? 'warning' : 'error'"
+                      />
+                      <n-text depth="3" style="font-size: 11px; width: 30px; text-align: right">
+                        {{ Math.round(step.output.sufficiency_score * 100) }}%
+                      </n-text>
+                    </div>
+                    <n-tag v-if="step.output._model" size="tiny" :bordered="false">{{ step.output._model }}</n-tag>
+                  </div>
+                  <!-- Per-chunk scores -->
+                  <n-space v-if="step.output.chunks?.length" vertical :size="6">
+                    <div
+                      v-for="c in step.output.chunks"
+                      :key="c.index"
+                      style="display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 4px; background: var(--n-color-embedded)"
+                    >
+                      <div style="display: flex; align-items: center; gap: 8px">
+                        <n-text strong style="font-size: 12px; width: 60px; flex-shrink: 0">Chunk {{ c.index }}</n-text>
+                        <div style="display: flex; align-items: center; gap: 4px; flex: 1">
+                          <n-text depth="3" style="font-size: 11px; white-space: nowrap">Rel</n-text>
+                          <n-progress
+                            type="line"
+                            :percentage="Math.round((c.relevance_score ?? 0) * 100)"
+                            :border-radius="4"
+                            :height="5"
+                            :show-indicator="false"
+                            style="flex: 1"
+                            :status="(c.relevance_score ?? 0) >= 0.7 ? 'success' : (c.relevance_score ?? 0) >= 0.4 ? 'warning' : 'error'"
+                          />
+                          <n-text depth="3" style="font-size: 11px; width: 26px; text-align: right">{{ Math.round((c.relevance_score ?? 0) * 100) }}%</n-text>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 4px; flex: 1">
+                          <n-text depth="3" style="font-size: 11px; white-space: nowrap">Suf</n-text>
+                          <n-progress
+                            type="line"
+                            :percentage="Math.round((c.sufficiency_score ?? 0) * 100)"
+                            :border-radius="4"
+                            :height="5"
+                            :show-indicator="false"
+                            style="flex: 1"
+                            :status="(c.sufficiency_score ?? 0) >= 0.7 ? 'success' : (c.sufficiency_score ?? 0) >= 0.4 ? 'warning' : 'error'"
+                          />
+                          <n-text depth="3" style="font-size: 11px; width: 26px; text-align: right">{{ Math.round((c.sufficiency_score ?? 0) * 100) }}%</n-text>
+                        </div>
+                      </div>
+                      <div v-if="c.key_points?.length" style="display: flex; flex-wrap: wrap; gap: 4px; padding-left: 68px">
+                        <n-tag v-for="(pt, pi) in c.key_points" :key="pi" size="tiny" :bordered="false" type="info">
+                          {{ pt }}
+                        </n-tag>
+                      </div>
+                    </div>
+                  </n-space>
+                </template>
                 <!-- Single-agent step output: answer text + retrieved chunks count -->
                 <template v-else-if="step.id === 'agent' && step.output">
                   <div v-if="step.output.answer" style="margin-bottom: 8px">
