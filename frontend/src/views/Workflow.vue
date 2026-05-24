@@ -551,44 +551,46 @@
                     <n-tag v-if="step.output.model" size="tiny" :bordered="false" style="margin-left: 6px">{{ step.output.model }}</n-tag>
                   </n-text>
                 </template>
-                <!-- Result step output: coding scheme first, then explanation -->
+                <!-- Result step output: checkbox-list coding decision -->
                 <template v-else-if="step.id === 'result' && step.output">
-                  <!-- 1. Assigned code — primary output -->
-                  <div v-if="step.output.assigned_code != null" style="margin-bottom: 12px">
-                    <n-divider title-placement="left" style="margin: 0 0 8px; font-size: 12px">Coding Decision</n-divider>
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
-                      <n-tag type="success" size="large" :bordered="false" style="font-size: 15px; padding: 0 14px; height: 32px">
-                        {{ step.output.assigned_code }}
-                      </n-tag>
-                      <n-text strong style="font-size: 14px">
-                        {{ step.output.assigned_label || (workflowRun?.final_result?.decompose?.coding_scheme || []).find(o => o.code === step.output.assigned_code)?.label || '' }}
-                      </n-text>
-                    </div>
-                    <!-- 2. Coding scheme — all options, assigned one highlighted -->
-                    <n-space v-if="(workflowRun?.final_result?.decompose?.coding_scheme || []).length" size="small" style="flex-wrap: wrap; margin-bottom: 8px">
-                      <n-tag
-                        v-for="opt in (workflowRun?.final_result?.decompose?.coding_scheme || [])"
+                  <!-- Coding Decision — checkbox list -->
+                  <div style="margin-bottom: 12px">
+                    <n-divider title-placement="left" style="margin: 0 0 10px; font-size: 12px">Coding Decision</n-divider>
+                    <div style="display: flex; flex-direction: column; gap: 4px">
+                      <div
+                        v-for="opt in (decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun?.final_result?.decompose?.coding_scheme || []))"
                         :key="opt.code"
-                        :type="opt.code === step.output.assigned_code ? 'success' : 'default'"
-                        :bordered="opt.code !== step.output.assigned_code"
-                        size="small"
+                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; transition: background 0.15s"
+                        :style="opt.code === step.output.assigned_code
+                          ? { background: 'rgba(24,160,88,0.08)', border: '1px solid rgba(24,160,88,0.35)' }
+                          : { border: '1px solid transparent' }"
                       >
-                        {{ opt.code }}: {{ opt.label }}
-                      </n-tag>
-                    </n-space>
-                    <!-- 3. Code explanation -->
-                    <div v-if="step.output.code_explanation" style="margin-top: 6px">
+                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0"
+                          :style="opt.code === step.output.assigned_code ? { color: '#18a058' } : { color: '#bbb' }">
+                          {{ opt.code === step.output.assigned_code ? '☑' : '☐' }}
+                        </span>
+                        <n-text
+                          :strong="opt.code === step.output.assigned_code"
+                          :depth="opt.code === step.output.assigned_code ? 1 : 3"
+                          style="font-size: 13px"
+                        >
+                          <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
+                        </n-text>
+                      </div>
+                    </div>
+                    <!-- Explanation under the checklist -->
+                    <div v-if="step.output.code_explanation" style="margin-top: 10px; padding-left: 4px">
                       <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">Explanation</n-text>
                       <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">{{ step.output.code_explanation }}</n-text>
                     </div>
                   </div>
-                  <!-- 4. Answer narrative -->
+                  <!-- Analysis narrative -->
                   <div v-if="step.output.answer">
                     <n-divider title-placement="left" style="margin: 0 0 8px; font-size: 12px">Analysis</n-divider>
                     <n-text style="font-size: 13px; white-space: pre-wrap; line-height: 1.5">{{ step.output.answer }}</n-text>
                   </div>
-                  <!-- fallback if no assigned_code -->
-                  <div v-else-if="step.output.assigned_code == null && step.output.answer">
+                  <!-- fallback: no coding scheme, just answer -->
+                  <div v-else-if="!decomposeCodingScheme.length && step.output.answer">
                     <n-text style="font-size: 13px; white-space: pre-wrap">{{ step.output.answer }}</n-text>
                   </div>
                 </template>
@@ -665,29 +667,31 @@
         <!-- Final Result -->
         <n-card v-if="(workflowRun?.final_result?.final_answer || workflowRun?.final_result?.assigned_code != null) && agentMode === 'multi'" title="Final Answer" size="small">
           <div class="final-answer-content">
-            <!-- Coding decision: prominent code + label -->
-            <div v-if="workflowRun.final_result.assigned_code != null" style="margin-bottom: 12px">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
-                <n-tag type="success" size="large" :bordered="false" style="font-size: 15px; padding: 0 14px; height: 32px">
-                  {{ workflowRun.final_result.assigned_code }}
-                </n-tag>
-                <n-text strong style="font-size: 14px">
-                  {{ workflowRun.final_result.assigned_label || (workflowRun.final_result?.decompose?.coding_scheme || []).find(o => o.code === workflowRun.final_result.assigned_code)?.label || '' }}
-                </n-text>
-              </div>
-              <!-- Coding scheme chips -->
-              <n-space v-if="(workflowRun.final_result?.decompose?.coding_scheme || []).length" size="small" style="flex-wrap: wrap; margin-bottom: 8px">
-                <n-tag
-                  v-for="opt in (workflowRun.final_result?.decompose?.coding_scheme || [])"
+            <!-- Coding decision — checkbox list -->
+            <div v-if="(decomposeCodingScheme.length || (workflowRun.final_result?.decompose?.coding_scheme || []).length) && workflowRun.final_result.assigned_code != null" style="margin-bottom: 12px">
+              <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px">
+                <div
+                  v-for="opt in (decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
                   :key="opt.code"
-                  :type="opt.code === workflowRun.final_result.assigned_code ? 'success' : 'default'"
-                  :bordered="opt.code !== workflowRun.final_result.assigned_code"
-                  size="small"
+                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px"
+                  :style="opt.code === workflowRun.final_result.assigned_code
+                    ? { background: 'rgba(24,160,88,0.08)', border: '1px solid rgba(24,160,88,0.35)' }
+                    : { border: '1px solid transparent' }"
                 >
-                  {{ opt.code }}: {{ opt.label }}
-                </n-tag>
-              </n-space>
-              <div v-if="workflowRun.final_result.code_explanation" style="margin-bottom: 8px">
+                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0"
+                    :style="opt.code === workflowRun.final_result.assigned_code ? { color: '#18a058' } : { color: '#bbb' }">
+                    {{ opt.code === workflowRun.final_result.assigned_code ? '☑' : '☐' }}
+                  </span>
+                  <n-text
+                    :strong="opt.code === workflowRun.final_result.assigned_code"
+                    :depth="opt.code === workflowRun.final_result.assigned_code ? 1 : 3"
+                    style="font-size: 13px"
+                  >
+                    <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
+                  </n-text>
+                </div>
+              </div>
+              <div v-if="workflowRun.final_result.code_explanation" style="padding-left: 4px; margin-bottom: 8px">
                 <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">Explanation</n-text>
                 <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">{{ workflowRun.final_result.code_explanation }}</n-text>
               </div>
