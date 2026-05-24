@@ -272,6 +272,80 @@
                 </n-space>
               </template>
 
+              <!-- Decompose step: editable fields + confirm button -->
+              <template v-if="step.id === 'decompose'">
+                <div v-if="step.status === 'waiting_confirmation' && !decomposeConfirmed">
+                  <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                    Review &amp; Edit Decomposed Input
+                  </n-divider>
+                  <n-form-item label="Question" label-placement="top" size="small" style="margin-bottom: 8px">
+                    <n-input
+                      v-model:value="decomposeQuestion"
+                      type="textarea"
+                      :rows="2"
+                      placeholder="Core policy question"
+                    />
+                  </n-form-item>
+                  <n-form-item label="Explanation" label-placement="top" size="small" style="margin-bottom: 8px">
+                    <n-input
+                      v-model:value="decomposeExplanation"
+                      type="textarea"
+                      :rows="3"
+                      placeholder="Contextual explanation or coding guidance"
+                    />
+                  </n-form-item>
+                  <n-divider title-placement="left" style="margin: 8px 0; font-size: 12px">
+                    Coding Scheme
+                  </n-divider>
+                  <n-space vertical :size="6" style="margin-bottom: 10px">
+                    <div
+                      v-for="(opt, i) in decomposeCodingScheme"
+                      :key="i"
+                      style="display: flex; gap: 8px; align-items: center"
+                    >
+                      <n-input
+                        v-model:value="opt.code"
+                        size="small"
+                        placeholder="Code"
+                        style="width: 70px; flex-shrink: 0"
+                      />
+                      <n-input
+                        v-model:value="opt.label"
+                        size="small"
+                        placeholder="Label"
+                        style="flex: 1"
+                      />
+                    </div>
+                  </n-space>
+                  <n-space align="center" :size="8">
+                    <n-button
+                      type="primary"
+                      size="small"
+                      :loading="decomposeConfirming"
+                      @click="onConfirmDecompose"
+                    >
+                      Confirm &amp; Continue
+                    </n-button>
+                    <n-text v-if="decomposeConfirmError" type="error" style="font-size: 11px">
+                      {{ decomposeConfirmError }}
+                    </n-text>
+                  </n-space>
+                </div>
+                <div v-else-if="step.status === 'done' || decomposeConfirmed">
+                  <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">Output</n-divider>
+                  <n-descriptions :column="1" size="small" label-placement="left" style="margin-bottom: 8px">
+                    <n-descriptions-item label="Question">{{ step.output?.question || decomposeQuestion }}</n-descriptions-item>
+                    <n-descriptions-item label="Explanation">{{ step.output?.explanation || decomposeExplanation }}</n-descriptions-item>
+                  </n-descriptions>
+                  <n-text depth="3" style="font-size: 12px">
+                    Coding Scheme ({{ (step.output?.coding_scheme || decomposeCodingScheme).length }} options):
+                    <span v-for="(opt, i) in (step.output?.coding_scheme || decomposeCodingScheme)" :key="i" style="margin-left: 4px">
+                      <n-tag size="tiny" :bordered="false">{{ opt.code }}: {{ opt.label }}</n-tag>
+                    </span>
+                  </n-text>
+                </div>
+              </template>
+
               <!-- Validation step: human reviewer input block -->
               <template v-if="step.id === 'validation'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
@@ -329,7 +403,7 @@
               </template>
 
               <!-- Output section -->
-              <template v-if="step.output && step.id !== 'validation'">
+              <template v-if="step.output && step.id !== 'validation' && step.id !== 'decompose'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
                   Output
                 </n-divider>
@@ -366,6 +440,38 @@
                     </n-card>
                   </n-space>
                 </template>
+                <!-- Result step output: coding scheme + assigned code + explanation -->
+                <template v-else-if="step.id === 'result' && step.output">
+                  <div v-if="step.output.assigned_code != null || step.output.coding_scheme" style="margin-bottom: 10px">
+                    <n-divider title-placement="left" style="margin: 0 0 8px; font-size: 12px">Coding Decision</n-divider>
+                    <n-space vertical :size="6">
+                      <n-radio-group :value="step.output.assigned_code" style="display: flex; flex-wrap: wrap; gap: 8px">
+                        <n-radio
+                          v-for="opt in (workflowRun?.final_result?.decompose?.coding_scheme || [])"
+                          :key="opt.code"
+                          :value="opt.code"
+                        >
+                          {{ opt.code }}: {{ opt.label }}
+                        </n-radio>
+                      </n-radio-group>
+                      <div v-if="step.output.code_explanation">
+                        <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">Explanation:</n-text>
+                        <n-input
+                          :value="step.output.code_explanation"
+                          type="textarea"
+                          :rows="3"
+                          size="small"
+                          placeholder="Code explanation"
+                          @update:value="step.output.code_explanation = $event"
+                        />
+                      </div>
+                    </n-space>
+                  </div>
+                  <div v-if="step.output.answer">
+                    <n-divider title-placement="left" style="margin: 0 0 8px; font-size: 12px">Answer</n-divider>
+                    <n-text style="font-size: 13px; white-space: pre-wrap">{{ step.output.answer }}</n-text>
+                  </div>
+                </template>
                 <!-- Judges output: show each judge's metrics -->
                 <template v-else-if="step.id === 'judges' && step.output">
                   <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
@@ -388,6 +494,9 @@
                         <n-text v-if="judgeResult.score != null" strong>
                           {{ (judgeResult.score * 100).toFixed(0) }}%
                         </n-text>
+                        <n-tag v-if="judgeResult.assigned_code != null" size="small" type="info" :bordered="false">
+                          Code: {{ judgeResult.assigned_code }}
+                        </n-tag>
                       </div>
                       <div v-if="getJudgeBody(judgeResult)" class="judge-body">
                         <n-text style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">
@@ -587,7 +696,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose } from '../api.js'
 import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
@@ -602,6 +711,14 @@ const workflowRun = ref(null)
 const currentRunId = ref(null)
 const pollInterval = ref(2) // seconds between polls (1-5)
 let pollTimer = null
+
+// Decompose step (step 0) — pause-and-confirm
+const decomposeQuestion = ref('')
+const decomposeExplanation = ref('')
+const decomposeCodingScheme = ref([])   // [{code, label}]
+const decomposeConfirming = ref(false)
+const decomposeConfirmError = ref('')
+const decomposeConfirmed = ref(false)
 
 // Validation (step 6 — human reviewer)
 const validationRating = ref(0)
@@ -640,6 +757,7 @@ const useExpansion = ref(true)
 const globalModel = ref('')
 const numJudges = ref(3)
 const stageModels = ref({
+  decompose: null,
   retriever: null,
   relevance: null,
   resolver: null,
@@ -676,6 +794,18 @@ const methodOptions = [
 
 // Pipeline steps (matching @Inoki's workflow diagram)
 const steps = ref([
+  {
+    id: 'decompose',
+    icon: '🧩',
+    name: 'Decompose Agent',
+    description: 'Parse raw input into question, explanation, and coding scheme',
+    status: 'pending',
+    elapsed: null,
+    progress: null,
+    expanded: true,
+    output: null,
+    error: null,
+  },
   {
     id: 'retriever',
     icon: '🔍',
@@ -762,7 +892,9 @@ const totalTime = computed(() => {
 })
 
 const steps1to5Done = computed(() =>
-  steps.value.slice(0, 5).every(s => ['done', 'skipped', 'error'].includes(s.status))
+  steps.value
+    .filter(s => ['decompose', 'retriever', 'relevance', 'resolver', 'judges', 'result'].includes(s.id))
+    .every(s => ['done', 'skipped', 'error'].includes(s.status))
 )
 const step6Active = computed(() =>
   steps1to5Done.value && !running.value && hasRun.value && replayRecord.value === null
@@ -837,12 +969,12 @@ onUnmounted(() => {
 
 // Helpers
 function statusTagType(status) {
-  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning', waiting: 'warning' }
+  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning', waiting: 'warning', waiting_confirmation: 'warning' }
   return map[status] || 'default'
 }
 
 function statusLabel(status) {
-  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input' }
+  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input', waiting_confirmation: 'Awaiting Confirmation' }
   return map[status] || status
 }
 
@@ -934,6 +1066,12 @@ function onReset() {
   workflowName.value = ''
   workflowSaved.value = false
   workflowSaveError.value = ''
+  decomposeQuestion.value = ''
+  decomposeExplanation.value = ''
+  decomposeCodingScheme.value = []
+  decomposeConfirming.value = false
+  decomposeConfirmError.value = ''
+  decomposeConfirmed.value = false
 }
 
 function onCancel() {
@@ -943,6 +1081,25 @@ function onCancel() {
     pollTimer = null
   }
   addLog('Cancellation requested…', 'error')
+}
+
+async function onConfirmDecompose() {
+  if (!currentRunId.value) return
+  decomposeConfirming.value = true
+  decomposeConfirmError.value = ''
+  try {
+    await confirmWorkflowDecompose(props.id, currentRunId.value, {
+      question: decomposeQuestion.value,
+      explanation: decomposeExplanation.value,
+      coding_scheme: decomposeCodingScheme.value,
+    })
+    decomposeConfirmed.value = true
+    addLog('Decompose confirmed, pipeline resuming', 'success')
+  } catch (e) {
+    decomposeConfirmError.value = e.message
+  } finally {
+    decomposeConfirming.value = false
+  }
 }
 
 async function onRun() {
@@ -968,9 +1125,15 @@ async function onRun() {
   workflowName.value = ''
   workflowSaved.value = false
   workflowSaveError.value = ''
+  decomposeQuestion.value = ''
+  decomposeExplanation.value = ''
+  decomposeCodingScheme.value = []
+  decomposeConfirming.value = false
+  decomposeConfirmError.value = ''
+  decomposeConfirmed.value = false
 
-  // Step ID to step number mapping (backend uses 1-indexed)
-  const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
+  // Step ID to step number mapping (backend uses 0-indexed for decompose, 1-5 for pipeline)
+  const stepIdToNum = { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
 
   // Update steps from backend status
   function updateStepsFromStatus(status) {
@@ -992,6 +1155,14 @@ async function onRun() {
           if (stepInfo.status === 'running') {
             step.expanded = true
             addLog(`${step.name}: started`)
+          } else if (stepInfo.status === 'waiting_confirmation') {
+            step.expanded = true
+            addLog(`${step.name}: awaiting confirmation`, 'warning')
+            if (step.id === 'decompose' && stepInfo.output) {
+              decomposeQuestion.value = stepInfo.output.question || ''
+              decomposeExplanation.value = stepInfo.output.explanation || ''
+              decomposeCodingScheme.value = stepInfo.output.coding_scheme || []
+            }
           } else if (stepInfo.status === 'done') {
             addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
           } else if (stepInfo.status === 'error') {
@@ -1051,7 +1222,7 @@ async function onRun() {
 
     // Wait for workflow to complete by polling
     let waitCount = 0
-    const maxWait = 180 // 6 minutes max
+    const maxWait = 420 // 7 minutes max (covers 5-min decompose confirm + pipeline execution)
     while (waitCount < maxWait && !cancelled.value) {
       await new Promise(r => setTimeout(r, 1000))
       waitCount++
@@ -1121,6 +1292,12 @@ function formatStageOutput(stepId, stage) {
   if (!stage) return null
   const data = stage.output
   if (!data) return null
+  if (stepId === 'decompose') {
+    return data  // pass-through: {question, explanation, coding_scheme}
+  }
+  if (stepId === 'result') {
+    return data  // pass-through: includes assigned_code, code_explanation
+  }
   if (stepId === 'retriever') {
     return {
       ...data,
@@ -1220,6 +1397,14 @@ function onLoadPastWorkflow(record) {
           ? { rating: record.validation_rating, comment: record.validation_comment }
           : null
         s.expanded = true
+        return
+      }
+      if (s.id === 'decompose') {
+        if (wo.decompose) {
+          s.status = 'done'
+          s.output = wo.decompose
+          s.expanded = false
+        }
         return
       }
       const stageData = wo.stages[s.id]

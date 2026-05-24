@@ -29,7 +29,7 @@ test:
 
 # ── Win ──────────────────────────────────────────────────
 run_win:
-	uv run honcho start -f Procfile.win
+	pwsh -ExecutionPolicy Bypass -File scripts/run_win.ps1
 
 # ── Docker ──────────────────────────────────────────────────
 

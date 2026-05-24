@@ -70,6 +70,7 @@ export const runWorkflow = (id, data) => request('POST', `/api/databases/${id}/w
 export const startWorkflow = (id, data) => request('POST', `/api/databases/${id}/workflow/start`, data)
 export const getWorkflowRunStatus = (id, runId) => request('GET', `/api/databases/${id}/workflow/run/${runId}/status`)
 export const getWorkflowStepInfo = (id, runId, stepN) => request('GET', `/api/databases/${id}/workflow/run/${runId}/step/${stepN}/info`)
+export const confirmWorkflowDecompose = (id, runId, data) => request('POST', `/api/databases/${id}/workflow/run/${runId}/confirm`, data)
 export const runWorkforce = (id, data) => request('POST', `/api/databases/${id}/workforce/run`, data)
 
 // Agent

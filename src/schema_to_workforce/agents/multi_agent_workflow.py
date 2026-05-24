@@ -1,10 +1,11 @@
 """
 Multi-agent pipeline for policy document analysis.
 
-This module implements a 5-stage multi-agent workflow:
+This module implements a 6-stage multi-agent workflow:
+0. Decompose Agent - Parse raw input into question/explanation/coding scheme (pauses for confirmation)
 1. Retriever - Hybrid RAG retrieval with query expansion
 2. Relevance Agent - Evaluate evidence sufficiency
-3. Scope & Context Resolver - Resolve scope/exception context
+3. Scope & Context Resolver - Always skipped (reserved for future use)
 4. Judge Agents (×3) - Three parallel judges for metrics
 5. Result Agent - Aggregate metrics into results
 """
@@ -19,6 +20,9 @@ from typing import Any
 import traceback
 
 from schema_to_workforce.agents.agents import (
+    CodingOption,
+    DecomposeAgent,
+    DecomposeResult,
     JudgeAgent,
     RelevanceAgent,
     ResultAgent,
@@ -102,9 +106,39 @@ class MultiAgentPipeline:
         total_start = time.perf_counter()
 
         try:
-            # Stage 1: Retriever
+            # Stage 0: Decompose Agent
+            stage_start = time.perf_counter()
+            _track_step(0, "running")
+            decompose_model = self._resolve_model("decompose", global_model, stage_models)
+            decompose_agent = DecomposeAgent(decompose_model)
+            decompose_result = decompose_agent.decompose(query)
+            decompose_elapsed = round(time.perf_counter() - stage_start, 4)
+            _track_step(0, "waiting_confirmation", decompose_elapsed, decompose_result.model_dump())
+
+            # Pause until user confirms (timeout 300s → proceed with original result)
+            if run_id:
+                active_run = get_workflow_run(run_id)
+                if active_run:
+                    active_run.confirm_event.wait(timeout=300)
+                    if active_run.decompose_override:
+                        override = active_run.decompose_override
+                        decompose_result = DecomposeResult(
+                            question=override.get("question", decompose_result.question),
+                            explanation=override.get("explanation", decompose_result.explanation),
+                            coding_scheme=[
+                                CodingOption(code=str(o.get("code", "")), label=str(o.get("label", "")))
+                                for o in override.get("coding_scheme", [])
+                                if isinstance(o, dict)
+                            ],
+                        )
+
+            _track_step(0, "done", decompose_elapsed, decompose_result.model_dump())
+            results["decompose"] = decompose_result.model_dump()
+
+            # Stage 1: Retriever — use the decomposed question
             stage_start = time.perf_counter()
             _track_step(1, "running")
+            retriever_query = decompose_result.question or query
             self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
 
             # Build query kwargs
@@ -120,7 +154,7 @@ class MultiAgentPipeline:
                 if use_query_expansion is not None:
                     query_kwargs["use_expansion"] = use_query_expansion
 
-            retrieved_results = self.rag_pipeline.query(query, **query_kwargs)
+            retrieved_results = self.rag_pipeline.query(retriever_query, **query_kwargs)
 
             # Apply score threshold
             if score_threshold > 0:
@@ -145,7 +179,6 @@ class MultiAgentPipeline:
                 results["stages"]["resolver"] = {"status": "skipped", "output": {"reason": "No results"}}
                 results["stages"]["judges"] = {"status": "skipped", "output": [], "model": []}
                 results["stages"]["result"] = {"status": "skipped", "output": {"reason": "No results"}}
-                # Mark remaining steps as skipped
                 for step_num in [2, 3, 4, 5]:
                     _track_step(step_num, "skipped")
                 results["elapsed_seconds"] = round(time.perf_counter() - total_start, 4)
@@ -153,13 +186,15 @@ class MultiAgentPipeline:
                     complete_workflow_run(run_id, results)
                 return results
 
-            # Stage 2: Relevance Agent (create with configured model)
+            # Stage 2: Relevance Agent — use decomposed question + explanation for richer evaluation
             stage_start = time.perf_counter()
             _track_step(2, "running")
             relevance_model = self._resolve_model("relevance", global_model, stage_models)
-            # Pass None for api_key when using explicit model so create_model can resolve correct provider key
             relevance_agent = RelevanceAgent(relevance_model)
-            relevance_result = relevance_agent.evaluate(query, retrieved_results)
+            relevance_query = decompose_result.question
+            if decompose_result.explanation:
+                relevance_query = f"{decompose_result.question}\n\n{decompose_result.explanation}"
+            relevance_result = relevance_agent.evaluate(relevance_query, retrieved_results)
             relevance_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["relevance"] = {
                 "status": "done",
@@ -169,30 +204,19 @@ class MultiAgentPipeline:
             }
             _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
 
-            # Stage 3: Scope & Context Resolver (create with configured model)
-            stage_start = time.perf_counter()
-            _track_step(3, "running")
-            # Use only relevant chunks based on relevance evaluation
+            # Stage 3: Scope & Context Resolver — skipped (reserved for future use)
+            _track_step(3, "skipped")
+            results["stages"]["resolver"] = {"status": "skipped", "elapsed_seconds": 0, "output": {}}
+            resolver_result = {"enriched_context": "", "scope": {}, "exceptions": [], "cross_references": []}
+
+            # Build relevant_chunks from relevance scores for downstream stages
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
                 idx = chunk_info.get("index", 0)
                 if idx < len(retrieved_results) and chunk_info.get("relevance_score", 0) > 0.3:
                     relevant_chunks.append(retrieved_results[idx])
-
             if not relevant_chunks:
                 relevant_chunks = retrieved_results[:top_k]
-
-            resolver_model = self._resolve_model("resolver", global_model, stage_models)
-            resolver_agent = ScopeContextResolver(resolver_model)
-            resolver_result = resolver_agent.resolve(query, relevant_chunks, relevance_result)
-            resolver_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["resolver"] = {
-                "status": "done",
-                "elapsed_seconds": resolver_elapsed,
-                "output": resolver_result,
-                "model": resolver_model,
-            }
-            _track_step(3, "done", resolver_elapsed, {**resolver_result, "_model": resolver_model})
 
             # Stage 4: Judge Agents (dynamic count, configurable models)
             stage_start = time.perf_counter()
@@ -201,16 +225,15 @@ class MultiAgentPipeline:
                 "chunks": relevant_chunks,
                 "relevance": relevance_result,
                 "resolver": resolver_result,
+                "decompose": decompose_result.model_dump(),
             }
 
-            # Define judge types (cycle through these for scalable judges)
             judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
             judge_results = []
             judge_models_used: list[str] = []
 
             for i in range(num_judges):
                 judge_type = judge_types[i % len(judge_types)]
-                # Resolve model for this judge (check judge_models list first)
                 if judge_models and i < len(judge_models) and judge_models[i]:
                     judge_model = judge_models[i]
                 else:
@@ -218,7 +241,7 @@ class MultiAgentPipeline:
 
                 judge_models_used.append(judge_model)
                 judge_agent = JudgeAgent(judge_type, judge_model)
-                judge_result = judge_agent.evaluate(query, judge_context, resolver_result)
+                judge_result = judge_agent.evaluate(query, judge_context, resolver_result, decompose_result)
                 judge_results.append({
                     **judge_result,
                     "judge_type": judge_result.get("judge_type", judge_type),
@@ -245,7 +268,7 @@ class MultiAgentPipeline:
             _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
             result_agent = ResultAgent(result_model)
-            result_data = result_agent.aggregate(query, judge_results, judge_context)
+            result_data = result_agent.aggregate(query, judge_results, judge_context, decompose_result)
             result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
                 "status": "done",
@@ -279,7 +302,7 @@ class MultiAgentPipeline:
                 active_run = get_workflow_run(run_id)
                 if active_run:
                     for step_num, step in active_run.steps.items():
-                        if step.status == "running":
+                        if step.status in ("running", "waiting_confirmation"):
                             _track_step(step_num, "error", error=str(e))
                         elif step.status == "pending":
                             _track_step(step_num, "skipped")

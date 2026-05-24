@@ -11,11 +11,23 @@ import logging
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
 from camel.types import RoleType
+from pydantic import BaseModel as PydanticBaseModel
 
 from schema_to_workforce.utils.llm_response import extract_json_from_llm, normalize_judge_result
 from schema_to_workforce.utils.model_utils import create_model
 
 logger = logging.getLogger(__name__)
+
+
+class CodingOption(PydanticBaseModel):
+    code: str
+    label: str
+
+
+class DecomposeResult(PydanticBaseModel):
+    question: str
+    explanation: str
+    coding_scheme: list[CodingOption]
 
 
 class RelevanceAgent:
@@ -85,6 +97,69 @@ Provide scores and key points for each chunk, and an overall assessment."""
                 "chunks": [{"index": i, "relevance_score": 0.5, "sufficiency_score": 0.5, "key_points": []} for i in range(len(chunks))],
                 "recommendation": "sufficient",
             }
+
+
+class DecomposeAgent:
+    """Agent that parses raw user input into question, explanation, and coding scheme."""
+
+    def __init__(self, model_key: str | None = None):
+        self.model = create_model(model_key)
+        system_message = BaseMessage(
+            role_name="Input Decomposer",
+            role_type=RoleType.ASSISTANT,
+            meta_dict=None,
+            content=self._get_system_prompt(),
+        )
+        self.agent = ChatAgent(system_message=system_message, model=self.model)
+
+    def _get_system_prompt(self) -> str:
+        return """You are an input decomposition agent for policy coding tasks.
+
+Your task is to parse a raw user input into three structured parts:
+1. question: The core policy question being asked (a single sentence)
+2. explanation: The contextual explanation or coding guidance provided
+3. coding_scheme: The list of valid response codes with their labels
+
+Respond with valid JSON only:
+{
+    "question": "...",
+    "explanation": "...",
+    "coding_scheme": [
+        {"code": "0", "label": "no"},
+        {"code": "1", "label": "yes"}
+    ]
+}"""
+
+    def decompose(self, raw_input: str) -> DecomposeResult:
+        """Parse raw user input into structured question, explanation, and coding scheme."""
+        prompt = f"""Parse this raw policy coding task into the structured JSON format:
+
+{raw_input}
+
+Extract:
+- The core policy question (single sentence)
+- Any contextual explanation or coding guidance
+- The coding scheme options with their code values and descriptive labels"""
+
+        response = self.agent.step(prompt)
+        raw = response.msg.content or ""
+        parsed = extract_json_from_llm(raw)
+
+        if isinstance(parsed, dict):
+            try:
+                return DecomposeResult(
+                    question=parsed.get("question", ""),
+                    explanation=parsed.get("explanation", ""),
+                    coding_scheme=[
+                        CodingOption(code=str(opt.get("code", "")), label=str(opt.get("label", "")))
+                        for opt in parsed.get("coding_scheme", [])
+                        if isinstance(opt, dict)
+                    ],
+                )
+            except Exception:
+                logger.exception("Failed to build DecomposeResult from parsed JSON")
+
+        return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
 
 
 class ScopeContextResolver:
@@ -164,7 +239,8 @@ Respond with valid JSON only (no markdown fences required, but allowed):
 {
     "score": 0.0-1.0,
     "feedback": "detailed evaluation (put narrative here, not the issues list)",
-    "issues": ["up to 5 concise issues, each under 240 characters"]
+    "issues": ["up to 5 concise issues, each under 240 characters"],
+    "assigned_code": "the code value from the coding scheme that best applies, or null if no scheme provided"
 }"""
 
     JUDGE_PROMPTS = {
@@ -205,10 +281,17 @@ Identify: Off-topic content, missing key query aspects, or insufficient focus.""
         )
         self.agent = ChatAgent(system_message=system_message, model=self.model)
 
-    def evaluate(self, query: str, context: dict, scope_context: dict) -> dict:
+    def evaluate(self, query: str, context: dict, scope_context: dict, decompose_result: DecomposeResult | None = None) -> dict:
         """Evaluate a specific aspect of the policy analysis."""
-        prompt = f"""Query: {query}
+        coding_section = ""
+        if decompose_result and decompose_result.coding_scheme:
+            scheme_lines = "\n".join(
+                f"  {opt.code}: {opt.label}" for opt in decompose_result.coding_scheme
+            )
+            coding_section = f"\nCoding Scheme (assign one of these codes):\n{scheme_lines}\n"
 
+        prompt = f"""Query: {query}
+{coding_section}
 Context from Documents:
 {str(context)}
 
@@ -216,7 +299,8 @@ Scope & Context Resolution:
 {str(scope_context)}
 
 Evaluate the analysis based on your specific criteria.
-Provide a score (0-1) and detailed feedback in the required JSON format."""
+Provide a score (0-1), detailed feedback, and if a coding scheme is provided, assign the most appropriate code.
+Return the required JSON format."""
 
         response = self.agent.step(prompt)
         raw = response.msg.content or ""
@@ -252,6 +336,7 @@ Your task is to:
 2. Weight and aggregate scores
 3. Compile supporting evidence with citations
 4. Generate a comprehensive policy analysis result
+5. If a coding scheme is provided, assign the final code and explain your reasoning
 
 Respond in JSON format:
 {
@@ -265,10 +350,12 @@ Respond in JSON format:
     "evidence": [
         {"source": "...", "content": "...", "relevance": "..."}
     ],
-    "citations": ["list of source citations"]
+    "citations": ["list of source citations"],
+    "assigned_code": "the code value from the coding scheme that best applies, or null",
+    "code_explanation": "explanation for why this code was assigned"
 }"""
 
-    def aggregate(self, query: str, judge_results: list[dict], context: dict) -> dict:
+    def aggregate(self, query: str, judge_results: list[dict], context: dict, decompose_result: DecomposeResult | None = None) -> dict:
         """Aggregate judge results into final answer with evidence."""
         import traceback
 
@@ -277,15 +364,26 @@ Respond in JSON format:
             judges_text += f"\n--- {result.get('judge_type', 'unknown')} ---\n"
             judges_text += json.dumps(result, indent=2, default=str) + "\n"
 
-        prompt = f"""Query: {query}
+        coding_section = ""
+        if decompose_result and decompose_result.coding_scheme:
+            scheme_lines = "\n".join(
+                f"  {opt.code}: {opt.label}" for opt in decompose_result.coding_scheme
+            )
+            # Collect judge code suggestions
+            judge_codes = [r.get("assigned_code") for r in judge_results if r.get("assigned_code")]
+            code_votes = f"\nJudge code suggestions: {judge_codes}" if judge_codes else ""
+            coding_section = f"\nCoding Scheme:\n{scheme_lines}{code_votes}\n"
 
+        prompt = f"""Query: {query}
+{coding_section}
 Judge Agent Results:
 {judges_text}
 
 Original Context:
 {str(context)}
 
-Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations."""
+Aggregate these judge evaluations into a final comprehensive answer with supporting evidence and citations.
+If a coding scheme is provided, assign the final code and give a clear explanation for your choice."""
 
         response = self.agent.step(prompt)
         try:
@@ -301,4 +399,6 @@ Aggregate these judge evaluations into a final comprehensive answer with support
                 "answer": response.msg.content,
                 "evidence": [],
                 "citations": [],
+                "assigned_code": None,
+                "code_explanation": "",
             }

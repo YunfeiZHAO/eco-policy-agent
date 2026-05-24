@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -50,6 +51,9 @@ class WorkflowRun:
     completed_at: float = 0.0
     steps: dict[int, StepStatus] = field(default_factory=dict)
     final_result: dict[str, Any] | None = None
+    # Pause-and-confirm support for decompose step
+    confirm_event: threading.Event = field(default_factory=threading.Event)
+    decompose_override: dict | None = None
 
 
 # Global registry of active workflow runs: run_id -> WorkflowRun
@@ -66,7 +70,8 @@ def create_workflow_run(db_id: str, query: str) -> WorkflowRun:
         query=query,
         started_at=time.time(),
     )
-    # Initialize all 5 steps
+    # Initialize step 0 (decompose) and steps 1-5
+    run.steps[0] = StepStatus(step_number=0, step_name="decompose")
     step_names = ["retriever", "relevance", "resolver", "judges", "result"]
     for i, name in enumerate(step_names, 1):
         run.steps[i] = StepStatus(step_number=i, step_name=name)
