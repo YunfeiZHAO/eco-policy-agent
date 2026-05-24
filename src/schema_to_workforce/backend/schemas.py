@@ -22,17 +22,6 @@ CHUNKING_STRATEGIES = {
 }
 
 
-def _get_llm_models() -> dict[str, dict[str, str]]:
-    """Get available LLM models from provider registry."""
-    from schema_to_workforce.utils.provider_registry import get_provider_registry
-
-    registry = get_provider_registry()
-    return registry.get_all_model_options()
-
-
-# Models grouped by provider (e.g., {"openai": {"GPT_4O": "GPT-4o (OpenAI)", ...}})
-LLM_MODELS = _get_llm_models()
-
 
 # ── Workflow ──────────────────────────────────────────────────────────────────
 
@@ -109,6 +98,20 @@ class HybridAlphaRequest(BaseModel):
 
 class AnnotationRequest(BaseModel):
     is_good: bool | None = None
+
+
+class FeedbackRequest(BaseModel):
+    rating: int  # 1–5
+    comment: str | None = None
+
+
+class WorkflowNameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ValidationRequest(BaseModel):
+    rating: int  # 1–5
+    comment: str | None = None
 
 
 # ── System ──────────────────────────────────────────────────────────────────

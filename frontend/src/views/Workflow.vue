@@ -1,11 +1,15 @@
 <template>
   <div>
-    <n-space align="center" style="margin-bottom: 24px">
-      <n-button text @click="router.push('/')">← Databases</n-button>
-      <n-text tag="h2" style="font-size: 22px; font-weight: 600">Workflow</n-text>
-    </n-space>
+    <n-text tag="h2" style="font-size: 22px; font-weight: 600; margin-bottom: 24px; display: block">Workflow</n-text>
 
     <n-alert v-if="initError" type="error" style="margin-bottom: 16px">{{ initError }}</n-alert>
+
+    <!-- Replay mode banner -->
+    <n-alert v-if="isReplayMode" type="info" style="margin-bottom: 12px">
+      Viewing saved workflow: "{{ replayRecord.workflow_name || replayRecord.query.slice(0, 60) }}"
+      &nbsp;—&nbsp;
+      <n-button text size="small" @click="onExitReplay">Exit Replay</n-button>
+    </n-alert>
 
     <!-- Query Input + Global Model Config -->
     <n-card size="small" style="margin-bottom: 16px">
@@ -14,8 +18,8 @@
         type="textarea"
         :rows="2"
         placeholder="Enter your policy question…"
-        @keydown.ctrl.enter="onRun"
-        @keydown.meta.enter="onRun"
+        :disabled="isReplayMode"
+        @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && !isReplayMode && onRun()"
       />
       <!-- Global Model Selector -->
       <n-grid :cols="3" :x-gap="12" style="margin-top: 8px">
@@ -63,7 +67,7 @@
             v-if="!running"
             type="primary"
             size="small"
-            :disabled="!query"
+            :disabled="!query || isReplayMode"
             @click="onRun"
           >
             ▶ Run Pipeline
@@ -73,6 +77,26 @@
           </n-button>
         </n-gi>
       </n-grid>
+
+      <!-- Save workflow with name (shown after a run completes) -->
+      <div v-if="workflowRun?.run_id && !isReplayMode" style="margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+        <n-input
+          v-model:value="workflowName"
+          placeholder="Name this workflow (optional)…"
+          size="small"
+          style="flex: 1; max-width: 280px"
+          :disabled="workflowSaving"
+        />
+        <n-button
+          size="small"
+          type="primary"
+          :loading="workflowSaving"
+          @click="onSaveWorkflow"
+        >
+          {{ workflowSaved ? '✓ Saved' : 'Save Workflow' }}
+        </n-button>
+        <n-text v-if="workflowSaveError" type="error" style="font-size: 11px">{{ workflowSaveError }}</n-text>
+      </div>
     </n-card>
 
     <!-- Main content: pipeline + side panel -->
@@ -88,7 +112,7 @@
           <!-- Agent Card -->
           <n-card
             size="small"
-            :class="['agent-card', `agent-${step.status}`]"
+            :class="['agent-card', `agent-${step.status}`, step.id === 'validation' ? 'agent-human' : '']"
           >
             <!-- Header row -->
             <div class="agent-header" @click="step.expanded = !step.expanded">
@@ -207,7 +231,7 @@
               </template>
 
               <!-- Config section (non-retriever stages) -->
-              <template v-if="step.id !== 'retriever' && step.id !== 'judges'">
+              <template v-if="step.id !== 'retriever' && step.id !== 'judges' && step.id !== 'validation'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
                   Configuration
                 </n-divider>
@@ -248,8 +272,64 @@
                 </n-space>
               </template>
 
+              <!-- Validation step: human reviewer input block -->
+              <template v-if="step.id === 'validation'">
+                <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
+                  Human Reviewer
+                </n-divider>
+                <div v-if="!step6Active && !isReplayMode" style="padding: 8px 0; opacity: 0.5">
+                  <n-text depth="3" style="font-size: 13px">Available after pipeline completes</n-text>
+                </div>
+                <div v-else-if="validationSubmitted || (isReplayMode && step.output?.rating)">
+                  <n-space align="center" :size="6">
+                    <n-text style="font-size: 18px; color: #f0a020; letter-spacing: 2px">
+                      {{ '★'.repeat(isReplayMode ? (step.output?.rating || 0) : validationRating) }}{{ '☆'.repeat(5 - (isReplayMode ? (step.output?.rating || 0) : validationRating)) }}
+                    </n-text>
+                    <n-tag type="success" size="small" :bordered="false">Submitted</n-tag>
+                  </n-space>
+                  <n-text v-if="(isReplayMode ? step.output?.comment : validationComment)" depth="3" style="display: block; margin-top: 6px; font-size: 12px">
+                    {{ isReplayMode ? step.output?.comment : validationComment }}
+                  </n-text>
+                </div>
+                <div v-else>
+                  <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                    Rate the overall quality of this workflow run:
+                  </n-text>
+                  <div class="star-rating" style="margin-bottom: 10px" @mouseleave="hoveredStar = 0">
+                    <span
+                      v-for="n in 5"
+                      :key="n"
+                      class="star"
+                      :class="{ active: n <= (hoveredStar || validationRating) }"
+                      @mouseenter="hoveredStar = n"
+                      @click="validationRating = n"
+                    >★</span>
+                  </div>
+                  <n-input
+                    v-model:value="validationComment"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="Optional comment…"
+                    size="small"
+                    style="margin-bottom: 8px"
+                  />
+                  <n-space align="center" :size="8">
+                    <n-button
+                      size="small"
+                      type="primary"
+                      :loading="validationSaving"
+                      :disabled="!validationRating"
+                      @click="onSubmitValidation"
+                    >
+                      Submit Validation
+                    </n-button>
+                    <n-text v-if="validationError" type="error" style="font-size: 11px">{{ validationError }}</n-text>
+                  </n-space>
+                </div>
+              </template>
+
               <!-- Output section -->
-              <template v-if="step.output">
+              <template v-if="step.output && step.id !== 'validation'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
                   Output
                 </n-divider>
@@ -407,6 +487,12 @@
                 </div>
               </n-space>
             </div>
+
+            <!-- User feedback -->
+            <div v-if="workflowRun.run_id" style="margin-top: 12px">
+              <n-divider style="margin: 8px 0" />
+              <FeedbackWidget :db-id="id" :query-id="workflowRun.run_id" />
+            </div>
           </div>
         </n-card>
 
@@ -447,13 +533,62 @@
         </n-card>
       </div>
     </div>
+
+    <!-- Past Workflows Panel (full-width, collapsible) -->
+    <div style="margin-top: 20px">
+      <div
+        class="past-workflows-header"
+        @click="pastWorkflowsVisible = !pastWorkflowsVisible; pastWorkflowsVisible && loadPastWorkflows()"
+      >
+        <n-text strong style="font-size: 14px">Past Workflows</n-text>
+        <n-tag v-if="pastWorkflows.length" size="small" :bordered="false" style="margin-left: 6px">{{ pastWorkflows.length }}</n-tag>
+        <n-text depth="3" style="font-size: 13px; margin-left: 6px">{{ pastWorkflowsVisible ? '▾' : '▸' }}</n-text>
+        <div style="margin-left: auto">
+          <n-button v-if="isReplayMode" size="tiny" type="warning" @click.stop="onExitReplay">
+            Exit Replay
+          </n-button>
+        </div>
+      </div>
+
+      <div v-if="pastWorkflowsVisible" style="margin-top: 8px">
+        <div v-if="pastWorkflowsLoading" style="text-align: center; padding: 16px">
+          <n-spin size="small" />
+        </div>
+        <n-empty v-else-if="pastWorkflows.length === 0" description="No saved workflows yet" style="padding: 20px" />
+        <div v-else class="past-workflows-list">
+          <div
+            v-for="record in pastWorkflows"
+            :key="record.query_id"
+            class="past-workflow-row"
+            :class="{ 'past-workflow-active': replayRecord?.query_id === record.query_id }"
+            @click="onLoadPastWorkflow(record)"
+          >
+            <div style="flex: 1; min-width: 0">
+              <n-text strong style="font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                {{ record.workflow_name || record.query }}
+              </n-text>
+              <div style="display: flex; align-items: center; gap: 10px; margin-top: 3px; flex-wrap: wrap">
+                <n-text depth="3" style="font-size: 11px">{{ formatTime(record.timestamp) }}</n-text>
+                <n-text v-if="record.workflow_output?.confidence != null" depth="3" style="font-size: 11px">
+                  Confidence: <span style="font-weight: 600; color: inherit">{{ Math.round(record.workflow_output.confidence * 100) }}%</span>
+                </n-text>
+                <span v-if="record.validation_rating" style="font-size: 12px; color: #f0a020">
+                  {{ '★'.repeat(record.validation_rating) }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation } from '../api.js'
+import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -467,6 +602,25 @@ const workflowRun = ref(null)
 const currentRunId = ref(null)
 const pollInterval = ref(2) // seconds between polls (1-5)
 let pollTimer = null
+
+// Validation (step 6 — human reviewer)
+const validationRating = ref(0)
+const validationComment = ref('')
+const validationSubmitted = ref(false)
+const validationSaving = ref(false)
+const validationError = ref('')
+
+// Workflow naming + explicit save
+const workflowName = ref('')
+const workflowSaving = ref(false)
+const workflowSaved = ref(false)
+const workflowSaveError = ref('')
+
+// Past workflows panel
+const pastWorkflows = ref([])
+const pastWorkflowsLoading = ref(false)
+const pastWorkflowsVisible = ref(false)
+const replayRecord = ref(null)
 
 // Init
 const initError = ref('')
@@ -607,6 +761,14 @@ const totalTime = computed(() => {
   return total > 0 ? total.toFixed(1) : null
 })
 
+const steps1to5Done = computed(() =>
+  steps.value.slice(0, 5).every(s => ['done', 'skipped', 'error'].includes(s.status))
+)
+const step6Active = computed(() =>
+  steps1to5Done.value && !running.value && hasRun.value && replayRecord.value === null
+)
+const isReplayMode = computed(() => replayRecord.value !== null)
+
 // Init
 onMounted(async () => {
   try {
@@ -650,6 +812,8 @@ onMounted(async () => {
   } finally {
     initLoading.value = false
   }
+
+  loadPastWorkflows()
 })
 
 // Save model to database when changed
@@ -673,12 +837,12 @@ onUnmounted(() => {
 
 // Helpers
 function statusTagType(status) {
-  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning' }
+  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning', waiting: 'warning' }
   return map[status] || 'default'
 }
 
 function statusLabel(status) {
-  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped' }
+  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input' }
   return map[status] || status
 }
 
@@ -761,6 +925,15 @@ function onReset() {
   cancelled.value = false
   workflowRun.value = null
   currentRunId.value = null
+  replayRecord.value = null
+  validationRating.value = 0
+  validationComment.value = ''
+  validationSubmitted.value = false
+  validationSaving.value = false
+  validationError.value = ''
+  workflowName.value = ''
+  workflowSaved.value = false
+  workflowSaveError.value = ''
 }
 
 function onCancel() {
@@ -781,13 +954,20 @@ async function onRun() {
   logs.value = []
   addLog('Pipeline started')
 
-  // Reset all steps
+  // Reset all steps and validation state
   steps.value.forEach(s => {
     s.status = 'pending'
     s.elapsed = null
     s.output = null
     s.error = null
   })
+  validationRating.value = 0
+  validationComment.value = ''
+  validationSubmitted.value = false
+  validationError.value = ''
+  workflowName.value = ''
+  workflowSaved.value = false
+  workflowSaveError.value = ''
 
   // Step ID to step number mapping (backend uses 1-indexed)
   const stepIdToNum = { retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
@@ -888,6 +1068,12 @@ async function onRun() {
           addLog(`Pipeline error: ${errorStep?.error || 'Unknown error'}`, 'error')
         } else {
           addLog(`Pipeline complete (${status.completed_at - status.started_at}s)`, 'success')
+          // Activate validation step (human input)
+          const vStep = steps.value.find(s => s.id === 'validation')
+          if (vStep) {
+            vStep.status = 'waiting'
+            vStep.expanded = true
+          }
         }
         break
       }
@@ -959,6 +1145,111 @@ function formatStageOutput(stepId, stage) {
     return { judges, models, num_judges: data.num_judges || data._num_judges || judges.length }
   }
   return JSON.stringify(data, null, 2)
+}
+
+// Star hover state for validation rating input
+const hoveredStar = ref(0)
+
+// Human validation (step 6)
+async function onSubmitValidation() {
+  if (!validationRating.value || !workflowRun.value?.run_id) return
+  validationSaving.value = true
+  validationError.value = ''
+  try {
+    await submitValidation(props.id, workflowRun.value.run_id, validationRating.value, validationComment.value || null)
+    validationSubmitted.value = true
+    const vStep = steps.value.find(s => s.id === 'validation')
+    if (vStep) {
+      vStep.status = 'done'
+      vStep.output = { rating: validationRating.value, comment: validationComment.value }
+    }
+    addLog('Human validation submitted', 'success')
+    await loadPastWorkflows()
+  } catch (e) {
+    validationError.value = e.message
+  } finally {
+    validationSaving.value = false
+  }
+}
+
+// Save workflow with name
+async function onSaveWorkflow() {
+  if (!workflowRun.value?.run_id) return
+  workflowSaving.value = true
+  workflowSaveError.value = ''
+  try {
+    const name = workflowName.value.trim() || query.value.slice(0, 60)
+    await saveWorkflowName(props.id, workflowRun.value.run_id, name)
+    workflowSaved.value = true
+    addLog(`Workflow saved as "${name}"`, 'success')
+    await loadPastWorkflows()
+  } catch (e) {
+    workflowSaveError.value = e.message
+  } finally {
+    workflowSaving.value = false
+  }
+}
+
+// Past workflows panel
+async function loadPastWorkflows() {
+  pastWorkflowsLoading.value = true
+  try {
+    const records = await getWorkflowHistory(props.id)
+    pastWorkflows.value = records
+      .filter(r => r.workflow_output)
+      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+      .slice(0, 50)
+  } catch (e) {
+    console.warn('Failed to load past workflows:', e.message)
+  } finally {
+    pastWorkflowsLoading.value = false
+  }
+}
+
+function onLoadPastWorkflow(record) {
+  replayRecord.value = record
+  query.value = record.query
+  workflowName.value = record.workflow_name || ''
+
+  const wo = record.workflow_output
+  if (wo?.stages) {
+    steps.value.forEach(s => {
+      if (s.id === 'validation') {
+        s.status = record.validation_rating ? 'done' : 'waiting'
+        s.output = record.validation_rating
+          ? { rating: record.validation_rating, comment: record.validation_comment }
+          : null
+        s.expanded = true
+        return
+      }
+      const stageData = wo.stages[s.id]
+      if (stageData) {
+        s.status = stageData.status || 'done'
+        s.elapsed = stageData.elapsed_seconds || null
+        s.output = formatStageOutput(s.id, stageData)
+        s.error = stageData.error || null
+        s.expanded = false
+      }
+    })
+  }
+
+  workflowRun.value = { run_id: record.query_id, final_result: wo }
+  validationRating.value = record.validation_rating || 0
+  validationComment.value = record.validation_comment || ''
+  validationSubmitted.value = !!record.validation_rating
+  hasRun.value = true
+  addLog(`Loaded: ${record.workflow_name || record.query.slice(0, 40)}`, 'info')
+}
+
+function onExitReplay() {
+  replayRecord.value = null
+  onReset()
+}
+
+function formatTime(timestamp) {
+  if (!timestamp) return ''
+  const d = new Date(timestamp)
+  return d.toLocaleString()
 }
 
 </script>
@@ -1105,5 +1396,70 @@ function formatStageOutput(stepId, stage) {
   border-radius: 4px;
   max-height: 200px;
   overflow-y: auto;
+}
+
+/* Human validation step */
+.agent-human.agent-waiting {
+  border-color: #6366f1 !important;
+  border-style: dashed;
+}
+
+.agent-human.agent-done {
+  border-color: #6366f1 !important;
+}
+
+/* Star rating input */
+.star-rating {
+  display: flex;
+  gap: 4px;
+}
+
+.star {
+  font-size: 22px;
+  color: #d9d9d9;
+  cursor: pointer;
+  transition: color 0.15s;
+  user-select: none;
+}
+
+.star.active {
+  color: #f0a020;
+}
+
+/* Past workflows panel */
+.past-workflows-header {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.past-workflows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.past-workflow-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s;
+}
+
+.past-workflow-row:hover {
+  background: rgba(128, 128, 128, 0.08);
+}
+
+.past-workflow-active {
+  border-color: var(--n-color-primary) !important;
+  background: rgba(99, 102, 241, 0.05);
 }
 </style>

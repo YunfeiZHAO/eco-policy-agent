@@ -37,6 +37,8 @@ dependencies = [
     "langchain-huggingface",
     "sentence-transformers",
     "torch",
+    "pyopenssl>=26.2.0",
+    "importlib-metadata<8.7",
 ]
 
 [project.optional-dependencies]

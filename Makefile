@@ -27,6 +27,10 @@ start:
 test:
 	uv run pytest
 
+# ── Win ──────────────────────────────────────────────────
+run_win:
+	uv run honcho start -f Procfile.win
+
 # ── Docker ──────────────────────────────────────────────────
 
 IMAGE_NAME := eco-policy-agent

@@ -1,5 +1,17 @@
 """Agent package exports."""
 
-from schema_to_workforce.agents.policy_agent import PolicyDocumentAgent
+from schema_to_workforce.agents.agents import (
+    JudgeAgent,
+    RelevanceAgent,
+    ResultAgent,
+    ScopeContextResolver,
+)
+from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
 
-__all__ = ["PolicyDocumentAgent"]
+__all__ = [
+    "JudgeAgent",
+    "PolicyDocumentAgent",
+    "RelevanceAgent",
+    "ResultAgent",
+    "ScopeContextResolver",
+]

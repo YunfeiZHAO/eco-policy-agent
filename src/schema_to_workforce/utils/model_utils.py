@@ -1,17 +1,15 @@
-"""Centralized LLM model detection and creation utilities."""
+"""Centralized LLM model creation utilities."""
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from camel.models import ModelFactory
-from camel.types import ModelPlatformType, ModelType
+from camel.types import ModelPlatformType
 
-from schema_to_workforce.utils.provider_registry import get_provider_registry, ProviderConfig
+from schema_to_workforce.utils.provider_registry import get_provider_registry
 
 
-# Platform string to CamelAI ModelPlatformType mapping
 PLATFORM_MAP: dict[str, ModelPlatformType] = {
     "openai": ModelPlatformType.OPENAI,
     "anthropic": ModelPlatformType.ANTHROPIC,
@@ -23,114 +21,61 @@ PLATFORM_MAP: dict[str, ModelPlatformType] = {
     "openai_compat": ModelPlatformType.OPENAI_COMPATIBLE_MODEL,
 }
 
+_PROVIDER_PRIORITY = ["minimax", "openai", "anthropic", "mimo", "zhipu", "google", "deepseek", "qwen"]
 
-def detect_platform_and_key() -> tuple[ModelPlatformType | None, ModelType | None, str | None, str | None]:
-    """Detect the best available LLM platform, model type, API key, and base URL.
 
-    Uses provider registry to find the first configured provider.
-    """
+def get_default_model_key() -> str | None:
+    """Return the first model key from the first configured provider."""
     registry = get_provider_registry()
-
-    # Check providers in priority order
-    priority = ["minimax", "openai", "mimo", "zhipu", "google", "deepseek", "qwen"]
-
-    for provider_name in priority:
-        provider = registry.get_provider(provider_name)
-        if provider and provider.is_configured():
-            platform = PLATFORM_MAP.get(provider.platform)
-            base_url = provider.get_base_url()
-
-            # Get first model from provider as default
-            default_model = next(iter(provider.models.keys()), None)
-
-            if platform and default_model:
-                # Try to parse as CamelAI ModelType
-                try:
-                    model_type = ModelType(default_model)
-                except ValueError:
-                    model_type = default_model  # Use raw string
-
-                return platform, model_type, provider.get_api_key(), base_url
-
-    return None, None, None, None
+    for name in _PROVIDER_PRIORITY:
+        provider = registry.get_provider(name)
+        if provider and provider.is_configured() and provider.models:
+            return next(iter(provider.models.keys()))
+    return None
 
 
-def get_provider_for_model(model_name: str) -> ProviderConfig | None:
-    """Get the provider configuration for a specific model."""
-    registry = get_provider_registry()
-    return registry.get_model_provider(model_name)
-
-
-def create_model(
-    model_name: str | None,
-    api_key: str | None = None,
-    platform: ModelPlatformType | None = None,
-    base_url: str | None = None,
-) -> Any:
-    """Create a CamelAI model instance.
+def create_model(model_key: str | None = None) -> Any:
+    """Create a CamelAI model from a provider registry model key.
 
     Args:
-        model_name: Model name (e.g., "MINIMAX_M2_7", "GPT_4O", "mimo-v2.5"). If None, auto-detects.
-        api_key: API key for the provider. If None, looks up from provider registry.
-        platform: Model platform type. If None, auto-detects from provider.
-        base_url: Custom base URL. If None, looks up from provider registry.
-
-    Returns:
-        CamelAI model instance.
+        model_key: A key from the provider registry models dict
+                   (e.g. "GPT_4O", "claude-sonnet-4-6", "MiniMax-M2.7").
+                   If None, auto-detects the first configured provider.
     """
-    # If model_name provided, try to find provider config
-    if model_name:
-        provider = get_provider_for_model(model_name)
-        if provider:
-            # Get config from provider
-            if api_key is None:
-                api_key = provider.get_api_key()
-            if platform is None:
-                platform = PLATFORM_MAP.get(provider.platform)
-            if base_url is None:
-                base_url = provider.get_base_url()
+    registry = get_provider_registry()
 
-    # Fallback to auto-detection
-    if model_name is None or api_key is None or platform is None:
-        detected_platform, detected_model, detected_key, detected_url = detect_platform_and_key()
+    if not model_key:
+        model_key = get_default_model_key()
 
-        if model_name is None:
-            if detected_model:
-                model_name = detected_model.value if hasattr(detected_model, "value") else detected_model
-            else:
-                model_name = "GPT_4O"  # Ultimate fallback
+    if not model_key:
+        raise ValueError("No model configured. Set at least one provider API key.")
 
-        if api_key is None:
-            api_key = detected_key
+    provider = registry.get_model_provider(model_key)
+    if not provider:
+        raise ValueError(f"Unknown model key: {model_key!r}. Check provider registry.")
 
-        if platform is None:
-            platform = detected_platform or ModelPlatformType.OPENAI
+    platform = PLATFORM_MAP.get(provider.platform)
+    if not platform:
+        raise ValueError(f"Unknown platform: {provider.platform!r}")
 
-        if base_url is None:
-            base_url = detected_url
+    api_key = provider.get_api_key()
+    if not api_key:
+        raise ValueError(
+            f"No API key for {provider.display_name}. Set {provider.api_key_env}."
+        )
 
-    # Ensure we have a platform
-    if platform is None:
-        platform = ModelPlatformType.OPENAI
+    base_url = provider.get_base_url()
 
-    # Try to use as Camel ModelType enum, otherwise use raw string
-    try:
-        model_type = ModelType(model_name)
-        kwargs = {
-            "model_platform": platform,
-            "model_type": model_type,
-            "api_key": api_key,
-        }
-    except ValueError:
-        # For custom model names, use string directly
-        kwargs = {
-            "model_platform": platform,
-            "model_type": model_name,
-            "api_key": api_key,
-        }
-
-    # Add url for API endpoint
+    kwargs: dict[str, Any] = {
+        "model_platform": platform,
+        "model_type": model_key,  # ModelFactory accepts raw API ID strings directly
+        "api_key": api_key,
+    }
     if base_url:
         kwargs["url"] = base_url
+
+    # hard coded model-specific config for max tokens — ideally this would be more dynamic/configurable
+    if provider.platform == "anthropic" and model_key.startswith("claude-haiku"):
+        kwargs["model_config_dict"] = {"max_tokens": 16384}
 
     return ModelFactory.create(**kwargs)

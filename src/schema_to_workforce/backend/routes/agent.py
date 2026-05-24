@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import time
+import uuid
 
 from fastapi import APIRouter
 
-from schema_to_workforce.backend.deps import get_or_create_agent
+from schema_to_workforce.backend.deps import get_db_manager, get_or_create_agent
 from schema_to_workforce.backend.schemas import AgentChatRequest, AgentQueryRequest
+from schema_to_workforce.rag.database_manager import QueryRecord
 
 router = APIRouter(prefix="/api/databases/{db_id}/agent", tags=["agent"])
 
@@ -25,9 +27,30 @@ def agent_query(db_id: str, req: AgentQueryRequest):
         hybrid_alpha=req.hybrid_alpha,
     )
     elapsed = time.perf_counter() - t0
+
+    query_id = uuid.uuid4().hex[:12]
+    try:
+        mgr = get_db_manager()
+        record = QueryRecord(
+            query_id=query_id,
+            query=req.question,
+            timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            num_results=req.top_k,
+            query_time=round(elapsed, 4),
+            score_threshold=0.0,
+            results=[],
+            annotations={},
+            llm_response=answer,
+            source="ask",
+        )
+        mgr.save_query_record(db_id, record)
+    except Exception:
+        pass  # history save is best-effort
+
     return {
         "question": req.question,
         "answer": answer,
+        "query_id": query_id,
         "method": req.method,
         "hybrid_alpha": req.hybrid_alpha,
         "top_k": req.top_k,

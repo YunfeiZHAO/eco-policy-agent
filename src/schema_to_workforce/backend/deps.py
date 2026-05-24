@@ -7,7 +7,6 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from camel.types import ModelType
 from fastapi import HTTPException
 
 from schema_to_workforce.rag.chunker import ChunkingStrategy
@@ -67,8 +66,8 @@ def create_workflow_run(db_id: str, query: str) -> WorkflowRun:
         query=query,
         started_at=time.time(),
     )
-    # Initialize all 6 steps
-    step_names = ["retriever", "relevance", "resolver", "judges", "result", "validation"]
+    # Initialize all 5 steps
+    step_names = ["retriever", "relevance", "resolver", "judges", "result"]
     for i, name in enumerate(step_names, 1):
         run.steps[i] = StepStatus(step_number=i, step_name=name)
     workflow_runs[run_id] = run
@@ -163,56 +162,16 @@ def get_or_create_pipeline(db_id: str) -> RAGPipeline | EnhancedRAGPipeline:
     return pipeline
 
 
-def _detect_platform_and_key():
-    """Detect the best available LLM platform, model, and API key."""
-    from schema_to_workforce.utils.model_utils import detect_platform_and_key as _detect
-    return _detect()
-
-
 def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
-    """Return a cached PolicyDocumentAgent, creating one on first access.
-
-    Args:
-        db_id: Database ID
-        model_name: Optional LLM model name override (e.g. "GLM_4_AIR", "GPT_4O").
-                    If changed from the cached agent, a new agent is created.
-    """
-    # If agent exists and no model override, return cached
+    """Return a cached PolicyDocumentAgent, creating one on first access."""
     cache_key = f"{db_id}:{model_name or 'default'}"
     if cache_key in agents:
         return agents[cache_key]
 
-    from camel.types import ModelPlatformType, ModelType
-
-    from schema_to_workforce.agents.policy_agent import PolicyDocumentAgent
+    from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
 
     pipeline = get_or_create_pipeline(db_id)
-    platform, default_model, api_key, base_url = _detect_platform_and_key()
-
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="No API key configured. Set MINIMAX_API_KEY, OPENAI_API_KEY, ZHIPU_API_KEY, or GOOGLE_API_KEY.",
-        )
-
-    # Resolve model from name override
-    model = default_model
-    if model_name:
-        try:
-            model = ModelType('MiniMax-M2.7')
-        except AttributeError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown model: {model_name}. Check /api/models for available models.",
-            )
-
-    agent = PolicyDocumentAgent(
-        rag_pipeline=pipeline,
-        model_type=model,
-        model_platform=platform,
-        api_key=api_key,
-        base_url=base_url,
-    )
+    agent = PolicyDocumentAgent(rag_pipeline=pipeline, model_key=model_name)
     agents[cache_key] = agent
     return agent
 
@@ -222,18 +181,10 @@ def get_or_create_multi_agent_pipeline(db_id: str) -> Any:
     if db_id in multi_agent_pipelines:
         return multi_agent_pipelines[db_id]
 
-    from schema_to_workforce.agents.multi_agent import MultiAgentPipeline
+    from schema_to_workforce.agents.multi_agent_workflow import MultiAgentPipeline
 
     pipeline = get_or_create_pipeline(db_id)
-    platform, _, api_key, _ = _detect_platform_and_key()
-
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="No API key configured. Set MINIMAX_API_KEY, OPENAI_API_KEY, ZHIPU_API_KEY, or GOOGLE_API_KEY.",
-        )
-
-    multi_agent = MultiAgentPipeline(rag_pipeline=pipeline, api_key=api_key)
+    multi_agent = MultiAgentPipeline(rag_pipeline=pipeline)
     multi_agent_pipelines[db_id] = multi_agent
     return multi_agent
 
@@ -246,14 +197,6 @@ def get_or_create_workforce_pipeline(db_id: str) -> Any:
     from schema_to_workforce.agents.workforce_pipeline import WorkforcePipeline
 
     pipeline = get_or_create_pipeline(db_id)
-    platform, _, api_key, _ = _detect_platform_and_key()
-
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="No API key configured. Set MINIMAX_API_KEY, OPENAI_API_KEY, ZHIPU_API_KEY, or GOOGLE_API_KEY.",
-        )
-
-    workforce = WorkforcePipeline(rag_pipeline=pipeline, api_key=api_key)
+    workforce = WorkforcePipeline(rag_pipeline=pipeline)
     workforce_pipelines[db_id] = workforce
     return workforce

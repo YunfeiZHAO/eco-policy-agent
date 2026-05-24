@@ -1,7 +1,6 @@
 <template>
   <div>
     <n-space align="center" style="margin-bottom: 24px">
-      <n-button text @click="router.push('/')">← Databases</n-button>
       <n-text tag="h2" style="font-size: 22px; font-weight: 600">Workforce Big Task Mode</n-text>
       <n-tag type="info" size="small">Flexible Decomposition</n-tag>
     </n-space>
@@ -15,8 +14,7 @@
         type="textarea"
         :rows="2"
         placeholder="Describe a broad policy task for Workforce to decompose…"
-        @keydown.ctrl.enter="onRun"
-        @keydown.meta.enter="onRun"
+        @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onRun()"
       />
       <!-- Config Row -->
       <n-grid :cols="5" :x-gap="12" style="margin-top: 8px">
