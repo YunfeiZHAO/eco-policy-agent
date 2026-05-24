@@ -48,6 +48,12 @@ def _save_workflow_to_history(db_id: str, run_id: str, query: str, result: dict)
         logger.exception("Failed to save workflow result to history for run %s", run_id)
 
 
+class ConfirmDecomposeRequest(BaseModel):
+    question: str
+    explanation: str
+    coding_scheme: list[dict]  # list of {code: str, label: str}
+
+
 class WorkflowRunRequest(BaseModel):
     query: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
@@ -183,6 +189,31 @@ def get_run_status(db_id: str, run_id: str):
         },
         "final_result": run.final_result,
     }
+
+
+@router.post("/run/{run_id}/confirm")
+def confirm_decompose(db_id: str, run_id: str, req: ConfirmDecomposeRequest):
+    """Confirm or override the Decompose Agent output to unblock the pipeline."""
+    run = get_workflow_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    if run.db_id != db_id:
+        raise HTTPException(status_code=403, detail="Run does not belong to this database")
+
+    step0 = run.steps.get(0)
+    if not step0 or step0.status != "waiting_confirmation":
+        raise HTTPException(
+            status_code=409,
+            detail="Run is not waiting for decompose confirmation",
+        )
+
+    run.decompose_override = {
+        "question": req.question,
+        "explanation": req.explanation,
+        "coding_scheme": req.coding_scheme,
+    }
+    run.confirm_event.set()
+    return {"status": "confirmed", "run_id": run_id}
 
 
 @router.get("/run/{run_id}/step/{step_n}/info")
