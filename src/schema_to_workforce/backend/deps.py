@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import threading
+import uuid
+from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import HTTPException
@@ -19,6 +22,109 @@ from schema_to_workforce.rag.pipeline import RAGPipeline
 db_manager: DatabaseManager | None = None
 pipelines: dict[str, RAGPipeline | EnhancedRAGPipeline] = {}
 agents: dict[str, Any] = {}
+multi_agent_pipelines: dict[str, Any] = {}
+workforce_pipelines: dict[str, Any] = {}
+
+# ---------------------------------------------------------------------------
+# Workflow run tracking for step-by-step status refresh
+# ---------------------------------------------------------------------------
+
+@dataclass
+class StepStatus:
+    """Status of a single workflow step."""
+    step_number: int
+    step_name: str
+    status: str = "pending"  # pending, running, done, error
+    elapsed_seconds: float = 0.0
+    output: dict[str, Any] = field(default_factory=dict)
+    error: str | None = None
+
+
+@dataclass
+class WorkflowRun:
+    """Tracks a running workflow for step-by-step status queries."""
+    run_id: str
+    db_id: str
+    query: str
+    status: str = "running"  # running, completed, error
+    started_at: float = 0.0
+    completed_at: float = 0.0
+    steps: dict[int, StepStatus] = field(default_factory=dict)
+    final_result: dict[str, Any] | None = None
+    # Pause-and-confirm support for decompose step
+    confirm_event: threading.Event = field(default_factory=threading.Event)
+    decompose_override: dict | None = None
+    # Pause-and-confirm support for retrieval decision (single-agent only)
+    retrieval_confirm_event: threading.Event = field(default_factory=threading.Event)
+    retrieval_choice: str | None = None  # "stop" | "continue"
+
+
+# Global registry of active workflow runs: run_id -> WorkflowRun
+workflow_runs: dict[str, WorkflowRun] = {}
+
+
+def create_workflow_run(db_id: str, query: str) -> WorkflowRun:
+    """Create and register a new workflow run."""
+    import time
+    run_id = uuid.uuid4().hex[:12]
+    run = WorkflowRun(
+        run_id=run_id,
+        db_id=db_id,
+        query=query,
+        started_at=time.time(),
+    )
+    # Initialize step 0 (decompose) and steps 1-5
+    run.steps[0] = StepStatus(step_number=0, step_name="decompose")
+    step_names = ["retriever", "relevance", "resolver", "judges", "result"]
+    for i, name in enumerate(step_names, 1):
+        run.steps[i] = StepStatus(step_number=i, step_name=name)
+    workflow_runs[run_id] = run
+    return run
+
+
+def get_workflow_run(run_id: str) -> WorkflowRun | None:
+    """Get a workflow run by ID."""
+    return workflow_runs.get(run_id)
+
+
+def update_step_status(
+    run_id: str,
+    step_number: int,
+    status: str,
+    elapsed: float = 0.0,
+    output: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    """Update the status of a step in a workflow run."""
+    run = workflow_runs.get(run_id)
+    if run and step_number in run.steps:
+        step = run.steps[step_number]
+        step.status = status
+        step.elapsed_seconds = elapsed
+        if output is not None:
+            step.output = output
+        if error is not None:
+            step.error = error
+
+
+def complete_workflow_run(run_id: str, result: dict[str, Any]) -> None:
+    """Mark a workflow run as completed."""
+    import time
+    run = workflow_runs.get(run_id)
+    if run:
+        run.status = "completed"
+        run.completed_at = time.time()
+        run.final_result = result
+
+
+def fail_workflow_run(run_id: str, error: str) -> None:
+    """Mark a workflow run as failed."""
+    import time
+    run = workflow_runs.get(run_id)
+    if run:
+        run.status = "error"
+        run.completed_at = time.time()
+        run.final_result = {"error": error}
 
 
 def get_db_manager() -> DatabaseManager:
@@ -64,62 +170,66 @@ def get_or_create_pipeline(db_id: str) -> RAGPipeline | EnhancedRAGPipeline:
     return pipeline
 
 
-def _detect_platform_and_key():
-    """Detect the best available LLM platform, model, and API key."""
-    if os.getenv("ZHIPU_API_KEY"):
-        from camel.types import ModelPlatformType, ModelType
-        return ModelPlatformType.ZHIPU, ModelType.GLM_4_AIR, os.getenv("ZHIPU_API_KEY")
-    if os.getenv("OPENAI_API_KEY"):
-        from camel.types import ModelPlatformType, ModelType
-        return ModelPlatformType.OPENAI, ModelType.GPT_4O, os.getenv("OPENAI_API_KEY")
-    if os.getenv("GOOGLE_API_KEY"):
-        from camel.types import ModelPlatformType, ModelType
-        return ModelPlatformType.GEMINI, ModelType.GEMINI_2_0_FLASH, os.getenv("GOOGLE_API_KEY")
-    return None, None, None
-
-
 def get_or_create_agent(db_id: str, model_name: str | None = None) -> Any:
-    """Return a cached PolicyDocumentAgent, creating one on first access.
-
-    Args:
-        db_id: Database ID
-        model_name: Optional LLM model name override (e.g. "GLM_4_AIR", "GPT_4O").
-                    If changed from the cached agent, a new agent is created.
-    """
-    # If agent exists and no model override, return cached
+    """Return a cached PolicyDocumentAgent, creating one on first access."""
     cache_key = f"{db_id}:{model_name or 'default'}"
     if cache_key in agents:
         return agents[cache_key]
 
-    from camel.types import ModelPlatformType, ModelType
-
-    from schema_to_workforce.agents.policy_agent import PolicyDocumentAgent
+    from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
 
     pipeline = get_or_create_pipeline(db_id)
-    platform, default_model, api_key = _detect_platform_and_key()
-
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="No API key configured. Set ZHIPU_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY.",
-        )
-
-    # Resolve model from name override
-    model = default_model
-    if model_name:
-        try:
-            model = getattr(ModelType, model_name)
-        except AttributeError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown model: {model_name}. Check /api/models for available models.",
-            )
-
-    agent = PolicyDocumentAgent(
-        rag_pipeline=pipeline,
-        model_type=model,
-        model_platform=platform,
-        api_key=api_key,
-    )
+    agent = PolicyDocumentAgent(rag_pipeline=pipeline, model_key=model_name)
     agents[cache_key] = agent
     return agent
+
+
+def create_single_agent_run(db_id: str, query: str) -> WorkflowRun:
+    """Create and register a new single-agent run: step 0=retriever, step 1=agent."""
+    import time
+    run_id = uuid.uuid4().hex[:12]
+    run = WorkflowRun(run_id=run_id, db_id=db_id, query=query, started_at=time.time())
+    run.steps[0] = StepStatus(step_number=0, step_name="retriever")
+    run.steps[1] = StepStatus(step_number=1, step_name="agent")
+    workflow_runs[run_id] = run
+    return run
+
+
+def get_or_create_single_agent_pipeline(db_id: str) -> Any:
+    """Return a cached SingleAgentPipeline, creating one on first access."""
+    cache_key = f"single:{db_id}"
+    if cache_key in multi_agent_pipelines:
+        return multi_agent_pipelines[cache_key]
+
+    from schema_to_workforce.agents.single_agent_workflow import SingleAgentPipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    single = SingleAgentPipeline(rag_pipeline=pipeline)
+    multi_agent_pipelines[cache_key] = single
+    return single
+
+
+def get_or_create_multi_agent_pipeline(db_id: str) -> Any:
+    """Return a cached MultiAgentPipeline, creating one on first access."""
+    if db_id in multi_agent_pipelines:
+        return multi_agent_pipelines[db_id]
+
+    from schema_to_workforce.agents.multi_agent_workflow import MultiAgentPipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    multi_agent = MultiAgentPipeline(rag_pipeline=pipeline)
+    multi_agent_pipelines[db_id] = multi_agent
+    return multi_agent
+
+
+def get_or_create_workforce_pipeline(db_id: str) -> Any:
+    """Return a cached WorkforcePipeline, creating one on first access."""
+    if db_id in workforce_pipelines:
+        return workforce_pipelines[db_id]
+
+    from schema_to_workforce.agents.workforce_pipeline import WorkforcePipeline
+
+    pipeline = get_or_create_pipeline(db_id)
+    workforce = WorkforcePipeline(rag_pipeline=pipeline)
+    workforce_pipelines[db_id] = workforce
+    return workforce

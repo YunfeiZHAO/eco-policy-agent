@@ -1,0 +1,2 @@
+backend: uv run uvicorn schema_to_workforce.backend.app:app --reload --reload-exclude .env --host %BACKEND_HOST% --port %BACKEND_PORT%
+frontend: cd frontend && npm run dev -- --host %FRONTEND_HOST% --port %FRONTEND_PORT%

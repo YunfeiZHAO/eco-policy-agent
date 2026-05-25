@@ -1,10 +1,7 @@
 <template>
   <div>
     <n-space justify="space-between" align="flex-end" style="margin-bottom: 24px">
-      <n-space align="center">
-        <n-button text @click="router.push('/')">← Databases</n-button>
-        <n-text tag="h2" style="font-size: 22px; font-weight: 600">Ask</n-text>
-      </n-space>
+      <n-text tag="h2" style="font-size: 22px; font-weight: 600">Ask</n-text>
       <n-radio-group v-model:value="mode" size="small">
         <n-radio-button value="rag">RAG Search</n-radio-button>
         <n-radio-button value="agent">Agent Chat</n-radio-button>
@@ -22,8 +19,7 @@
           type="textarea"
           :rows="3"
           placeholder="Search policy documents…"
-          @keydown.ctrl.enter="onSearch"
-          @keydown.meta.enter="onSearch"
+          @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onSearch()"
         />
         <n-text depth="3" style="font-size: 11px; margin-top: 4px; display: block">
           Ctrl+Enter to search
@@ -145,6 +141,11 @@
               <!-- eslint-disable-next-line vue/no-v-html -->
               <div v-html="renderMarkdown(msg.text)" class="chat-bubble-text bubble-text" />
               <div v-if="msg.elapsed" class="chat-bubble-meta">{{ msg.elapsed }}s</div>
+              <FeedbackWidget
+                v-if="msg.role === 'assistant' && msg.query_id"
+                :db-id="id"
+                :query-id="msg.query_id"
+              />
             </div>
             <div v-if="agentThinking" class="chat-bubble chat-bubble-agent">
               <div class="chat-bubble-label">Agent</div>
@@ -162,8 +163,7 @@
             :rows="2"
             placeholder="Ask the agent… (Ctrl+Enter to send)"
             style="flex: 1"
-            @keydown.ctrl.enter="onChat"
-            @keydown.meta.enter="onChat"
+            @keydown.enter="(e) => (e.ctrlKey || e.metaKey) && onChat()"
           />
           <div class="chat-controls">
             <n-space align="center" size="small">
@@ -193,6 +193,7 @@ import { ref, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { queryDocuments, agentChat, agentQuery, getFeatures, setFeatures, getModels } from '../api.js'
 import { marked } from 'marked'
+import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
 const props = defineProps({ id: String })
@@ -327,6 +328,7 @@ async function onChat() {
       role: 'assistant',
       text: res.answer,
       elapsed: res.elapsed_seconds,
+      query_id: res.query_id,
     })
   } catch (e) {
     chatMessages.value.push({ role: 'assistant', text: `Error: ${e.message}` })

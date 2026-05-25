@@ -10,7 +10,7 @@
         content-style="display: flex; flex-direction: column; height: 100%;"
       >
         <div class="sider-divider-top">
-          <n-text strong style="font-size: 20px">📄 S2W</n-text>
+          <n-text strong style="font-size: 20px">📄 Eco Workforce</n-text>
           <br />
           <n-text depth="3" style="font-size: 12px">Policy RAG</n-text>
         </div>
@@ -56,10 +56,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted, h, computed } from 'vue'
+import { ref, onMounted, h, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { darkTheme, NIcon, useOsTheme } from 'naive-ui'
-import { HomeOutline, SettingsOutline } from '@vicons/ionicons5'
+import { HomeOutline, SettingsOutline, DocumentOutline, GitNetworkOutline, PeopleOutline, TimeOutline } from '@vicons/ionicons5'
+import { getDatabase } from './api.js'
 
 const osTheme = useOsTheme()
 const router = useRouter()
@@ -80,24 +81,52 @@ function onThemeChange(mode) {
   localStorage.setItem('theme-mode', mode)
 }
 
-const activeKey = computed(() => {
-  if (route.path === '/') return '/'
-  if (route.path.startsWith('/settings')) return '/settings'
-  return route.path
-})
+const activeKey = computed(() => route.path)
 
-const menuOptions = [
-  {
-    label: 'Databases',
-    key: '/',
-    icon: () => h(NIcon, null, { default: () => h(HomeOutline) }),
-  },
-  {
-    label: 'Settings',
-    key: '/settings',
-    icon: () => h(NIcon, null, { default: () => h(SettingsOutline) }),
-  },
-]
+const icon = (comp) => () => h(NIcon, null, { default: () => h(comp) })
+
+const currentDbId = ref(null)
+const currentDbName = ref('')
+
+watch(() => route.path, async (path) => {
+  const dbPrefixes = ['/database/', '/workflow/', '/workforce/', '/history/']
+  const isDbRoute = dbPrefixes.some(prefix => path.startsWith(prefix))
+  if (isDbRoute) {
+    const id = path.split('/')[2]
+    if (id && id !== currentDbId.value) {
+      currentDbId.value = id
+      currentDbName.value = id
+      try {
+        const db = await getDatabase(id)
+        currentDbName.value = db.name
+      } catch {}
+    }
+  } else {
+    currentDbId.value = null
+    currentDbName.value = ''
+  }
+}, { immediate: true })
+
+const menuOptions = computed(() => {
+  const items = [
+    { label: 'Databases', key: '/', icon: icon(HomeOutline) },
+  ]
+  if (currentDbId.value) {
+    items.push({
+      type: 'group',
+      label: currentDbName.value || currentDbId.value,
+      key: 'db-group',
+      children: [
+        { label: 'Manage', key: `/database/${currentDbId.value}`, icon: icon(DocumentOutline) },
+        { label: 'Workflow', key: `/workflow/${currentDbId.value}`, icon: icon(GitNetworkOutline) },
+        { label: 'Workforce', key: `/workforce/${currentDbId.value}`, icon: icon(PeopleOutline) },
+        { label: 'History', key: `/history/${currentDbId.value}`, icon: icon(TimeOutline) },
+      ],
+    })
+  }
+  items.push({ label: 'Settings', key: '/settings', icon: icon(SettingsOutline) })
+  return items
+})
 
 function onMenuSelect(key) {
   router.push(key)

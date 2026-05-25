@@ -158,3 +158,30 @@ data/
 # frontend
 node_modules/
 dist/
+frontend/.vite/
+
+# Test screenshots and recordings
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+
+# Playwright test scripts (temporary testing)
+frontend/run_*.mjs
+frontend/screenshot*.mjs
+frontend/capture*.mjs
+frontend/test*.mjs
+
+# Test scripts at root
+test_*.py
+simple_query.py
+*_test.py
+
+# Temporary docs
+CLI_USAGE.md
+GLM_*.md
+SETUP_*.md
+docs/ZHIPU_SETUP.md
+examples/
+local/

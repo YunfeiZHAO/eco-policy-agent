@@ -1,9 +1,6 @@
 <template>
   <div>
-    <n-space align="center" style="margin-bottom: 24px">
-      <n-button text @click="router.push('/')">← Databases</n-button>
-      <n-text tag="h2" style="font-size: 22px; font-weight: 600">{{ db?.name || id }}</n-text>
-    </n-space>
+    <n-text tag="h2" style="font-size: 22px; font-weight: 600; margin-bottom: 24px; display: block">Manage</n-text>
 
     <n-alert v-if="error" type="error" style="margin-bottom: 16px">{{ error }}</n-alert>
 
@@ -56,7 +53,54 @@
 
     <!-- Stats -->
     <n-card v-if="stats" title="Pipeline Stats" size="small" style="margin-bottom: 20px">
-      <n-code :code="JSON.stringify(stats, null, 2)" language="json" />
+      <!-- Overview -->
+      <n-grid :cols="3" :x-gap="16" style="margin-bottom: 16px">
+        <n-gi>
+          <n-statistic label="Indexed Documents" :value="documents.length" />
+        </n-gi>
+        <n-gi>
+          <n-statistic label="Vector Chunks" :value="stats.vector_store?.count ?? '—'" />
+        </n-gi>
+        <n-gi>
+          <n-statistic label="BM25 Documents" :value="stats.bm25_index?.num_documents ?? '—'" />
+        </n-gi>
+      </n-grid>
+
+      <!-- BM25 params -->
+      <template v-if="stats.bm25_index?.indexed">
+        <n-divider title-placement="left" style="margin: 8px 0; font-size: 12px">BM25 Index</n-divider>
+        <n-descriptions :columns="3" size="small" label-placement="left">
+          <n-descriptions-item label="Avg doc length">
+            {{ stats.bm25_index.avg_doc_length?.toFixed(1) }}
+          </n-descriptions-item>
+          <n-descriptions-item label="k1">{{ stats.bm25_index.k1 }}</n-descriptions-item>
+          <n-descriptions-item label="b">{{ stats.bm25_index.b }}</n-descriptions-item>
+        </n-descriptions>
+      </template>
+
+      <!-- Enhanced features -->
+      <template v-if="stats.features">
+        <n-divider title-placement="left" style="margin: 8px 0; font-size: 12px">Features</n-divider>
+        <n-space size="small" style="flex-wrap: wrap">
+          <n-tag v-for="(val, key) in stats.features" :key="key"
+            size="small"
+            :type="val === true ? 'success' : val === false ? 'default' : 'info'"
+            :bordered="false"
+          >
+            {{ key.replace(/_/g, ' ') }}{{ typeof val === 'string' ? ': ' + val : (val === false ? ' ✕' : '') }}
+          </n-tag>
+        </n-space>
+      </template>
+
+      <!-- Cache -->
+      <template v-if="stats.cache">
+        <n-divider title-placement="left" style="margin: 8px 0; font-size: 12px">Cache</n-divider>
+        <n-descriptions :columns="3" size="small" label-placement="left">
+          <n-descriptions-item v-for="(val, key) in stats.cache" :key="key" :label="key.replace(/_/g, ' ')">
+            {{ val }}
+          </n-descriptions-item>
+        </n-descriptions>
+      </template>
     </n-card>
 
     <!-- Documents -->

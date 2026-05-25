@@ -84,6 +84,19 @@ def delete_database(db_id: str):
     return {"detail": "deleted"}
 
 
+@router.patch("/{db_id}")
+def update_database(db_id: str, updates: dict):
+    """Update database configuration (e.g., default_model)."""
+    mgr = get_db_manager()
+    # Only allow specific fields to be updated
+    allowed_fields = {"default_model", "description"}
+    filtered_updates = {k: v for k, v in updates.items() if k in allowed_fields}
+    config = mgr.update_database(db_id, **filtered_updates)
+    if config is None:
+        raise HTTPException(status_code=404, detail="Database not found")
+    return config.to_dict()
+
+
 @router.get("/{db_id}/stats")
 def get_database_stats(db_id: str):
     """Get pipeline statistics for a database."""

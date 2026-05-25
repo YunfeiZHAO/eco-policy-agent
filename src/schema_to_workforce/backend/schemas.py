@@ -21,24 +21,32 @@ CHUNKING_STRATEGIES = {
     "hybrid": "Hybrid - Combine hierarchical and semantic",
 }
 
-LLM_MODELS = {
-    "zhipu": {
-        "GLM_4_AIR": "GLM-4 Air (Balanced)",
-        "GLM_4": "GLM-4 (General Purpose)",
-        "GLM_3_TURBO": "GLM-3 Turbo (Fast)",
-        "GLM_4_PLUS": "GLM-4 Plus (Complex Analysis)",
-    },
-    "openai": {
-        "GPT_4O": "GPT-4o (Latest)",
-        "GPT_4_TURBO": "GPT-4 Turbo",
-        "GPT_3_5_TURBO": "GPT-3.5 Turbo (Fast)",
-        "GPT_4": "GPT-4",
-    },
-    "google": {
-        "GEMINI_2_0_FLASH": "Gemini 2.0 Flash (Fast)",
-        "GEMINI_1_5_PRO": "Gemini 1.5 Pro (Quality)",
-    },
-}
+
+
+# ── Workflow ──────────────────────────────────────────────────────────────────
+
+class AgentModelConfig(BaseModel):
+    """Model configuration for a single agent/stage."""
+    model: str | None = None  # Model key (e.g., "MINIMAX_M2_7"), null = use global default
+    provider: str | None = None  # Provider override (e.g., "minimax"), null = auto-detect
+
+
+class WorkflowRequest(BaseModel):
+    """Request to run the multi-agent workflow."""
+    query: str
+    top_k: int = 5
+    method: str = "hybrid"
+    hybrid_alpha: float = 0.5
+    score_threshold: float = 0.0
+    bypass_cache: bool = False
+    use_reranking: bool | None = None
+    use_query_expansion: bool | None = None
+    # Per-stage model configuration (optional)
+    global_model: str | None = None  # Global default model for all stages
+    stage_models: dict[str, AgentModelConfig] | None = None  # Per-stage overrides
+    # Judge agent configuration
+    num_judges: int = 3  # Number of judge agents (1-5)
+    judge_models: list[str] | None = None  # Specific model for each judge
 
 
 # ── Database ────────────────────────────────────────────────────────────────
@@ -90,6 +98,20 @@ class HybridAlphaRequest(BaseModel):
 
 class AnnotationRequest(BaseModel):
     is_good: bool | None = None
+
+
+class FeedbackRequest(BaseModel):
+    rating: int  # 1–5
+    comment: str | None = None
+
+
+class WorkflowNameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ValidationRequest(BaseModel):
+    rating: int  # 1–5
+    comment: str | None = None
 
 
 # ── System ──────────────────────────────────────────────────────────────────

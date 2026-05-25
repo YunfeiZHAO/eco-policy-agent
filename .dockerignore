@@ -1,0 +1,41 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+.venv
+.mypy_cache
+.ruff_cache
+.pytest_cache
+
+# Node
+node_modules
+frontend/node_modules
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+
+# Dev/test files
+tests/
+examples/
+docs/
+
+
+# Environment (secrets mounted at runtime)
+.env
+
+# Data (mounted as volume for persistence)
+data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Large PDFs
+*.pdf
