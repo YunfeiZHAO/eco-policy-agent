@@ -68,6 +68,8 @@ class WorkflowRunRequest(BaseModel):
     stage_models: dict[str, str] | None = None  # {stage_id: model_name}
     num_judges: int = Field(default=3, ge=1, le=5)
     judge_models: list[str] | None = None  # per-judge model overrides
+    judge_prompts: list[str] | None = None  # per-judge prompt overrides
+    result_prompt: str | None = None  # result-agent prompt override
 
 
 @router.post("/start")
@@ -102,6 +104,8 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 stage_models=req.stage_models,
                 num_judges=req.num_judges,
                 judge_models=req.judge_models,
+                judge_prompts=req.judge_prompts,
+                result_prompt=req.result_prompt,
                 run_id=run.run_id,
                 db_id=db_id,
             )
@@ -147,6 +151,8 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
             stage_models=req.stage_models,
             num_judges=req.num_judges,
             judge_models=req.judge_models,
+            judge_prompts=req.judge_prompts,
+            result_prompt=req.result_prompt,
             # Run tracking
             run_id=run.run_id,
             db_id=db_id,
