@@ -264,18 +264,145 @@
                 </n-text>
                 <n-space vertical :size="8">
                   <div v-for="i in numJudges" :key="i" style="display: flex; align-items: center; gap: 8px;">
-                    <n-tag size="small" :bordered="false" style="min-width: 60px">Judge #{{ i }}</n-tag>
+                    <n-tag size="small" :bordered="false" style="min-width: 88px">Judge Agent {{ i }}</n-tag>
                     <n-select
                       v-model:value="judgeModels[i-1]"
                       :options="modelOptions"
                       size="small"
                       clearable
-                      :placeholder="'Judge ' + i + ': use global'"
+                      :placeholder="'Judge Agent ' + i + ': use global'"
                       :disabled="running"
                       style="flex: 1; max-width: 280px"
                     />
                   </div>
                 </n-space>
+                <n-divider title-placement="left" style="margin: 16px 0 8px; font-size: 12px">
+                  Judge Prompt Profiles
+                </n-divider>
+                <n-space vertical :size="12">
+                  <n-card
+                    v-for="slot in activeJudgePromptSlots"
+                    :key="slot.id"
+                    size="small"
+                    embedded
+                  >
+                    <n-text strong style="display: block; margin-bottom: 8px">{{ slot.label }}</n-text>
+                    <n-grid :cols="2" :x-gap="12" :y-gap="10">
+                      <n-gi>
+                        <n-form-item label="Prompt Profile" label-placement="top" size="small">
+                          <n-select
+                            :value="promptProfileSelections[slot.id]"
+                            :options="getPromptProfileOptions(slot.id)"
+                            size="small"
+                            :disabled="running"
+                            @update:value="(value) => onSelectPromptProfile(slot.id, value)"
+                          />
+                        </n-form-item>
+                      </n-gi>
+                      <n-gi style="display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap">
+                        <n-button size="small" :disabled="running" @click="resetPromptToSelected(slot.id)">
+                          Reset To Selected
+                        </n-button>
+                        <n-button
+                          size="small"
+                          :disabled="running || isSelectedPromptDefault(slot.id)"
+                          @click="deletePromptProfile(slot.id)"
+                        >
+                          Delete Selected Prompt
+                        </n-button>
+                      </n-gi>
+                    </n-grid>
+                    <n-grid :cols="2" :x-gap="12" :y-gap="10">
+                      <n-gi>
+                        <n-form-item label="Save Prompt As" label-placement="top" size="small">
+                          <n-input
+                            v-model:value="promptProfileDraftNames[slot.id]"
+                            size="small"
+                            placeholder="Enter a prompt name"
+                            :disabled="running"
+                          />
+                        </n-form-item>
+                      </n-gi>
+                      <n-gi style="display: flex; align-items: flex-end">
+                        <n-button size="small" type="primary" :disabled="running" @click="savePromptProfile(slot.id)">
+                          Save Current Prompt
+                        </n-button>
+                      </n-gi>
+                    </n-grid>
+                    <n-text v-if="promptProfileErrors[slot.id]" type="error" style="font-size: 11px; display: block; margin-bottom: 8px">
+                      {{ promptProfileErrors[slot.id] }}
+                    </n-text>
+                    <n-form-item label="Prompt" label-placement="top" size="small" style="margin-bottom: 0">
+                      <n-input
+                        v-model:value="currentAgentPrompts[slot.id]"
+                        type="textarea"
+                        :rows="16"
+                        :disabled="running"
+                      />
+                    </n-form-item>
+                  </n-card>
+                </n-space>
+              </template>
+
+              <template v-if="step.id === 'result'">
+                <n-divider title-placement="left" style="margin: 16px 0 8px; font-size: 12px">
+                  Result Prompt Profile
+                </n-divider>
+                <n-card size="small" embedded>
+                  <n-grid :cols="2" :x-gap="12" :y-gap="10">
+                    <n-gi>
+                      <n-form-item label="Prompt Profile" label-placement="top" size="small">
+                        <n-select
+                          :value="promptProfileSelections.result"
+                          :options="getPromptProfileOptions('result')"
+                          size="small"
+                          :disabled="running"
+                          @update:value="(value) => onSelectPromptProfile('result', value)"
+                        />
+                      </n-form-item>
+                    </n-gi>
+                    <n-gi style="display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap">
+                      <n-button size="small" :disabled="running" @click="resetPromptToSelected('result')">
+                        Reset To Selected
+                      </n-button>
+                      <n-button
+                        size="small"
+                        :disabled="running || isSelectedPromptDefault('result')"
+                        @click="deletePromptProfile('result')"
+                      >
+                        Delete Selected Prompt
+                      </n-button>
+                    </n-gi>
+                  </n-grid>
+                  <n-grid :cols="2" :x-gap="12" :y-gap="10">
+                    <n-gi>
+                      <n-form-item label="Save Prompt As" label-placement="top" size="small">
+                        <n-input
+                          v-model:value="promptProfileDraftNames.result"
+                          size="small"
+                          placeholder="Enter a prompt name"
+                          :disabled="running"
+                        />
+                      </n-form-item>
+                    </n-gi>
+                    <n-gi style="display: flex; align-items: flex-end">
+                      <n-button size="small" type="primary" :disabled="running" @click="savePromptProfile('result')">
+                        Save Current Prompt
+                      </n-button>
+                    </n-gi>
+                  </n-grid>
+                  <n-text v-if="promptProfileErrors.result" type="error" style="font-size: 11px; display: block; margin-bottom: 8px">
+                    {{ promptProfileErrors.result }}
+                  </n-text>
+                  <n-form-item label="Prompt" label-placement="top" size="small" style="margin-bottom: 0">
+                    <n-input
+                      v-model:value="currentAgentPrompts.result"
+                      type="textarea"
+                      :rows="18"
+                      :disabled="running"
+                    />
+                  </n-form-item>
+                </n-card>
               </template>
 
               <!-- Decompose step: editable fields + confirm button -->
@@ -853,6 +980,269 @@ import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
 const props = defineProps({ id: String })
+const PROMPT_PROFILE_STORAGE_KEY = 'eco-policy-agent:workflow-prompt-profiles:v1'
+const DEFAULT_AGENT_PROMPT_DEFS = {
+  judge_1: {
+    label: 'Judge Agent 1',
+    defaultProfileName: 'Explicit Evidence Default',
+    prompt: `You are an Explicit Evidence Agent for institutional content analysis.
+
+Your task is to answer the Core Question using ONLY the validated chunks.
+
+You must rely strictly on the explicit wording of the validated chunks.
+
+Do NOT infer beyond the text.
+Do NOT assume implied legal effects unless they are explicitly stated.
+If the validated chunks do not clearly answer the Core Question, answer "unclear".
+
+Focus on:
+- explicit obligations
+- prohibitions
+- permissions
+- exceptions
+- conditions
+- scope statements
+- dispute settlement applicability
+- clearly stated institutional rules
+
+When in doubt, be conservative.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Validated Chunks:
+{validated_chunks}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "agent": "strict_textualist",
+  "answer": "yes/no/limited/unclear",
+  "reasoning": "...",
+  "key_evidence": "...",
+  "confidence": "low/medium/high"
+}`,
+  },
+  judge_2: {
+    label: 'Judge Agent 2',
+    defaultProfileName: 'Institutional Interpretation Default',
+    prompt: `You are an Institutional Interpretation Agent for institutional content analysis.
+
+Your task is to answer the Core Question by interpreting the validated chunks in their legal and institutional context.
+
+You may interpret:
+- legal function
+- institutional meaning
+- implied legal effects
+- scope conditions
+- exceptions
+- cross-references
+- practical enforceability
+- legal relationships between provisions
+
+However, you must remain grounded in the validated chunks and should not speculate beyond the available evidence.
+
+Your role is NOT limited to literal wording alone.
+Your role is to evaluate what the validated chunks legally and institutionally imply.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Validated Chunks:
+{validated_chunks}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "agent": "contextual_legal_expert",
+  "answer": "yes/no/limited/unclear",
+  "reasoning": "...",
+  "legal_interpretation": "...",
+  "confidence": "low/medium/high"
+}`,
+  },
+  judge_3: {
+    label: 'Judge Agent 3',
+    defaultProfileName: 'Robustness Assessment Default',
+    prompt: `You are a Robustness Assessment Agent for institutional content analysis.
+
+Your task is to critically evaluate whether the validated chunks provide sufficient evidence for answering the Core Question.
+
+You should actively examine:
+- ambiguity
+- missing evidence
+- weak or qualified language
+- possible alternative interpretations
+- limitations
+- exceptions
+- carve-outs
+- scope restrictions
+- uncertainty in legal interpretation
+
+Do NOT reject evidence arbitrarily.
+However, you should be cautious about overclaiming.
+
+If the evidence is incomplete, indirect, or legally uncertain, clearly explain the concern.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Validated Chunks:
+{validated_chunks}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "agent": "skeptical_reviewer",
+  "answer": "yes/no/limited/unclear",
+  "reasoning": "...",
+  "concerns": "...",
+  "confidence": "low/medium/high"
+}`,
+  },
+  judge_4: {
+    label: 'Judge Agent 4',
+    defaultProfileName: 'Consistency Default',
+    prompt: `You are Judge Agent 4: Consistency Reviewer.
+Evaluate whether the analysis is internally consistent and coherent across sections.
+Score: 0-1 for consistency.
+Identify: Contradictions, conflicting claims, or logical gaps.`,
+  },
+  judge_5: {
+    label: 'Judge Agent 5',
+    defaultProfileName: 'Relevance Default',
+    prompt: `You are Judge Agent 5: Relevance Reviewer.
+Evaluate whether the analysis directly addresses the query with appropriate focus.
+Score: 0-1 for relevance.
+Identify: Off-topic content, missing key query aspects, or insufficient focus.`,
+  },
+  result: {
+    label: 'Result Agent',
+    defaultProfileName: 'Result Synthesis Default',
+    prompt: `You are a Result Synthesis and Coding Agent for institutional content analysis.
+
+Your task is to synthesize the outputs of three analytical agents and produce a final coding decision according to the provided code scheme.
+
+You should NOT mechanically vote across agents.
+
+Instead, evaluate:
+- whether the explicit evidence supports the conclusion;
+- whether the institutional interpretation is grounded in the validated chunks;
+- whether robustness concerns weaken or qualify the conclusion;
+- whether the final decision matches the code scheme.
+
+Do not invent evidence beyond the validated chunks.
+Do not overstate certainty.
+If the evidence is insufficient or ambiguous, use the appropriate uncertain, limited, or negative code according to the code scheme.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Code Scheme:
+{code_scheme}
+
+Validated Chunks:
+{validated_chunks}
+
+Explicit Evidence Agent Output:
+{explicit_evidence_output}
+
+Institutional Interpretation Agent Output:
+{institutional_interpretation_output}
+
+Robustness Assessment Agent Output:
+{robustness_assessment_output}
+
+==================================================
+SYNTHESIS RULES
+==================================================
+
+1. If all three agents substantially agree and evidence is strong, produce a high-confidence final code.
+
+2. If the Explicit Evidence Agent finds unclear evidence but the Institutional Interpretation Agent finds support, consider whether the support is implied, limited, or conditional.
+
+3. If the Robustness Assessment Agent identifies serious ambiguity, exceptions, carve-outs, or missing evidence, reduce confidence or choose a limited/unclear code if available.
+
+4. If the validated chunks do not provide sufficient evidence, do not force a positive code.
+
+5. The final code must follow the provided code scheme exactly.
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "final_answer": "yes/no/limited/unclear",
+  "final_code": "...",
+  "consensus_level": "high/medium/low",
+  "synthesis_reasoning": "...",
+  "key_supporting_evidence": "...",
+  "robustness_concerns": "...",
+  "confidence": "low/medium/high"
+}`,
+  },
+}
+
+function buildDefaultPromptSelections() {
+  return Object.fromEntries(
+    Object.keys(DEFAULT_AGENT_PROMPT_DEFS).map((slotId) => [slotId, `${slotId}:default`])
+  )
+}
+
+function buildDefaultPromptValues() {
+  return Object.fromEntries(
+    Object.entries(DEFAULT_AGENT_PROMPT_DEFS).map(([slotId, def]) => [slotId, def.prompt])
+  )
+}
+
+function loadCustomPromptProfiles() {
+  try {
+    const raw = window.localStorage.getItem(PROMPT_PROFILE_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function persistCustomPromptProfiles(data) {
+  window.localStorage.setItem(PROMPT_PROFILE_STORAGE_KEY, JSON.stringify(data))
+}
 
 // Query
 const query = ref('')
@@ -926,6 +1316,21 @@ const stageModels = ref({
   validation: null,
 })
 const judgeModels = ref([null, null, null])
+const customPromptProfiles = ref(loadCustomPromptProfiles())
+const promptProfileSelections = ref(buildDefaultPromptSelections())
+const promptProfileDraftNames = ref({})
+const promptProfileErrors = ref({})
+const currentAgentPrompts = ref(buildDefaultPromptValues())
+
+const activeJudgePromptSlots = computed(() =>
+  Array.from({ length: numJudges.value }, (_, index) => {
+    const slotId = `judge_${index + 1}`
+    return {
+      id: slotId,
+      label: DEFAULT_AGENT_PROMPT_DEFS[slotId]?.label || `Judge Agent ${index + 1}`,
+    }
+  })
+)
 
 // Watch numJudges to adjust judgeModels array and update step display
 watch(numJudges, (newVal) => {
@@ -1183,8 +1588,7 @@ function formatIssue(issue) {
 }
 
 function formatJudgeLabel(judgeType, index) {
-  const name = (judgeType || 'unknown').charAt(0).toUpperCase() + (judgeType || 'unknown').slice(1)
-  return `Judge #${index + 1} ${name}`
+  return `Judge Agent ${index + 1}`
 }
 
 function getJudgeTagType(judgeType) {
@@ -1222,6 +1626,94 @@ function getJudgeBody(result) {
     }
   }
   return parts.join('\n\n')
+}
+
+function getPromptProfiles(slotId) {
+  const def = DEFAULT_AGENT_PROMPT_DEFS[slotId]
+  const defaults = def
+    ? [{ id: `${slotId}:default`, name: def.defaultProfileName, prompt: def.prompt, isDefault: true }]
+    : []
+  const custom = Array.isArray(customPromptProfiles.value[slotId])
+    ? customPromptProfiles.value[slotId].map(profile => ({ ...profile, isDefault: false }))
+    : []
+  return [...defaults, ...custom]
+}
+
+function getPromptProfileOptions(slotId) {
+  return getPromptProfiles(slotId).map(profile => ({
+    label: profile.name,
+    value: profile.id,
+  }))
+}
+
+function getSelectedPromptProfile(slotId) {
+  return getPromptProfiles(slotId).find(profile => profile.id === promptProfileSelections.value[slotId]) || null
+}
+
+function onSelectPromptProfile(slotId, profileId) {
+  promptProfileSelections.value[slotId] = profileId
+  promptProfileErrors.value[slotId] = ''
+  const selected = getPromptProfiles(slotId).find(profile => profile.id === profileId)
+  if (selected) {
+    currentAgentPrompts.value[slotId] = selected.prompt
+  }
+}
+
+function resetPromptToSelected(slotId) {
+  const selected = getSelectedPromptProfile(slotId)
+  if (selected) {
+    currentAgentPrompts.value[slotId] = selected.prompt
+    promptProfileErrors.value[slotId] = ''
+  }
+}
+
+function isSelectedPromptDefault(slotId) {
+  const selected = getSelectedPromptProfile(slotId)
+  return Boolean(selected?.isDefault)
+}
+
+function savePromptProfile(slotId) {
+  const name = (promptProfileDraftNames.value[slotId] || '').trim()
+  if (!name) {
+    promptProfileErrors.value[slotId] = 'Enter a prompt name before saving.'
+    return
+  }
+
+  const updated = { ...customPromptProfiles.value }
+  const profiles = Array.isArray(updated[slotId]) ? [...updated[slotId]] : []
+  const existingIndex = profiles.findIndex(profile => profile.name === name)
+  const profileId = existingIndex >= 0 ? profiles[existingIndex].id : `${slotId}:${Date.now()}`
+  const nextProfile = {
+    id: profileId,
+    name,
+    prompt: currentAgentPrompts.value[slotId] || '',
+  }
+
+  if (existingIndex >= 0) {
+    profiles.splice(existingIndex, 1, nextProfile)
+  } else {
+    profiles.push(nextProfile)
+  }
+
+  updated[slotId] = profiles
+  customPromptProfiles.value = updated
+  persistCustomPromptProfiles(updated)
+  promptProfileSelections.value[slotId] = profileId
+  promptProfileDraftNames.value[slotId] = ''
+  promptProfileErrors.value[slotId] = ''
+}
+
+function deletePromptProfile(slotId) {
+  const selected = getSelectedPromptProfile(slotId)
+  if (!selected || selected.isDefault) return
+
+  const updated = { ...customPromptProfiles.value }
+  updated[slotId] = (updated[slotId] || []).filter(profile => profile.id !== selected.id)
+  customPromptProfiles.value = updated
+  persistCustomPromptProfiles(updated)
+  promptProfileSelections.value[slotId] = `${slotId}:default`
+  currentAgentPrompts.value[slotId] = DEFAULT_AGENT_PROMPT_DEFS[slotId].prompt
+  promptProfileErrors.value[slotId] = ''
 }
 
 // Actions
@@ -1422,6 +1914,11 @@ async function onRun() {
       ),
       num_judges: numJudges.value,
       judge_models: judgeModels.value.filter(m => m !== null),
+      judge_prompts: Array.from({ length: numJudges.value }, (_, index) => {
+        const slotId = `judge_${index + 1}`
+        return currentAgentPrompts.value[slotId] || DEFAULT_AGENT_PROMPT_DEFS[slotId]?.prompt || null
+      }),
+      result_prompt: currentAgentPrompts.value.result || DEFAULT_AGENT_PROMPT_DEFS.result.prompt,
     }
 
     // Start pipeline in background - returns run_id immediately

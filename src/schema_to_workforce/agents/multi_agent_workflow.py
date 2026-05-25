@@ -82,6 +82,8 @@ class MultiAgentPipeline:
         stage_models: dict[str, str] | None = None,
         num_judges: int = 3,
         judge_models: list[str] | None = None,
+        judge_prompts: list[str] | None = None,
+        result_prompt: str | None = None,
         # Run tracking (optional - for step-by-step status)
         run_id: str | None = None,
         db_id: str | None = None,
@@ -241,8 +243,10 @@ class MultiAgentPipeline:
                     judge_model = self._resolve_model("judges", global_model, stage_models)
 
                 judge_models_used.append(judge_model)
-                judge_agent = JudgeAgent(judge_type, judge_model)
-                judge_result = judge_agent.evaluate(query, judge_context, resolver_result, decompose_result)
+                judge_prompt = judge_prompts[i] if judge_prompts and i < len(judge_prompts) else None
+                judge_agent = JudgeAgent(judge_type, judge_model, prompt_override=judge_prompt)
+                judge_query = decompose_result.question or query
+                judge_result = judge_agent.evaluate(judge_query, judge_context, resolver_result, decompose_result)
                 judge_results.append({
                     **judge_result,
                     "judge_type": judge_result.get("judge_type", judge_type),
@@ -268,8 +272,9 @@ class MultiAgentPipeline:
             stage_start = time.perf_counter()
             _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)
-            result_agent = ResultAgent(result_model)
-            result_data = result_agent.aggregate(query, judge_results, judge_context, decompose_result)
+            result_agent = ResultAgent(result_model, prompt_override=result_prompt)
+            result_query = decompose_result.question or query
+            result_data = result_agent.aggregate(result_query, judge_results, judge_context, decompose_result)
             result_elapsed = round(time.perf_counter() - stage_start, 4)
             results["stages"]["result"] = {
                 "status": "done",
@@ -292,6 +297,8 @@ class MultiAgentPipeline:
                 "global_model": global_model or self._resolve_model("default", global_model, stage_models),
                 "stage_models": stage_models or {},
                 "num_judges": num_judges,
+                "judge_prompts_configured": len([p for p in (judge_prompts or []) if p]),
+                "result_prompt_configured": bool(result_prompt),
             }
             if run_id:
                 results["run_id"] = run_id

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
 
 from camel.agents import ChatAgent
 from camel.messages import BaseMessage
@@ -17,6 +18,39 @@ from schema_to_workforce.utils.llm_response import extract_json_from_llm, normal
 from schema_to_workforce.utils.model_utils import create_model
 
 logger = logging.getLogger(__name__)
+
+
+def _render_prompt_template(template: str, values: dict[str, str]) -> str:
+    """Replace simple named placeholders without requiring escaped JSON braces."""
+    rendered = template
+    for key, value in values.items():
+        rendered = rendered.replace(f"{{{key}}}", value)
+    return rendered
+
+
+def _format_validated_chunks(chunks: list[dict[str, Any]]) -> str:
+    """Format validated chunks for prompt injection."""
+    if not chunks:
+        return "No validated chunks were provided."
+
+    sections: list[str] = []
+    for index, chunk in enumerate(chunks, start=1):
+        source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
+        content = str(chunk.get("content", "")).strip()
+        sections.append(f"[Chunk {index}] Source: {source}\n{content}")
+    return "\n\n".join(sections)
+
+
+def _confidence_to_score(value: Any) -> float | None:
+    """Map low/medium/high confidence strings to numeric scores."""
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        return {
+            "low": 0.35,
+            "medium": 0.65,
+            "high": 0.9,
+        }.get(normalized)
+    return None
 
 
 class CodingOption(PydanticBaseModel):
@@ -234,30 +268,154 @@ class JudgeAgent:
     """Individual judge agent that evaluates specific aspects of the policy analysis."""
 
     JUDGE_JSON_SCHEMA = """
-Respond with valid JSON only (no markdown fences required, but allowed):
-{
-    "score": 0.0-1.0,
-    "feedback": "detailed evaluation (put narrative here, not the issues list)",
-    "issues": ["up to 5 concise issues, each under 240 characters"],
-    "assigned_code": "the code value from the coding scheme that best applies, or null if no scheme provided"
-}"""
+Respond with valid JSON only (no markdown fences required, but allowed).
+Use the JSON structure requested in the task prompt. If confidence is expressed as low/medium/high,
+that is acceptable.
+When a coding scheme is available, include "assigned_code" if you can justify one from the evidence.
+"""
+
+    DEFAULT_PROMPT_NAMES = {
+        "accuracy": "Explicit Evidence Default",
+        "compliance": "Institutional Interpretation Default",
+        "completeness": "Robustness Assessment Default",
+        "consistency": "Consistency Default",
+        "relevance": "Relevance Default",
+    }
 
     JUDGE_PROMPTS = {
-        "accuracy": """You are Judge Agent 1: Factual Accuracy Evaluator.
-Evaluate whether the analysis is factually accurate based on the provided documents.
-Score: 0-1 for factual accuracy.
-Identify: Any factual errors, unsupported claims, or missing citations.""",
+        "accuracy": """You are an Explicit Evidence Agent for institutional content analysis.
 
-        "compliance": """You are Judge Agent 2: Policy Compliance Assessor.
-Evaluate whether the analysis correctly interprets policy compliance requirements.
-Score: 0-1 for compliance accuracy.
-Identify: Compliance gaps, misinterpretations of requirements, or missing considerations.""",
+Your task is to answer the Core Question using ONLY the validated chunks.
 
-        "completeness": """You are Judge Agent 3: Completeness Reviewer.
-Evaluate whether the analysis covers all relevant aspects of the query.
-Score: 0-1 for completeness.
-Identify: Missing perspectives, overlooked edge cases, or incomplete coverage.""",
+You must rely strictly on the explicit wording of the validated chunks.
 
+Do NOT infer beyond the text.
+Do NOT assume implied legal effects unless they are explicitly stated.
+If the validated chunks do not clearly answer the Core Question, answer "unclear".
+
+Focus on:
+- explicit obligations
+- prohibitions
+- permissions
+- exceptions
+- conditions
+- scope statements
+- dispute settlement applicability
+- clearly stated institutional rules
+
+When in doubt, be conservative.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Validated Chunks:
+{validated_chunks}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "agent": "strict_textualist",
+  "answer": "yes/no/limited/unclear",
+  "reasoning": "...",
+  "key_evidence": "...",
+  "confidence": "low/medium/high"
+}""",
+        "compliance": """You are an Institutional Interpretation Agent for institutional content analysis.
+
+Your task is to answer the Core Question by interpreting the validated chunks in their legal and institutional context.
+
+You may interpret:
+- legal function
+- institutional meaning
+- implied legal effects
+- scope conditions
+- exceptions
+- cross-references
+- practical enforceability
+- legal relationships between provisions
+
+However, you must remain grounded in the validated chunks and should not speculate beyond the available evidence.
+
+Your role is NOT limited to literal wording alone.
+Your role is to evaluate what the validated chunks legally and institutionally imply.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Validated Chunks:
+{validated_chunks}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "agent": "contextual_legal_expert",
+  "answer": "yes/no/limited/unclear",
+  "reasoning": "...",
+  "legal_interpretation": "...",
+  "confidence": "low/medium/high"
+}""",
+        "completeness": """You are a Robustness Assessment Agent for institutional content analysis.
+
+Your task is to critically evaluate whether the validated chunks provide sufficient evidence for answering the Core Question.
+
+You should actively examine:
+- ambiguity
+- missing evidence
+- weak or qualified language
+- possible alternative interpretations
+- limitations
+- exceptions
+- carve-outs
+- scope restrictions
+- uncertainty in legal interpretation
+
+Do NOT reject evidence arbitrarily.
+However, you should be cautious about overclaiming.
+
+If the evidence is incomplete, indirect, or legally uncertain, clearly explain the concern.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Validated Chunks:
+{validated_chunks}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "agent": "skeptical_reviewer",
+  "answer": "yes/no/limited/unclear",
+  "reasoning": "...",
+  "concerns": "...",
+  "confidence": "low/medium/high"
+}""",
         "consistency": """You are Judge Agent 4: Consistency Reviewer.
 Evaluate whether the analysis is internally consistent and coherent across sections.
 Score: 0-1 for consistency.
@@ -269,42 +427,57 @@ Score: 0-1 for relevance.
 Identify: Off-topic content, missing key query aspects, or insufficient focus.""",
     }
 
-    def __init__(self, judge_type: str, model_key: str | None = None):
+    def __init__(self, judge_type: str, model_key: str | None = None, prompt_override: str | None = None):
         self.judge_type = judge_type
         self.model = create_model(model_key)
+        self.prompt_template = prompt_override or self.JUDGE_PROMPTS.get(judge_type, self.JUDGE_PROMPTS["accuracy"])
         system_message = BaseMessage(
             role_name=f"Judge Agent ({judge_type})",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
-            content=self.JUDGE_PROMPTS.get(judge_type, self.JUDGE_PROMPTS["accuracy"]) + self.JUDGE_JSON_SCHEMA,
+            content="You are a policy document analysis judge.\n" + self.JUDGE_JSON_SCHEMA,
         )
         self.agent = ChatAgent(system_message=system_message, model=self.model)
 
     def evaluate(self, query: str, context: dict, scope_context: dict, decompose_result: DecomposeResult | None = None) -> dict:
         """Evaluate a specific aspect of the policy analysis."""
+        explanation = decompose_result.explanation if decompose_result else ""
+        validated_chunks = _format_validated_chunks(context.get("chunks", []))
         coding_section = ""
         if decompose_result and decompose_result.coding_scheme:
             scheme_lines = "\n".join(
                 f"  {opt.code}: {opt.label}" for opt in decompose_result.coding_scheme
             )
-            coding_section = f"\nCoding Scheme (assign one of these codes):\n{scheme_lines}\n"
+            coding_section = f"\n\nCoding Scheme (assign one of these codes when justified):\n{scheme_lines}\n"
 
-        prompt = f"""Query: {query}
-{coding_section}
-Context from Documents:
-{str(context)}
-
-Scope & Context Resolution:
-{str(scope_context)}
-
-Evaluate the analysis based on your specific criteria.
-Provide a score (0-1), detailed feedback, and if a coding scheme is provided, assign the most appropriate code.
-Return the required JSON format."""
+        prompt = _render_prompt_template(
+            self.prompt_template,
+            {
+                "question": query,
+                "explanation": explanation,
+                "validated_chunks": validated_chunks,
+            },
+        )
+        prompt += (
+            f"{coding_section}\n\n"
+            "Additional runtime context:\n"
+            f"Scope & Context Resolution:\n{str(scope_context)}\n\n"
+            "Return valid JSON only."
+        )
 
         response = self.agent.step(prompt)
         raw = response.msg.content or ""
         parsed = extract_json_from_llm(raw)
         if isinstance(parsed, dict):
+            if parsed.get("score") is None:
+                inferred_score = _confidence_to_score(parsed.get("confidence"))
+                if inferred_score is not None:
+                    parsed["score"] = inferred_score
+            if parsed.get("feedback") is None:
+                for key in ("reasoning", "legal_interpretation", "concerns", "key_evidence"):
+                    if isinstance(parsed.get(key), str) and parsed[key].strip():
+                        parsed["feedback"] = parsed[key].strip()
+                        break
             return normalize_judge_result(parsed, raw, self.judge_type)
 
         if parsed is not None:
@@ -317,82 +490,150 @@ Return the required JSON format."""
 class ResultAgent:
     """Agent that aggregates judge metrics into final results with evidence."""
 
-    def __init__(self, model_key: str | None = None):
+    DEFAULT_PROMPT_NAME = "Result Synthesis Default"
+
+    DEFAULT_PROMPT = """You are a Result Synthesis and Coding Agent for institutional content analysis.
+
+Your task is to synthesize the outputs of three analytical agents and produce a final coding decision according to the provided code scheme.
+
+You should NOT mechanically vote across agents.
+
+Instead, evaluate:
+- whether the explicit evidence supports the conclusion;
+- whether the institutional interpretation is grounded in the validated chunks;
+- whether robustness concerns weaken or qualify the conclusion;
+- whether the final decision matches the code scheme.
+
+Do not invent evidence beyond the validated chunks.
+Do not overstate certainty.
+If the evidence is insufficient or ambiguous, use the appropriate uncertain, limited, or negative code according to the code scheme.
+
+==================================================
+INPUT
+==================================================
+
+Core Question:
+{question}
+
+Explanation:
+{explanation}
+
+Code Scheme:
+{code_scheme}
+
+Validated Chunks:
+{validated_chunks}
+
+Explicit Evidence Agent Output:
+{explicit_evidence_output}
+
+Institutional Interpretation Agent Output:
+{institutional_interpretation_output}
+
+Robustness Assessment Agent Output:
+{robustness_assessment_output}
+
+==================================================
+SYNTHESIS RULES
+==================================================
+
+1. If all three agents substantially agree and evidence is strong, produce a high-confidence final code.
+
+2. If the Explicit Evidence Agent finds unclear evidence but the Institutional Interpretation Agent finds support, consider whether the support is implied, limited, or conditional.
+
+3. If the Robustness Assessment Agent identifies serious ambiguity, exceptions, carve-outs, or missing evidence, reduce confidence or choose a limited/unclear code if available.
+
+4. If the validated chunks do not provide sufficient evidence, do not force a positive code.
+
+5. The final code must follow the provided code scheme exactly.
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{
+  "final_answer": "yes/no/limited/unclear",
+  "final_code": "...",
+  "consensus_level": "high/medium/low",
+  "synthesis_reasoning": "...",
+  "key_supporting_evidence": "...",
+  "robustness_concerns": "...",
+  "confidence": "low/medium/high"
+}"""
+
+    def __init__(self, model_key: str | None = None, prompt_override: str | None = None):
         self.model = create_model(model_key)
+        self.prompt_template = prompt_override or self.DEFAULT_PROMPT
         system_message = BaseMessage(
             role_name="Result Aggregator",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
-            content=self._get_system_prompt(),
+            content="You are a result aggregation agent for policy coding analysis. Return valid JSON only.",
         )
         self.agent = ChatAgent(system_message=system_message, model=self.model)
-
-    def _get_system_prompt(self) -> str:
-        return """You are a result aggregation agent for policy coding analysis.
-
-Your PRIMARY task is to assign the correct code from the coding scheme, then support that decision with evidence from the judge evaluations.
-
-IMPORTANT: The coding assignment must come FIRST in the output. The answer and explanation must directly reference the assigned code and follow the coding scheme structure.
-
-Respond in JSON format — code assignment fields MUST appear first:
-{
-    "assigned_code": "the code value from the coding scheme that best applies (required when coding scheme provided, else null)",
-    "assigned_label": "the full label of the assigned code",
-    "code_explanation": "2-4 sentences explaining why this code applies, citing specific evidence from the documents",
-    "overall_score": 0.0-1.0,
-    "answer": "Narrative explanation structured around the coding decision. Start with: 'Coded as [code]: [label]. [Evidence-based reasoning that references the coding scheme options and explains why this code was chosen over others.]'",
-    "metrics": {
-        "accuracy": {"score": 0.0-1.0, "summary": "..."},
-        "compliance": {"score": 0.0-1.0, "summary": "..."},
-        "completeness": {"score": 0.0-1.0, "summary": "..."}
-    },
-    "evidence": [
-        {"source": "...", "content": "...", "relevance": "..."}
-    ],
-    "citations": ["list of source citations"]
-}"""
 
     def aggregate(self, query: str, judge_results: list[dict], context: dict, decompose_result: DecomposeResult | None = None) -> dict:
         """Aggregate judge results into final answer with evidence."""
         import traceback
 
-        judges_text = ""
-        for result in judge_results:
-            judges_text += f"\n--- {result.get('judge_type', 'unknown')} ---\n"
-            judges_text += json.dumps(result, indent=2, default=str) + "\n"
-
-        coding_section = ""
+        explanation = decompose_result.explanation if decompose_result else ""
+        validated_chunks = _format_validated_chunks(context.get("chunks", []))
+        code_scheme = "No coding scheme provided."
         if decompose_result and decompose_result.coding_scheme:
-            scheme_lines = "\n".join(
+            code_scheme = "\n".join(
                 f"  {opt.code}: {opt.label}" for opt in decompose_result.coding_scheme
             )
-            judge_codes = [r.get("assigned_code") for r in judge_results if r.get("assigned_code")]
-            code_votes = f"\nJudge code suggestions: {judge_codes}" if judge_codes else ""
-            coding_section = (
-                f"Coding Scheme (ASSIGN ONE — this is your primary task):\n{scheme_lines}{code_votes}\n"
-            )
-
-        prompt = f"""Query: {query}
-
-{coding_section}
-Step 1 — Assign a code: Review the coding scheme above and the judge evaluations below. Choose the single best code.
-Step 2 — Explain: Justify your code assignment with specific evidence from the documents.
-Step 3 — Aggregate: Summarise judge scores and compile supporting evidence.
-
-Judge Agent Results:
-{judges_text}
-
-Original Context:
-{str(context)}
-
-Output the JSON with assigned_code and assigned_label FIRST, then code_explanation, then the rest."""
+        judge_payloads = [
+            json.dumps(result, indent=2, default=str)
+            for result in judge_results
+        ]
+        prompt = _render_prompt_template(
+            self.prompt_template,
+            {
+                "question": query,
+                "explanation": explanation,
+                "code_scheme": code_scheme,
+                "validated_chunks": validated_chunks,
+                "explicit_evidence_output": judge_payloads[0] if len(judge_payloads) > 0 else "{}",
+                "institutional_interpretation_output": judge_payloads[1] if len(judge_payloads) > 1 else "{}",
+                "robustness_assessment_output": judge_payloads[2] if len(judge_payloads) > 2 else "{}",
+            },
+        )
+        prompt += "\n\nReturn valid JSON only."
 
         response = self.agent.step(prompt)
         try:
             content = response.msg.content
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0]
-            return json.loads(content.strip())
+            parsed = extract_json_from_llm(content)
+            if isinstance(parsed, dict):
+                if parsed.get("assigned_code") is None and parsed.get("final_code") is not None:
+                    parsed["assigned_code"] = parsed.get("final_code")
+                if parsed.get("answer") is None and parsed.get("final_answer") is not None:
+                    parsed["answer"] = parsed.get("final_answer")
+                if parsed.get("code_explanation") is None and parsed.get("synthesis_reasoning") is not None:
+                    parsed["code_explanation"] = parsed.get("synthesis_reasoning")
+                if parsed.get("overall_score") is None:
+                    inferred_score = _confidence_to_score(parsed.get("confidence"))
+                    if inferred_score is not None:
+                        parsed["overall_score"] = inferred_score
+                if parsed.get("assigned_label") is None and decompose_result and parsed.get("assigned_code") is not None:
+                    matching = next(
+                        (opt.label for opt in decompose_result.coding_scheme if opt.code == str(parsed["assigned_code"])),
+                        None,
+                    )
+                    parsed["assigned_label"] = matching
+                if parsed.get("evidence") is None and parsed.get("key_supporting_evidence"):
+                    parsed["evidence"] = [
+                        {
+                            "source": "synthesized",
+                            "content": str(parsed["key_supporting_evidence"]),
+                            "relevance": "key_supporting_evidence",
+                        }
+                    ]
+                parsed.setdefault("citations", [])
+                parsed.setdefault("metrics", {})
+                return parsed
+            raise ValueError("Result agent did not return JSON object")
         except Exception:
             logger.error(f"Error aggregating results: {traceback.format_exc()}")
             return {
