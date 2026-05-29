@@ -1493,19 +1493,19 @@ const isReplayMode = computed(() => replayRecord.value !== null)
 
 // Init
 onMounted(async () => {
-  try {
-    const f = await getFeatures(props.id)
+  // Fire features fetch in the background — never blocks model loading
+  getFeatures(props.id).then(f => {
     features.value = f
     if (f.enhanced) {
       useReranking.value = f.use_reranking
       useExpansion.value = f.use_query_expansion
     }
-  } catch (e) {
+  }).catch(e => {
     initError.value = `Failed to load pipeline features: ${e.message}`
-  }
+  })
 
+  // Load models and database config immediately without waiting for features
   try {
-    // Load models and database config in parallel
     const [m, dbInfo] = await Promise.all([
       getModels(),
       props.id ? getDatabase(props.id).catch(() => null) : Promise.resolve(null)

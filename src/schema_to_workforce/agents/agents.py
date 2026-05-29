@@ -20,6 +20,81 @@ from schema_to_workforce.utils.model_utils import create_model
 logger = logging.getLogger(__name__)
 
 
+def _parse_policy_task_text(raw_input: str) -> "DecomposeResult | None":
+    """Parse structured policy coding text as a fallback when LLM JSON fails.
+
+    Handles the common format:
+        [variable_name] Question text?
+
+        Explanation: Some explanation...
+        Examples of ...: '...', '...'
+        The extent of X is coded as follows:
+        0: no
+        2: yes (hard)
+    """
+    import re
+
+    lines = raw_input.strip().splitlines()
+    if not lines:
+        return None
+
+    # Extract question from the first non-empty line; strip optional [code_name] prefix
+    question = ""
+    first_content_idx = 0
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped:
+            m = re.match(r"^\[[\w_]+\]\s*(.*)", stripped)
+            question = m.group(1).strip() if m else stripped
+            first_content_idx = i
+            break
+
+    if not question:
+        return None
+
+    explanation_lines: list[str] = []
+    coding_lines: list[str] = []
+    in_explanation = False
+    in_coding = False
+
+    for line in lines[first_content_idx + 1 :]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Coding line: starts with a number followed by colon
+        if re.match(r"^\d+\s*:", stripped):
+            in_explanation = False
+            in_coding = True
+            coding_lines.append(stripped)
+            continue
+        # Coding section header
+        if re.match(r"^(The extent|[Cc]oding scheme|[Cc]odes?)\b", stripped):
+            in_explanation = False
+            in_coding = True
+            continue
+        # Explanation section header
+        if re.match(r"^[Ee]xplanation\s*:", stripped):
+            in_explanation = True
+            in_coding = False
+            rest = re.sub(r"^[Ee]xplanation\s*:\s*", "", stripped)
+            if rest:
+                explanation_lines.append(rest)
+            continue
+        if in_coding:
+            continue
+        if in_explanation:
+            explanation_lines.append(stripped)
+
+    explanation = " ".join(explanation_lines).strip()
+    coding_scheme: list[CodingOption] = []
+    for cl in coding_lines:
+        m2 = re.match(r"^(\d+)\s*:\s*(.+)", cl)
+        if m2:
+            coding_scheme.append(CodingOption(code=m2.group(1), label=m2.group(2).strip()))
+
+    return DecomposeResult(question=question, explanation=explanation, coding_scheme=coding_scheme)
+
+
 def _render_prompt_template(template: str, values: dict[str, str]) -> str:
     """Replace simple named placeholders without requiring escaped JSON braces."""
     rendered = template
@@ -123,6 +198,12 @@ Extract:
                 )
             except Exception:
                 logger.exception("Failed to build DecomposeResult from parsed JSON")
+
+        # LLM returned no valid JSON — try regex-based text parsing before giving up
+        logger.warning("DecomposeAgent: LLM did not return valid JSON, falling back to text parser")
+        text_result = _parse_policy_task_text(raw_input)
+        if text_result and text_result.question:
+            return text_result
 
         return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
 
