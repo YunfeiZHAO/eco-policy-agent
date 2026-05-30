@@ -24,21 +24,63 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build Docker image
+      - name: Build, tag, and push Docker image
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t eco-agent-backend:latest .
+          IMAGE_URI="$ECR_REGISTRY/eco-agent-backend:$IMAGE_TAG"
+          docker build -t "$IMAGE_URI" .
+          docker push "$IMAGE_URI"
+          echo "image=$IMAGE_URI" >> "$GITHUB_OUTPUT"
 
-      - name: Tag Docker image
-        run: |
-          docker tag eco-agent-backend:latest 138412911853.dkr.ecr.eu-west-3.amazonaws.com/eco-agent-backend:latest
+      - name: Update ECS task definition with new image
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: ${{ vars.ECS_TASK_DEFINITION }}
+          container-name: ${{ vars.ECS_CONTAINER_NAME }}
+          image: ${{ steps.build-image.outputs.image }}
 
-      - name: Push to ECR
-        run: |
-          docker push 138412911853.dkr.ecr.eu-west-3.amazonaws.com/eco-agent-backend:latest
-
-      - name: Update ECS service
+      - name: Set deployment config to stop old task before starting new one
         run: |
           aws ecs update-service \
             --cluster ${{ vars.ECS_CLUSTER }} \
             --service ${{ vars.ECS_SERVICE }} \
-            --force-new-deployment
+            --deployment-configuration "minimumHealthyPercent=0,maximumPercent=100"
+
+      - name: Deploy updated task definition to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ vars.ECS_SERVICE }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          wait-for-service-stability: true
+          force-new-deployment: true
+
+      # ── How API key persistence works in production ──────────────────────────
+      # API keys set via the frontend are stored in AWS SSM Parameter Store under
+      # the path defined by SSM_PARAMETER_PREFIX (e.g. /eco-policy/prod).
+      #
+      # One-time setup (run once in your AWS account):
+      #
+      #   1. Create the SSM parameters (initially empty):
+      #      aws ssm put-parameter --name /eco-policy/prod/OPENAI_API_KEY   --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/ZHIPU_API_KEY    --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/MINIMAX_API_KEY  --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/GOOGLE_API_KEY   --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/ANTHROPIC_API_KEY --value "" --type SecureString
+      #
+      #   2. Add this inline policy to the ECS task IAM role:
+      #      {
+      #        "Effect": "Allow",
+      #        "Action": ["ssm:GetParametersByPath", "ssm:PutParameter"],
+      #        "Resource": "arn:aws:ssm:eu-west-3:138412911853:parameter/eco-policy/prod/*"
+      #      }
+      #
+      #   3. Set the ECS_SSM_PREFIX variable in GitHub Actions vars:
+      #      /eco-policy/prod
+      #
+      # After setup: keys set on the Settings page survive container restarts,
+      # redeployments, and scale-out events automatically.

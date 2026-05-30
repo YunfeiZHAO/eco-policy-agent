@@ -470,6 +470,47 @@ class DatabaseManager:
 
         return False
 
+    def import_query_records(
+        self,
+        db_id: str,
+        records: list[dict[str, Any]],
+    ) -> dict[str, int]:
+        """
+        Merge imported records into the database history, deduplicating by query_id.
+
+        Returns a dict with 'added' and 'skipped' counts.
+        """
+        if db_id not in self.registry:
+            return {"added": 0, "skipped": 0}
+
+        db_path = self.base_path / db_id
+        history_path = db_path / "query_history.json"
+
+        if history_path.exists():
+            with open(history_path, "r", encoding="utf-8") as f:
+                history = json.load(f)
+        else:
+            history = []
+
+        existing_ids = {r.get("query_id") for r in history}
+        added = 0
+        skipped = 0
+        for record in records:
+            qid = record.get("query_id")
+            if qid and qid in existing_ids:
+                skipped += 1
+            else:
+                history.append(record)
+                if qid:
+                    existing_ids.add(qid)
+                added += 1
+
+        history = history[-1000:]
+        with open(history_path, "w", encoding="utf-8") as f:
+            json.dump(history, f, indent=2)
+
+        return {"added": added, "skipped": skipped}
+
     def update_llm_response(
         self,
         db_id: str,

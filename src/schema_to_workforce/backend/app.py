@@ -86,8 +86,9 @@ app.include_router(workforce.router)
 
 # ── API key management ────────────────────────────────────────────────────────
 
-_ENV_FILE = Path(__file__).resolve().parent.parent.parent.parent / ".env"
+_logger = logging.getLogger(__name__)
 
+# Field name → environment variable name
 _KEY_ENV_MAP = {
     "openai_api_key": "OPENAI_API_KEY",
     "anthropic_api_key": "ANTHROPIC_API_KEY",
@@ -96,22 +97,96 @@ _KEY_ENV_MAP = {
     "minimax_api_key": "MINIMAX_API_KEY",
 }
 
+# SSM prefix: set SSM_PARAMETER_PREFIX=/eco-policy/prod (or any path) to enable SSM storage.
+# When set, GET /api/keys loads from SSM on startup; PUT /api/keys writes to SSM.
+# When unset, falls back to writing the local .env file (development only).
+_SSM_PREFIX = os.getenv("SSM_PARAMETER_PREFIX", "").rstrip("/")
+
+# .env file path — configurable via ENV_FILE_PATH for Docker compatibility.
+# Default resolves correctly both locally (4 parents up from app.py = project root)
+# and can be overridden to /app/.env via the ENV_FILE_PATH env var in Docker.
+_ENV_FILE = Path(os.getenv("ENV_FILE_PATH", "") or (Path(__file__).resolve().parent.parent.parent.parent / ".env"))
+
+
+def _ssm_client():
+    """Return a boto3 SSM client, or None if boto3 / credentials are unavailable."""
+    try:
+        import boto3
+        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION", "eu-west-3")
+        return boto3.client("ssm", region_name=region)
+    except Exception:
+        return None
+
+
+def _load_keys_from_ssm() -> None:
+    """Pull API keys from SSM Parameter Store into os.environ (called at startup)."""
+    if not _SSM_PREFIX:
+        return
+    client = _ssm_client()
+    if client is None:
+        return
+    try:
+        resp = client.get_parameters_by_path(
+            Path=_SSM_PREFIX, WithDecryption=True
+        )
+        for param in resp.get("Parameters", []):
+            # /eco-policy/prod/OPENAI_API_KEY → OPENAI_API_KEY
+            env_var = param["Name"].split("/")[-1]
+            if env_var in _KEY_ENV_MAP.values() and param.get("Value"):
+                os.environ[env_var] = param["Value"]
+                _logger.info("Loaded %s from SSM", env_var)
+    except Exception as exc:
+        _logger.warning("Could not load keys from SSM (%s): %s", _SSM_PREFIX, exc)
+
+
+def _save_key_to_ssm(env_var: str, value: str) -> bool:
+    """Write a single key to SSM Parameter Store. Returns True on success."""
+    if not _SSM_PREFIX:
+        return False
+    client = _ssm_client()
+    if client is None:
+        return False
+    try:
+        client.put_parameter(
+            Name=f"{_SSM_PREFIX}/{env_var}",
+            Value=value,
+            Type="SecureString",
+            Overwrite=True,
+        )
+        _logger.info("Saved %s to SSM", env_var)
+        return True
+    except Exception as exc:
+        _logger.warning("Could not save %s to SSM: %s", env_var, exc)
+        return False
+
 
 def _write_env_file() -> None:
-    """Write current API keys to .env so they survive server restarts."""
-    lines: list[str] = []
-    # Preserve existing non-key lines
-    if _ENV_FILE.exists():
-        for line in _ENV_FILE.read_text().splitlines():
-            key = line.split("=", 1)[0].strip()
-            if key not in _KEY_ENV_MAP.values():
-                lines.append(line)
-    # Append current key values
-    for env_var in _KEY_ENV_MAP.values():
-        val = os.getenv(env_var, "")
-        if val:
-            lines.append(f"{env_var}={val}")
-    _ENV_FILE.write_text("\n".join(lines) + "\n")
+    """Persist current API keys to the local .env file (development fallback).
+
+    Silently skips on permission errors so a missing/read-only file never
+    causes a 500 in production.
+    """
+    try:
+        lines: list[str] = []
+        if _ENV_FILE.exists():
+            for line in _ENV_FILE.read_text().splitlines():
+                key = line.split("=", 1)[0].strip()
+                if key not in _KEY_ENV_MAP.values():
+                    lines.append(line)
+        for env_var in _KEY_ENV_MAP.values():
+            val = os.getenv(env_var, "")
+            if val:
+                lines.append(f"{env_var}={val}")
+        _ENV_FILE.write_text("\n".join(lines) + "\n")
+    except OSError as exc:
+        _logger.warning(
+            "Could not persist API keys to %s (%s) — keys active for this session only.",
+            _ENV_FILE, exc,
+        )
+
+
+# Load keys from SSM at import time (no-op when SSM_PARAMETER_PREFIX is not set)
+_load_keys_from_ssm()
 
 
 class ApiKeysPayload(BaseModel):
@@ -131,27 +206,23 @@ def get_api_keys():
             return None
         return key[:4] + "..." + key[-4:] if len(key) > 8 else "****"
 
-    return {
-        "openai_api_key": _mask(os.getenv("OPENAI_API_KEY")),
-        "anthropic_api_key": _mask(os.getenv("ANTHROPIC_API_KEY")),
-        "google_api_key": _mask(os.getenv("GOOGLE_API_KEY")),
-        "zhipu_api_key": _mask(os.getenv("ZHIPU_API_KEY")),
-        "minimax_api_key": _mask(os.getenv("MINIMAX_API_KEY")),
-    }
+    return {field: _mask(os.getenv(env_var)) for field, env_var in _KEY_ENV_MAP.items()}
 
 
 @app.put("/api/keys", tags=["system"])
 def set_api_keys(payload: ApiKeysPayload):
-    """Set API keys at runtime and persist to .env file."""
-    # Clear cached agents since keys changed
+    """Set API keys at runtime and persist them (SSM in production, .env locally)."""
     deps.agents.clear()
 
     for field, env_var in _KEY_ENV_MAP.items():
         val = getattr(payload, field)
         if val is not None:
             os.environ[env_var] = val
+            # SSM first (production); fall back to .env file (local dev)
+            if not _save_key_to_ssm(env_var, val):
+                _write_env_file()
+                break  # _write_env_file writes all keys at once
 
-    _write_env_file()
     return {"detail": "API keys updated"}
 
 

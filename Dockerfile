@@ -27,6 +27,10 @@ USER appuser
 
 ENV PYTHONUNBUFFERED=1
 ENV PATH="/app/.venv/bin:$PATH"
+# Explicit .env path so the backend finds it correctly inside the container
+# (COPY src/ ./ puts app.py at /app/schema_to_workforce/backend/app.py,
+#  which is one level shallower than the local dev layout)
+ENV ENV_FILE_PATH=/app/.env
 
 EXPOSE 8000
 
