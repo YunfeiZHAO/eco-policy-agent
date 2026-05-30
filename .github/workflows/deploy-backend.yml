@@ -42,3 +42,29 @@ jobs:
             --cluster ${{ vars.ECS_CLUSTER }} \
             --service ${{ vars.ECS_SERVICE }} \
             --force-new-deployment
+
+      # ── How API key persistence works in production ──────────────────────────
+      # API keys set via the frontend are stored in AWS SSM Parameter Store under
+      # the path defined by SSM_PARAMETER_PREFIX (e.g. /eco-policy/prod).
+      #
+      # One-time setup (run once in your AWS account):
+      #
+      #   1. Create the SSM parameters (initially empty):
+      #      aws ssm put-parameter --name /eco-policy/prod/OPENAI_API_KEY   --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/ZHIPU_API_KEY    --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/MINIMAX_API_KEY  --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/GOOGLE_API_KEY   --value "" --type SecureString
+      #      aws ssm put-parameter --name /eco-policy/prod/ANTHROPIC_API_KEY --value "" --type SecureString
+      #
+      #   2. Add this inline policy to the ECS task IAM role:
+      #      {
+      #        "Effect": "Allow",
+      #        "Action": ["ssm:GetParametersByPath", "ssm:PutParameter"],
+      #        "Resource": "arn:aws:ssm:eu-west-3:138412911853:parameter/eco-policy/prod/*"
+      #      }
+      #
+      #   3. Set the ECS_SSM_PREFIX variable in GitHub Actions vars:
+      #      /eco-policy/prod
+      #
+      # After setup: keys set on the Settings page survive container restarts,
+      # redeployments, and scale-out events automatically.
