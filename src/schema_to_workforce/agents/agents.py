@@ -211,8 +211,9 @@ Extract:
 class RelevanceAgent:
     """Agent that evaluates if retrieved evidence is sufficient for the query."""
 
-    def __init__(self, model_key: str | None = None):
+    def __init__(self, model_key: str | None = None, scoring_prompt: str | None = None):
         self.model = create_model(model_key)
+        self._scoring_prompt = scoring_prompt  # custom scoring scale overrides default
         system_message = BaseMessage(
             role_name="Relevance Evaluator",
             role_type=RoleType.ASSISTANT,
@@ -222,82 +223,129 @@ class RelevanceAgent:
         self.agent = ChatAgent(system_message=system_message, model=self.model)
 
     def _get_system_prompt(self) -> str:
-        return """You are a relevance evaluation agent for policy document analysis.
+        if self._scoring_prompt:
+            return self._scoring_prompt
+        return """You are an Evidence Adjudication Agent for institutional content analysis.
 
-Your task is to evaluate whether the retrieved document chunks provide sufficient evidence to answer the user's question.
+Your task is NOT to judge general topical similarity.
 
-For each chunk, assess:
-1. **Relevance Score** (0-1): How directly related is the content to the query?
-2. **Sufficiency Score** (0-1): Does this chunk alone contain enough information?
-3. **Reasoning**: One or two sentences explaining WHY this chunk is or is not relevant to the query — be specific about what the chunk contains and what it lacks.
-4. **Key Points**: Up to 3 short phrases capturing the most useful content in this chunk.
+Your task is to determine whether the retrieved passage provides sufficiently specific and reliable evidence for answering the coding question.
+
+A passage should receive a high score ONLY if a human coder could reasonably use it to make a reliable coding decision.
+
+When in doubt, assign the lower score.
+
+==================================================
+SCORING SCALE
+==================================================
+
+1 — Irrelevant
+The passage does not address the coding question.
+
+2 — Broadly Related
+The passage discusses the same general topic area, but does not provide usable evidence for coding.
+
+3 — Potentially Relevant but Insufficient
+The passage contains partially relevant information, but it is too vague, indirect, or incomplete for reliable coding.
+
+4 — Strong Evidence
+The passage substantially addresses the coding question and likely supports a coding decision, though some ambiguity may remain.
+
+5 — Direct Evidence
+The passage explicitly and unambiguously answers the coding question and is sufficient on its own for coding.
+
+==================================================
+PASSING RULE
+==================================================
+
+Judge Passed = score >= 4
+
+==================================================
+IMPORTANT
+==================================================
+
+Do NOT reward passages simply because they contain similar keywords or discuss related topics.
+
+Focus on whether the passage provides decision-useful evidence.
 
 Respond with valid JSON only:
 {
-    "overall_sufficient": true/false,
-    "sufficiency_score": 0.0-1.0,
-    "overall_reasoning": "One sentence summarising whether the combined evidence is enough.",
-    "recommendation": "sufficient" | "needs_more" | "try_expansion",
-    "chunks": [
-        {
-            "index": 0,
-            "relevance_score": 0.0-1.0,
-            "sufficiency_score": 0.0-1.0,
-            "reasoning": "Specific explanation of why this chunk is or is not relevant.",
-            "key_points": ["point1", "point2", "point3"]
-        }
-    ]
+  "score": integer,
+  "judge_passed": true/false,
+  "reasoning": "...",
+  "confidence": "low/medium/high"
 }"""
 
-    def evaluate(self, query: str, chunks: list[dict]) -> dict:
-        """Evaluate the relevance and sufficiency of retrieved chunks."""
-        chunk_sources: list[str] = []
-        chunks_text = ""
+    def evaluate(self, question: str, chunks: list[dict], explanation: str = "") -> dict:
+        """Evaluate each chunk individually using the Evidence Adjudication scoring scale."""
+        chunk_results = []
+        passed_count = 0
+
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            chunk_sources.append(source)
             content = chunk.get("content", "")
-            chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
-        prompt = f"""Query: {query}
+            prompt = f"""==================================================
+INPUT
+==================================================
 
-Retrieved Chunks:
-{chunks_text}
+Core Question:
+{question}
 
-Evaluate the relevance and sufficiency of each chunk for answering the query.
-For each chunk provide a relevance_score, sufficiency_score, a specific reasoning sentence, and up to 3 key_points.
-Also give an overall_sufficient verdict, overall sufficiency_score, overall_reasoning, and recommendation."""
+Explanation:
+{explanation}
 
-        response = self.agent.step(prompt)
-        try:
-            raw = response.msg.content
-            parsed = extract_json_from_llm(raw)
-            if not isinstance(parsed, dict):
-                raise ValueError("non-dict response")
-            # Merge source info into each chunk entry
-            for chunk_entry in parsed.get("chunks", []):
-                idx = chunk_entry.get("index", -1)
-                if 0 <= idx < len(chunk_sources):
-                    chunk_entry.setdefault("source", chunk_sources[idx])
-            return parsed
-        except Exception:
-            return {
-                "overall_sufficient": True,
-                "sufficiency_score": 0.5,
-                "overall_reasoning": "",
-                "recommendation": "sufficient",
-                "chunks": [
-                    {
-                        "index": i,
-                        "source": chunk_sources[i] if i < len(chunk_sources) else "Unknown",
-                        "relevance_score": 0.5,
-                        "sufficiency_score": 0.5,
-                        "reasoning": "",
-                        "key_points": [],
-                    }
-                    for i in range(len(chunks))
-                ],
-            }
+Retrieved Passage:
+{content}
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+{{
+  "score": integer,
+  "judge_passed": true/false,
+  "reasoning": "...",
+  "confidence": "low/medium/high"
+}}"""
+
+            response = self.agent.step(prompt)
+            try:
+                raw = response.msg.content
+                parsed = extract_json_from_llm(raw)
+                if not isinstance(parsed, dict):
+                    raise ValueError("non-dict response")
+                score = int(parsed.get("score", 1))
+                judge_passed = score >= 4
+                chunk_result = {
+                    "index": i,
+                    "source": source,
+                    "score": score,
+                    "judge_passed": judge_passed,
+                    "reasoning": parsed.get("reasoning", ""),
+                    "confidence": parsed.get("confidence", "medium"),
+                }
+            except Exception:
+                chunk_result = {
+                    "index": i,
+                    "source": source,
+                    "score": 1,
+                    "judge_passed": False,
+                    "reasoning": "",
+                    "confidence": "low",
+                }
+
+            chunk_results.append(chunk_result)
+            if chunk_result["judge_passed"]:
+                passed_count += 1
+
+        overall_sufficient = passed_count > 0
+        return {
+            "overall_sufficient": overall_sufficient,
+            "passed_chunks_count": passed_count,
+            "total_chunks_count": len(chunks),
+            "chunks": chunk_results,
+        }
 
 class ScopeContextResolver:
     """Agent that resolves scope and exception context from policy documents."""
