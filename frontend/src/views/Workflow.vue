@@ -265,6 +265,68 @@
                 </n-form-item>
               </template>
 
+              <!-- Relevance scoring definition prompt -->
+              <template v-if="step.id === 'relevance'">
+                <n-divider title-placement="left" style="margin: 16px 0 8px; font-size: 12px">
+                  Scoring Definition Prompt
+                </n-divider>
+                <n-card size="small" embedded>
+                  <n-grid :cols="2" :x-gap="12" :y-gap="10">
+                    <n-gi>
+                      <n-form-item label="Prompt Profile" label-placement="top" size="small">
+                        <n-select
+                          :value="promptProfileSelections['relevance']"
+                          :options="getPromptProfileOptions('relevance')"
+                          size="small"
+                          :disabled="running"
+                          @update:value="(value) => onSelectPromptProfile('relevance', value)"
+                        />
+                      </n-form-item>
+                    </n-gi>
+                    <n-gi style="display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap">
+                      <n-button size="small" :disabled="running" @click="resetPromptToSelected('relevance')">
+                        Reset To Selected
+                      </n-button>
+                      <n-button
+                        size="small"
+                        :disabled="running || isSelectedPromptDefault('relevance')"
+                        @click="deletePromptProfile('relevance')"
+                      >
+                        Delete Selected
+                      </n-button>
+                    </n-gi>
+                  </n-grid>
+                  <n-grid :cols="2" :x-gap="12" :y-gap="10">
+                    <n-gi>
+                      <n-form-item label="Save Prompt As" label-placement="top" size="small">
+                        <n-input
+                          v-model:value="promptProfileDraftNames['relevance']"
+                          size="small"
+                          placeholder="Enter a prompt name"
+                          :disabled="running"
+                        />
+                      </n-form-item>
+                    </n-gi>
+                    <n-gi style="display: flex; align-items: flex-end">
+                      <n-button size="small" type="primary" :disabled="running" @click="savePromptProfile('relevance')">
+                        Save Current Prompt
+                      </n-button>
+                    </n-gi>
+                  </n-grid>
+                  <n-text v-if="promptProfileErrors['relevance']" type="error" style="font-size: 11px; display: block; margin-bottom: 8px">
+                    {{ promptProfileErrors['relevance'] }}
+                  </n-text>
+                  <n-form-item label="Scoring Prompt" label-placement="top" size="small" style="margin-bottom: 0">
+                    <n-input
+                      v-model:value="currentAgentPrompts['relevance']"
+                      type="textarea"
+                      :rows="20"
+                      :disabled="running"
+                    />
+                  </n-form-item>
+                </n-card>
+              </template>
+
               <!-- Config section (Judge Agents) -->
               <template v-if="step.id === 'judges'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
@@ -603,34 +665,14 @@
                 <!-- Relevance agent output -->
                 <template v-else-if="step.id === 'relevance' && step.output">
                   <!-- Overall verdict row -->
-                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap">
+                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap">
                     <n-tag size="small" :type="step.output.overall_sufficient ? 'success' : 'warning'">
-                      {{ step.output.overall_sufficient ? 'Sufficient' : 'Insufficient' }}
+                      {{ step.output.overall_sufficient ? 'Evidence Found' : 'No Evidence' }}
                     </n-tag>
-                    <n-tag
-                      v-if="step.output.recommendation"
-                      size="small"
-                      :type="step.output.recommendation === 'sufficient' ? 'success' : step.output.recommendation === 'needs_more' ? 'warning' : 'error'"
-                      :bordered="false"
-                    >
-                      {{ step.output.recommendation.replace(/_/g, ' ') }}
-                    </n-tag>
-                    <div v-if="step.output.sufficiency_score != null" style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 120px">
-                      <n-text depth="3" style="font-size: 11px; white-space: nowrap">Overall</n-text>
-                      <n-progress
-                        type="line"
-                        :percentage="Math.round(step.output.sufficiency_score * 100)"
-                        :border-radius="4" :height="6" :show-indicator="false" style="flex: 1"
-                        :status="step.output.sufficiency_score >= 0.7 ? 'success' : step.output.sufficiency_score >= 0.4 ? 'warning' : 'error'"
-                      />
-                      <n-text depth="3" style="font-size: 11px; width: 30px; text-align: right">{{ Math.round(step.output.sufficiency_score * 100) }}%</n-text>
-                    </div>
+                    <n-text depth="3" style="font-size: 12px">
+                      {{ step.output.passed_chunks_count ?? 0 }} / {{ step.output.total_chunks_count ?? step.output.chunks?.length ?? 0 }} chunks passed
+                    </n-text>
                     <n-tag v-if="step.output._model" size="tiny" :bordered="false">{{ step.output._model }}</n-tag>
-                  </div>
-                  <!-- Overall reasoning -->
-                  <div v-if="step.output.overall_reasoning" style="margin-bottom: 10px; padding: 6px 10px; border-radius: 4px; background: var(--n-color-embedded)">
-                    <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 2px">Summary</n-text>
-                    <n-text style="font-size: 12px; line-height: 1.5">{{ step.output.overall_reasoning }}</n-text>
                   </div>
                   <!-- Per-chunk detail cards -->
                   <n-space v-if="step.output.chunks?.length" vertical :size="6">
@@ -639,10 +681,12 @@
                       :key="c.index"
                       style="border-radius: 6px; border: 1px solid var(--n-border-color); overflow: hidden"
                     >
-                      <!-- Chunk header: index + source + score bars -->
+                      <!-- Chunk header: index + source + score dropdown -->
                       <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--n-color-embedded); flex-wrap: wrap">
-                        <n-tag size="tiny" :bordered="false"
-                          :type="(c.relevance_score ?? 0) >= 0.7 ? 'success' : (c.relevance_score ?? 0) >= 0.4 ? 'warning' : 'error'"
+                        <n-tag
+                          size="tiny"
+                          :bordered="false"
+                          :type="RELEVANCE_SCORE_LABELS[manualChunkScores[`${step.id}_${c.index}`] ?? c.score] ? RELEVANCE_SCORE_LABELS[manualChunkScores[`${step.id}_${c.index}`] ?? c.score].type : 'default'"
                           style="flex-shrink: 0; font-variant-numeric: tabular-nums"
                         >
                           #{{ c.index }}
@@ -650,37 +694,33 @@
                         <n-text depth="2" style="font-size: 11px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis" :title="c.source">
                           {{ c.source ?? 'Unknown' }}
                         </n-text>
-                        <!-- Relevance bar -->
-                        <div style="display: flex; align-items: center; gap: 4px; width: 110px; flex-shrink: 0">
-                          <n-text depth="3" style="font-size: 10px; width: 22px">Rel</n-text>
-                          <n-progress
-                            type="line" :percentage="Math.round((c.relevance_score ?? 0) * 100)"
-                            :border-radius="3" :height="5" :show-indicator="false" style="flex: 1"
-                            :status="(c.relevance_score ?? 0) >= 0.7 ? 'success' : (c.relevance_score ?? 0) >= 0.4 ? 'warning' : 'error'"
-                          />
-                          <n-text depth="3" style="font-size: 10px; width: 26px; text-align: right">{{ Math.round((c.relevance_score ?? 0) * 100) }}%</n-text>
-                        </div>
-                        <!-- Sufficiency bar -->
-                        <div style="display: flex; align-items: center; gap: 4px; width: 110px; flex-shrink: 0">
-                          <n-text depth="3" style="font-size: 10px; width: 22px">Suf</n-text>
-                          <n-progress
-                            type="line" :percentage="Math.round((c.sufficiency_score ?? 0) * 100)"
-                            :border-radius="3" :height="5" :show-indicator="false" style="flex: 1"
-                            :status="(c.sufficiency_score ?? 0) >= 0.7 ? 'success' : (c.sufficiency_score ?? 0) >= 0.4 ? 'warning' : 'error'"
-                          />
-                          <n-text depth="3" style="font-size: 10px; width: 26px; text-align: right">{{ Math.round((c.sufficiency_score ?? 0) * 100) }}%</n-text>
-                        </div>
+                        <!-- Score dropdown -->
+                        <n-select
+                          :value="manualChunkScores[`${step.id}_${c.index}`] ?? c.score"
+                          :options="RELEVANCE_SCORE_OPTIONS"
+                          size="tiny"
+                          style="width: 190px; flex-shrink: 0"
+                          @update:value="(v) => { manualChunkScores[`${step.id}_${c.index}`] = v }"
+                        />
+                        <!-- Pass/Fail badge -->
+                        <n-tag
+                          size="tiny"
+                          :type="(manualChunkScores[`${step.id}_${c.index}`] ?? c.score) >= 4 ? 'success' : 'default'"
+                          :bordered="false"
+                          style="flex-shrink: 0"
+                        >
+                          {{ (manualChunkScores[`${step.id}_${c.index}`] ?? c.score) >= 4 ? 'Pass' : 'Fail' }}
+                        </n-tag>
+                        <!-- Confidence badge -->
+                        <n-tag v-if="c.confidence" size="tiny" :bordered="false" style="flex-shrink: 0">
+                          {{ c.confidence }}
+                        </n-tag>
                       </div>
-                      <!-- Chunk body: reasoning + key points -->
-                      <div style="padding: 8px 10px">
-                        <n-text v-if="c.reasoning" style="font-size: 12px; line-height: 1.55; display: block; margin-bottom: 6px">
+                      <!-- Chunk body: reasoning -->
+                      <div v-if="c.reasoning" style="padding: 8px 10px">
+                        <n-text style="font-size: 12px; line-height: 1.55; display: block">
                           {{ c.reasoning }}
                         </n-text>
-                        <div v-if="c.key_points?.length" style="display: flex; flex-wrap: wrap; gap: 4px">
-                          <n-tag v-for="(pt, pi) in c.key_points" :key="pi" size="tiny" :bordered="false" type="info">
-                            {{ pt }}
-                          </n-tag>
-                        </div>
                       </div>
                     </div>
                   </n-space>
@@ -1268,7 +1308,74 @@ OUTPUT FORMAT
   "confidence": "low/medium/high"
 }`,
   },
+  relevance: {
+    label: 'Relevance Agent',
+    defaultProfileName: 'Evidence Adjudication Default',
+    prompt: `You are an Evidence Adjudication Agent for institutional content analysis.
+
+Your task is NOT to judge general topical similarity.
+
+Your task is to determine whether the retrieved passage provides sufficiently specific and reliable evidence for answering the coding question.
+
+A passage should receive a high score ONLY if a human coder could reasonably use it to make a reliable coding decision.
+
+When in doubt, assign the lower score.
+
+==================================================
+SCORING SCALE
+==================================================
+
+1 — Irrelevant
+The passage does not address the coding question.
+
+2 — Broadly Related
+The passage discusses the same general topic area, but does not provide usable evidence for coding.
+
+3 — Potentially Relevant but Insufficient
+The passage contains partially relevant information, but it is too vague, indirect, or incomplete for reliable coding.
+
+4 — Strong Evidence
+The passage substantially addresses the coding question and likely supports a coding decision, though some ambiguity may remain.
+
+5 — Direct Evidence
+The passage explicitly and unambiguously answers the coding question and is sufficient on its own for coding.
+
+==================================================
+PASSING RULE
+==================================================
+
+Judge Passed = score >= 4
+
+==================================================
+IMPORTANT
+==================================================
+
+Do NOT reward passages simply because they contain similar keywords or discuss related topics.
+
+Focus on whether the passage provides decision-useful evidence.
+
+Respond with valid JSON only:
+{
+  "score": integer,
+  "judge_passed": true/false,
+  "reasoning": "...",
+  "confidence": "low/medium/high"
+}`,
+  },
 }
+
+const RELEVANCE_SCORE_LABELS = {
+  1: { label: 'Irrelevant', type: 'error' },
+  2: { label: 'Broadly Related', type: 'warning' },
+  3: { label: 'Insufficient', type: 'warning' },
+  4: { label: 'Strong Evidence', type: 'success' },
+  5: { label: 'Direct Evidence', type: 'success' },
+}
+
+const RELEVANCE_SCORE_OPTIONS = [1, 2, 3, 4, 5].map(s => ({
+  value: s,
+  label: `${s} — ${RELEVANCE_SCORE_LABELS[s].label}`,
+}))
 
 function buildDefaultPromptSelections() {
   return Object.fromEntries(
@@ -1369,6 +1476,8 @@ const stageModels = ref({
   validation: null,
 })
 const judgeModels = ref([null, null, null])
+// Manual score overrides for relevance chunks: key = `${stepRunKey}_${chunkIndex}`, value = 1-5
+const manualChunkScores = ref({})
 const customPromptProfiles = ref(loadCustomPromptProfiles())
 const promptProfileSelections = ref(buildDefaultPromptSelections())
 const promptProfileDraftNames = ref({})
@@ -1980,6 +2089,7 @@ async function onRun() {
         return currentAgentPrompts.value[slotId] || DEFAULT_AGENT_PROMPT_DEFS[slotId]?.prompt || null
       }),
       result_prompt: currentAgentPrompts.value.result || DEFAULT_AGENT_PROMPT_DEFS.result.prompt,
+      relevance_prompt: currentAgentPrompts.value.relevance || DEFAULT_AGENT_PROMPT_DEFS.relevance.prompt,
     }
 
     // Start pipeline in background - returns run_id immediately
@@ -2302,6 +2412,7 @@ async function rerunFromStep(stepId) {
         return currentAgentPrompts.value[slotId] || DEFAULT_AGENT_PROMPT_DEFS[slotId]?.prompt || null
       }),
       result_prompt: currentAgentPrompts.value.result || DEFAULT_AGENT_PROMPT_DEFS.result.prompt,
+      relevance_prompt: currentAgentPrompts.value.relevance || DEFAULT_AGENT_PROMPT_DEFS.relevance.prompt,
       source_run_id: sourceRunId,
       from_step: fromStep,
     }

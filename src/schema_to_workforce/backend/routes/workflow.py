@@ -70,6 +70,7 @@ class WorkflowRunRequest(BaseModel):
     judge_models: list[str] | None = None  # per-judge model overrides
     judge_prompts: list[str] | None = None  # per-judge prompt overrides
     result_prompt: str | None = None  # result-agent prompt override
+    relevance_prompt: str | None = None  # relevance-agent scoring definition override
 
 
 class RerunWorkflowRequest(WorkflowRunRequest):
@@ -115,6 +116,7 @@ def start_workflow(db_id: str, req: WorkflowRunRequest):
                 judge_models=req.judge_models,
                 judge_prompts=req.judge_prompts,
                 result_prompt=req.result_prompt,
+                relevance_prompt=req.relevance_prompt,
                 run_id=run.run_id,
                 db_id=db_id,
             )
@@ -162,6 +164,7 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
             judge_models=req.judge_models,
             judge_prompts=req.judge_prompts,
             result_prompt=req.result_prompt,
+            relevance_prompt=req.relevance_prompt,
             # Run tracking
             run_id=run.run_id,
             db_id=db_id,
@@ -229,6 +232,7 @@ def rerun_workflow(db_id: str, req: RerunWorkflowRequest):
                 judge_models=req.judge_models,
                 judge_prompts=req.judge_prompts,
                 result_prompt=req.result_prompt,
+                relevance_prompt=req.relevance_prompt,
                 from_step=req.from_step,
                 cached_stages=cached_stages,
                 run_id=run.run_id,

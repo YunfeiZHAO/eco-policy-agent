@@ -84,6 +84,7 @@ class MultiAgentPipeline:
         judge_models: list[str] | None = None,
         judge_prompts: list[str] | None = None,
         result_prompt: str | None = None,
+        relevance_prompt: str | None = None,
         # Rerun-from-step support
         from_step: int = 0,
         cached_stages: dict[str, Any] | None = None,
@@ -253,11 +254,12 @@ class MultiAgentPipeline:
                 stage_start = time.perf_counter()
                 _track_step(2, "running")
                 relevance_model = self._resolve_model("relevance", global_model, stage_models)
-                relevance_agent = RelevanceAgent(relevance_model)
-                relevance_query = decompose_result.question
-                if decompose_result.explanation:
-                    relevance_query = f"{decompose_result.question}\n\n{decompose_result.explanation}"
-                relevance_result = relevance_agent.evaluate(relevance_query, retrieved_results)
+                relevance_agent = RelevanceAgent(relevance_model, scoring_prompt=relevance_prompt)
+                relevance_result = relevance_agent.evaluate(
+                    question=decompose_result.question,
+                    chunks=retrieved_results,
+                    explanation=decompose_result.explanation or "",
+                )
                 relevance_elapsed = round(time.perf_counter() - stage_start, 4)
                 results["stages"]["relevance"] = {
                     "status": "done",
@@ -272,11 +274,11 @@ class MultiAgentPipeline:
             results["stages"]["resolver"] = {"status": "skipped", "elapsed_seconds": 0, "output": {}}
             resolver_result = {"enriched_context": "", "scope": {}, "exceptions": [], "cross_references": []}
 
-            # Build relevant_chunks from relevance scores (needed by judges and result)
+            # Build relevant_chunks: keep chunks that passed the evidence adjudication (score >= 4)
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
                 idx = chunk_info.get("index", 0)
-                if idx < len(retrieved_results) and chunk_info.get("relevance_score", 0) > 0.3:
+                if idx < len(retrieved_results) and chunk_info.get("judge_passed", False):
                     relevant_chunks.append(retrieved_results[idx])
             if not relevant_chunks:
                 relevant_chunks = retrieved_results[:top_k]

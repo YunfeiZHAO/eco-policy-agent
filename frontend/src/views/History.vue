@@ -193,24 +193,34 @@
                     <span class="stage-icon">🎯</span>
                     <n-text strong style="font-size: 13px">Relevance Agent</n-text>
                     <template v-if="record.workflow_output.stages.relevance.output">
-                      <n-tag :type="record.workflow_output.stages.relevance.output.overall_sufficient ? 'success' : 'warning'" size="small" :bordered="false" style="margin-left: 8px">
-                        {{ record.workflow_output.stages.relevance.output.overall_sufficient ? 'Sufficient' : 'Insufficient' }}
+                      <n-tag
+                        :type="record.workflow_output.stages.relevance.output.overall_sufficient ? 'success' : 'warning'"
+                        size="small" :bordered="false" style="margin-left: 8px"
+                      >
+                        {{ record.workflow_output.stages.relevance.output.overall_sufficient ? 'Evidence Found' : 'No Evidence' }}
                       </n-tag>
-                      <div v-if="record.workflow_output.stages.relevance.output.sufficiency_score != null" style="display: flex; align-items: center; gap: 4px; margin-left: 6px">
-                        <n-progress
-                          type="line" :percentage="Math.round(record.workflow_output.stages.relevance.output.sufficiency_score * 100)"
-                          :border-radius="3" :height="5" :show-indicator="false" style="width: 60px"
-                          :status="record.workflow_output.stages.relevance.output.sufficiency_score >= 0.7 ? 'success' : record.workflow_output.stages.relevance.output.sufficiency_score >= 0.4 ? 'warning' : 'error'"
-                        />
-                        <n-text depth="3" style="font-size: 11px">{{ Math.round(record.workflow_output.stages.relevance.output.sufficiency_score * 100) }}%</n-text>
-                      </div>
+                      <n-text depth="3" style="font-size: 11px; margin-left: 6px">
+                        {{ record.workflow_output.stages.relevance.output.passed_chunks_count ?? 0 }}
+                        /
+                        {{ record.workflow_output.stages.relevance.output.total_chunks_count ?? record.workflow_output.stages.relevance.output.chunks?.length ?? 0 }}
+                        passed
+                      </n-text>
                     </template>
                     <n-tag type="success" size="small" :bordered="false" style="margin-left: auto">Done</n-tag>
                   </div>
-                  <div v-if="record.workflow_output.stages.relevance.output?.overall_reasoning" class="replay-stage-body">
-                    <n-text style="font-size: 12px; line-height: 1.5">
-                      {{ record.workflow_output.stages.relevance.output.overall_reasoning }}
-                    </n-text>
+                  <!-- Per-chunk score summary -->
+                  <div v-if="record.workflow_output.stages.relevance.output?.chunks?.length" class="replay-stage-body">
+                    <n-space :size="4" style="flex-wrap: wrap">
+                      <n-tag
+                        v-for="c in record.workflow_output.stages.relevance.output.chunks"
+                        :key="c.index"
+                        size="small"
+                        :type="c.score >= 4 ? 'success' : c.score >= 3 ? 'warning' : 'error'"
+                        :bordered="false"
+                      >
+                        #{{ c.index }} · {{ c.score }}/5
+                      </n-tag>
+                    </n-space>
                   </div>
                 </div>
                 <div class="stage-connector" />
