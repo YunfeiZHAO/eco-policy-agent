@@ -649,15 +649,15 @@ SYNTHESIS RULES
 
 4. If the validated chunks do not provide sufficient evidence, do not force a positive code.
 
-5. The final code must follow the provided code scheme exactly.
+5. The final code must be the EXACT CODE VALUE from the Code Scheme (the number or key on the left-hand side of the colon, e.g. "0" or "2"), NOT the label text.
 
 ==================================================
 OUTPUT FORMAT
 ==================================================
 
 {
-  "final_answer": "yes/no/limited/unclear",
-  "final_code": "...",
+  "final_answer": "brief narrative verdict (yes/no/limited/unclear)",
+  "final_code": "<EXACT code value from Code Scheme, e.g. '0' or '2' — never use the label text here>",
   "consensus_level": "high/medium/low",
   "synthesis_reasoning": "...",
   "key_supporting_evidence": "...",
@@ -712,10 +712,27 @@ OUTPUT FORMAT
             if isinstance(parsed, dict):
                 if parsed.get("assigned_code") is None and parsed.get("final_code") is not None:
                     parsed["assigned_code"] = parsed.get("final_code")
-                # Always normalize assigned_code to string so the frontend === comparison works
-                # (LLMs often return integer codes; frontend opt.code is always a string)
+                # Normalize assigned_code to string
                 if parsed.get("assigned_code") is not None:
                     parsed["assigned_code"] = str(parsed["assigned_code"])
+                # Safety net: if assigned_code is a label text (e.g. "yes (hard)") rather than
+                # a code value (e.g. "2"), resolve it to the actual code via the coding scheme.
+                if parsed.get("assigned_code") is not None and decompose_result and decompose_result.coding_scheme:
+                    scheme_codes = {opt.code for opt in decompose_result.coding_scheme}
+                    if parsed["assigned_code"] not in scheme_codes:
+                        # Try case-insensitive label match
+                        raw = parsed["assigned_code"].lower().strip()
+                        resolved = next(
+                            (opt.code for opt in decompose_result.coding_scheme
+                             if opt.label.lower().strip() == raw or raw in opt.label.lower()),
+                            None,
+                        )
+                        if resolved is not None:
+                            logger.debug(
+                                "ResultAgent: resolved assigned_code %r → %r via label match",
+                                parsed["assigned_code"], resolved,
+                            )
+                            parsed["assigned_code"] = resolved
                 if parsed.get("answer") is None and parsed.get("final_answer") is not None:
                     parsed["answer"] = parsed.get("final_answer")
                 if parsed.get("code_explanation") is None and parsed.get("synthesis_reasoning") is not None:

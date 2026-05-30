@@ -721,6 +721,24 @@
                           <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
                         </n-text>
                       </div>
+                      <!-- Not sure fallback: shown when assigned_code doesn't match any scheme option -->
+                      <div
+                        v-if="step.output.assigned_code != null && !isCodeInScheme(step.output.assigned_code, decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun?.final_result?.decompose?.coding_scheme || []))"
+                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(240,160,32,0.08); border: 1px solid rgba(240,160,32,0.4)"
+                      >
+                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #d08020">☑</span>
+                        <n-text strong depth="1" style="font-size: 13px">Not sure
+                          <n-text depth="3" style="font-size: 11px; margin-left: 6px">(model returned: {{ step.output.assigned_code }})</n-text>
+                        </n-text>
+                      </div>
+                      <!-- No code assigned at all -->
+                      <div
+                        v-else-if="step.output.assigned_code == null"
+                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(150,150,150,0.08); border: 1px solid rgba(150,150,150,0.25)"
+                      >
+                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #bbb">☑</span>
+                        <n-text depth="3" style="font-size: 13px">Not sure / Unable to determine</n-text>
+                      </div>
                     </div>
                     <!-- Explanation under the checklist -->
                     <div v-if="step.output.code_explanation" style="margin-top: 10px; padding-left: 4px">
@@ -813,7 +831,7 @@
         <n-card v-if="(workflowRun?.final_result?.final_answer || workflowRun?.final_result?.assigned_code != null) && agentMode === 'multi'" title="Final Answer" size="small">
           <div class="final-answer-content">
             <!-- Coding decision — checkbox list -->
-            <div v-if="(decomposeCodingScheme.length || (workflowRun.final_result?.decompose?.coding_scheme || []).length) && workflowRun.final_result.assigned_code != null" style="margin-bottom: 12px">
+            <div v-if="decomposeCodingScheme.length || (workflowRun.final_result?.decompose?.coding_scheme || []).length" style="margin-bottom: 12px">
               <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px">
                 <div
                   v-for="opt in (decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
@@ -834,6 +852,23 @@
                   >
                     <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
                   </n-text>
+                </div>
+                <!-- Not sure fallback -->
+                <div
+                  v-if="workflowRun.final_result.assigned_code != null && !isCodeInScheme(workflowRun.final_result.assigned_code, decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
+                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(240,160,32,0.08); border: 1px solid rgba(240,160,32,0.4)"
+                >
+                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #d08020">☑</span>
+                  <n-text strong depth="1" style="font-size: 13px">Not sure
+                    <n-text depth="3" style="font-size: 11px; margin-left: 6px">(model returned: {{ workflowRun.final_result.assigned_code }})</n-text>
+                  </n-text>
+                </div>
+                <div
+                  v-else-if="workflowRun.final_result.assigned_code == null"
+                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(150,150,150,0.08); border: 1px solid rgba(150,150,150,0.25)"
+                >
+                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #bbb">☑</span>
+                  <n-text depth="3" style="font-size: 13px">Not sure / Unable to determine</n-text>
                 </div>
               </div>
               <div v-if="workflowRun.final_result.code_explanation" style="padding-left: 4px; margin-bottom: 8px">
@@ -1605,6 +1640,11 @@ function formatIssue(issue) {
   return text.length > maxIssueLength ? text.slice(0, maxIssueLength - 1) + '…' : text
 }
 
+function isCodeInScheme(assignedCode, scheme) {
+  if (assignedCode == null) return false
+  return (scheme || []).some(opt => opt.code === assignedCode)
+}
+
 function formatJudgeLabel(judgeType, index) {
   return `Judge Agent ${index + 1}`
 }
@@ -1869,6 +1909,12 @@ async function onRun() {
         if (stepInfo.error) {
           step.error = stepInfo.error
         }
+        // Always sync decompose coding scheme whenever output is available (any status)
+        if (step.id === 'decompose' && stepInfo.output?.coding_scheme?.length) {
+          decomposeCodingScheme.value = stepInfo.output.coding_scheme
+          if (stepInfo.output.question) decomposeQuestion.value = stepInfo.output.question
+          if (stepInfo.output.explanation) decomposeExplanation.value = stepInfo.output.explanation
+        }
         // Log status changes
         if (prevStatus !== stepInfo.status) {
           if (stepInfo.status === 'running') {
@@ -1877,16 +1923,13 @@ async function onRun() {
           } else if (stepInfo.status === 'waiting_confirmation') {
             step.expanded = true
             addLog(`${step.name}: awaiting confirmation`, 'warning')
-            if (step.id === 'decompose' && stepInfo.output) {
-              decomposeQuestion.value = stepInfo.output.question || ''
-              decomposeExplanation.value = stepInfo.output.explanation || ''
-              decomposeCodingScheme.value = stepInfo.output.coding_scheme || []
-            }
           } else if (stepInfo.status === 'done') {
             addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
             if (step.id === 'agent' && agentMode.value === 'single') {
               step.expanded = true
             }
+          } else if (stepInfo.status === 'cached') {
+            addLog(`${step.name}: loaded from cache`)
           } else if (stepInfo.status === 'error') {
             addLog(`${step.name}: error`, 'error')
           } else if (stepInfo.status === 'skipped') {
@@ -2136,6 +2179,12 @@ function onLoadPastWorkflow(record) {
           s.status = 'done'
           s.output = wo.decompose
           s.expanded = false
+          // Populate reactive coding scheme so result-step checkbox comparison works
+          if (wo.decompose.coding_scheme?.length) {
+            decomposeCodingScheme.value = wo.decompose.coding_scheme
+            decomposeQuestion.value = wo.decompose.question || ''
+            decomposeExplanation.value = wo.decompose.explanation || ''
+          }
         }
         return
       }
@@ -2218,6 +2267,12 @@ async function rerunFromStep(stepId) {
         step.output = formatStageOutput(step.id, { status: stepInfo.status, output: stepInfo.output, elapsed_seconds: stepInfo.elapsed_seconds })
       }
       if (stepInfo.error) step.error = stepInfo.error
+      // Always sync decompose coding scheme whenever output is available
+      if (step.id === 'decompose' && stepInfo.output?.coding_scheme?.length) {
+        decomposeCodingScheme.value = stepInfo.output.coding_scheme
+        if (stepInfo.output.question) decomposeQuestion.value = stepInfo.output.question
+        if (stepInfo.output.explanation) decomposeExplanation.value = stepInfo.output.explanation
+      }
       if (prevStatus !== stepInfo.status) {
         if (stepInfo.status === 'running') { step.expanded = true; addLog(`${step.name}: started`) }
         else if (stepInfo.status === 'cached') { addLog(`${step.name}: loaded from cache`) }
