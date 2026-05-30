@@ -84,6 +84,9 @@ class MultiAgentPipeline:
         judge_models: list[str] | None = None,
         judge_prompts: list[str] | None = None,
         result_prompt: str | None = None,
+        # Rerun-from-step support
+        from_step: int = 0,
+        cached_stages: dict[str, Any] | None = None,
         # Run tracking (optional - for step-by-step status)
         run_id: str | None = None,
         db_id: str | None = None,
@@ -92,6 +95,10 @@ class MultiAgentPipeline:
         Run the full multi-agent pipeline.
 
         Returns results from all stages with timing and status information.
+
+        Pass from_step > 0 together with cached_stages (a dict matching the
+        workflow_output["stages"] format) to skip earlier steps and resume from
+        a specific stage, reusing the outputs of all preceding stages.
         """
         from schema_to_workforce.backend.deps import (
             update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run)
@@ -99,7 +106,17 @@ class MultiAgentPipeline:
         def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
             if run_id:
                 update_step_status(run_id, step_num, status, elapsed, output, error)
-        results = {
+
+        def _load_cached(stage_name: str) -> dict:
+            """Extract the output dict from a cached stage entry."""
+            stage = (cached_stages or {}).get(stage_name, {})
+            return stage.get("output", stage)
+
+        def _cached_elapsed(stage_name: str) -> float:
+            stage = (cached_stages or {}).get(stage_name, {})
+            return float(stage.get("elapsed_seconds", 0.0))
+
+        results: dict[str, Any] = {
             "query": query,
             "stages": {},
             "elapsed_seconds": 0.0,
@@ -109,73 +126,104 @@ class MultiAgentPipeline:
         total_start = time.perf_counter()
 
         try:
+            # ----------------------------------------------------------------
             # Stage 0: Decompose Agent
-            stage_start = time.perf_counter()
-            _track_step(0, "running")
-            decompose_model = self._resolve_model("decompose", global_model, stage_models)
-            decompose_agent = DecomposeAgent(decompose_model)
-            decompose_result = decompose_agent.decompose(query)
-            decompose_elapsed = round(time.perf_counter() - stage_start, 4)
-            _track_step(0, "waiting_confirmation", decompose_elapsed, decompose_result.model_dump())
+            # ----------------------------------------------------------------
+            if from_step > 0 and cached_stages and "decompose" in cached_stages:
+                cached_out = _load_cached("decompose")
+                decompose_result = DecomposeResult(
+                    question=cached_out.get("question", ""),
+                    explanation=cached_out.get("explanation", ""),
+                    coding_scheme=[
+                        CodingOption(code=str(o.get("code", "")), label=str(o.get("label", "")))
+                        for o in cached_out.get("coding_scheme", [])
+                        if isinstance(o, dict)
+                    ],
+                )
+                _track_step(0, "cached", _cached_elapsed("decompose"), cached_out)
+                results["stages"]["decompose"] = {
+                    "status": "cached",
+                    "elapsed_seconds": _cached_elapsed("decompose"),
+                    "output": cached_out,
+                }
+                results["decompose"] = cached_out
+            else:
+                stage_start = time.perf_counter()
+                _track_step(0, "running")
+                decompose_model = self._resolve_model("decompose", global_model, stage_models)
+                decompose_agent = DecomposeAgent(decompose_model)
+                decompose_result = decompose_agent.decompose(query)
+                decompose_elapsed = round(time.perf_counter() - stage_start, 4)
+                _track_step(0, "waiting_confirmation", decompose_elapsed, decompose_result.model_dump())
 
-            # Pause until user confirms (timeout 300s → proceed with original result)
-            if run_id:
-                active_run = get_workflow_run(run_id)
-                if active_run:
-                    active_run.confirm_event.wait(timeout=300)
-                    if active_run.decompose_override:
-                        override = active_run.decompose_override
-                        decompose_result = DecomposeResult(
-                            question=override.get("question", decompose_result.question),
-                            explanation=override.get("explanation", decompose_result.explanation),
-                            coding_scheme=[
-                                CodingOption(code=str(o.get("code", "")), label=str(o.get("label", "")))
-                                for o in override.get("coding_scheme", [])
-                                if isinstance(o, dict)
-                            ],
-                        )
+                # Pause until user confirms (timeout 300s → proceed with original result)
+                if run_id:
+                    active_run = get_workflow_run(run_id)
+                    if active_run:
+                        active_run.confirm_event.wait(timeout=300)
+                        if active_run.decompose_override:
+                            override = active_run.decompose_override
+                            decompose_result = DecomposeResult(
+                                question=override.get("question", decompose_result.question),
+                                explanation=override.get("explanation", decompose_result.explanation),
+                                coding_scheme=[
+                                    CodingOption(code=str(o.get("code", "")), label=str(o.get("label", "")))
+                                    for o in override.get("coding_scheme", [])
+                                    if isinstance(o, dict)
+                                ],
+                            )
 
-            _track_step(0, "done", decompose_elapsed, decompose_result.model_dump())
-            results["decompose"] = decompose_result.model_dump()
+                _track_step(0, "done", decompose_elapsed, decompose_result.model_dump())
+                results["stages"]["decompose"] = {
+                    "status": "done",
+                    "elapsed_seconds": decompose_elapsed,
+                    "output": decompose_result.model_dump(),
+                }
+                results["decompose"] = decompose_result.model_dump()
 
-            # Stage 1: Retriever — use the decomposed question
-            stage_start = time.perf_counter()
-            _track_step(1, "running")
-            retriever_query = decompose_result.question or query
-            self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
+            # ----------------------------------------------------------------
+            # Stage 1: Retriever
+            # ----------------------------------------------------------------
+            if from_step > 1 and cached_stages and "retriever" in cached_stages:
+                cached_out = _load_cached("retriever")
+                retrieved_results = cached_out.get("results", [])
+                retriever_elapsed = _cached_elapsed("retriever")
+                results["stages"]["retriever"] = {
+                    "status": "cached",
+                    "elapsed_seconds": retriever_elapsed,
+                    "output": cached_out,
+                }
+                _track_step(1, "cached", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
+            else:
+                stage_start = time.perf_counter()
+                _track_step(1, "running")
+                retriever_query = decompose_result.question or query
+                self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
 
-            # Build query kwargs
-            query_kwargs = {
-                "top_k": top_k,
-                "method": method,
-            }
-            if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
-                query_kwargs["bypass_cache"] = bypass_cache
-                query_kwargs["hybrid_alpha"] = hybrid_alpha
-                if use_reranking is not None:
-                    query_kwargs["use_rerank"] = use_reranking
-                if use_query_expansion is not None:
-                    query_kwargs["use_expansion"] = use_query_expansion
+                query_kwargs: dict[str, Any] = {"top_k": top_k, "method": method}
+                if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
+                    query_kwargs["bypass_cache"] = bypass_cache
+                    query_kwargs["hybrid_alpha"] = hybrid_alpha
+                    if use_reranking is not None:
+                        query_kwargs["use_rerank"] = use_reranking
+                    if use_query_expansion is not None:
+                        query_kwargs["use_expansion"] = use_query_expansion
 
-            retrieved_results = self.rag_pipeline.query(retriever_query, **query_kwargs)
+                retrieved_results = self.rag_pipeline.query(retriever_query, **query_kwargs)
 
-            # Apply score threshold
-            if score_threshold > 0:
-                retrieved_results = [
-                    r for r in retrieved_results
-                    if r.get("combined_score", r.get("score", 0)) >= score_threshold
-                ]
+                if score_threshold > 0:
+                    retrieved_results = [
+                        r for r in retrieved_results
+                        if r.get("combined_score", r.get("score", 0)) >= score_threshold
+                    ]
 
-            retriever_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["retriever"] = {
-                "status": "done",
-                "elapsed_seconds": retriever_elapsed,
-                "output": {
-                    "num_results": len(retrieved_results),
-                    "results": retrieved_results,
-                },
-            }
-            _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
+                retriever_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["retriever"] = {
+                    "status": "done",
+                    "elapsed_seconds": retriever_elapsed,
+                    "output": {"num_results": len(retrieved_results), "results": retrieved_results},
+                }
+                _track_step(1, "done", retriever_elapsed, {"num_results": len(retrieved_results), "results": retrieved_results})
 
             if not retrieved_results:
                 results["stages"]["relevance"] = {"status": "skipped", "output": {"reason": "No results"}}
@@ -189,30 +237,42 @@ class MultiAgentPipeline:
                     complete_workflow_run(run_id, results)
                 return results
 
-            # Stage 2: Relevance Agent — use decomposed question + explanation for richer evaluation
-            stage_start = time.perf_counter()
-            _track_step(2, "running")
-            relevance_model = self._resolve_model("relevance", global_model, stage_models)
-            relevance_agent = RelevanceAgent(relevance_model)
-            relevance_query = decompose_result.question
-            if decompose_result.explanation:
-                relevance_query = f"{decompose_result.question}\n\n{decompose_result.explanation}"
-            relevance_result = relevance_agent.evaluate(relevance_query, retrieved_results)
-            relevance_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["relevance"] = {
-                "status": "done",
-                "elapsed_seconds": relevance_elapsed,
-                "output": relevance_result,
-                "model": relevance_model,
-            }
-            _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
+            # ----------------------------------------------------------------
+            # Stage 2: Relevance Agent
+            # ----------------------------------------------------------------
+            if from_step > 2 and cached_stages and "relevance" in cached_stages:
+                relevance_result = _load_cached("relevance")
+                relevance_elapsed = _cached_elapsed("relevance")
+                results["stages"]["relevance"] = {
+                    "status": "cached",
+                    "elapsed_seconds": relevance_elapsed,
+                    "output": relevance_result,
+                }
+                _track_step(2, "cached", relevance_elapsed, relevance_result)
+            else:
+                stage_start = time.perf_counter()
+                _track_step(2, "running")
+                relevance_model = self._resolve_model("relevance", global_model, stage_models)
+                relevance_agent = RelevanceAgent(relevance_model)
+                relevance_query = decompose_result.question
+                if decompose_result.explanation:
+                    relevance_query = f"{decompose_result.question}\n\n{decompose_result.explanation}"
+                relevance_result = relevance_agent.evaluate(relevance_query, retrieved_results)
+                relevance_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["relevance"] = {
+                    "status": "done",
+                    "elapsed_seconds": relevance_elapsed,
+                    "output": relevance_result,
+                    "model": relevance_model,
+                }
+                _track_step(2, "done", relevance_elapsed, {**relevance_result, "_model": relevance_model})
 
-            # Stage 3: Scope & Context Resolver — skipped (reserved for future use)
+            # Stage 3: Scope & Context Resolver — always skipped (reserved for future use)
             _track_step(3, "skipped")
             results["stages"]["resolver"] = {"status": "skipped", "elapsed_seconds": 0, "output": {}}
             resolver_result = {"enriched_context": "", "scope": {}, "exceptions": [], "cross_references": []}
 
-            # Build relevant_chunks from relevance scores for downstream stages
+            # Build relevant_chunks from relevance scores (needed by judges and result)
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
                 idx = chunk_info.get("index", 0)
@@ -221,9 +281,9 @@ class MultiAgentPipeline:
             if not relevant_chunks:
                 relevant_chunks = retrieved_results[:top_k]
 
-            # Stage 4: Judge Agents (dynamic count, configurable models)
-            stage_start = time.perf_counter()
-            _track_step(4, "running")
+            # ----------------------------------------------------------------
+            # Stage 4: Judge Agents
+            # ----------------------------------------------------------------
             judge_context = {
                 "chunks": relevant_chunks,
                 "relevance": relevance_result,
@@ -231,44 +291,68 @@ class MultiAgentPipeline:
                 "decompose": decompose_result.model_dump(),
             }
 
-            judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
-            judge_results = []
-            judge_models_used: list[str] = []
+            if from_step > 4 and cached_stages and "judges" in cached_stages:
+                judges_stage = cached_stages["judges"]
+                judge_results = judges_stage.get("output", [])
+                if not isinstance(judge_results, list):
+                    judge_results = []
+                judges_elapsed = float(judges_stage.get("elapsed_seconds", 0.0))
+                judge_models_cached = judges_stage.get("model", [])
+                results["stages"]["judges"] = {
+                    "status": "cached",
+                    "elapsed_seconds": judges_elapsed,
+                    "output": judge_results,
+                    "model": judge_models_cached,
+                    "num_judges": len(judge_results),
+                }
+                _track_step(4, "cached", judges_elapsed, {
+                    "output": judge_results,
+                    "models": judge_models_cached,
+                    "num_judges": len(judge_results),
+                })
+            else:
+                stage_start = time.perf_counter()
+                _track_step(4, "running")
+                judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
+                judge_results = []
+                judge_models_used: list[str] = []
 
-            for i in range(num_judges):
-                judge_type = judge_types[i % len(judge_types)]
-                if judge_models and i < len(judge_models) and judge_models[i]:
-                    judge_model = judge_models[i]
-                else:
-                    judge_model = self._resolve_model("judges", global_model, stage_models)
+                for i in range(num_judges):
+                    judge_type = judge_types[i % len(judge_types)]
+                    if judge_models and i < len(judge_models) and judge_models[i]:
+                        judge_model = judge_models[i]
+                    else:
+                        judge_model = self._resolve_model("judges", global_model, stage_models)
 
-                judge_models_used.append(judge_model)
-                judge_prompt = judge_prompts[i] if judge_prompts and i < len(judge_prompts) else None
-                judge_agent = JudgeAgent(judge_type, judge_model, prompt_override=judge_prompt)
-                judge_query = decompose_result.question or query
-                judge_result = judge_agent.evaluate(judge_query, judge_context, resolver_result, decompose_result)
-                judge_results.append({
-                    **judge_result,
-                    "judge_type": judge_result.get("judge_type", judge_type),
-                    "model": judge_model,
-                    "index": i,
+                    judge_models_used.append(judge_model)
+                    judge_prompt = judge_prompts[i] if judge_prompts and i < len(judge_prompts) else None
+                    judge_agent = JudgeAgent(judge_type, judge_model, prompt_override=judge_prompt)
+                    judge_query = decompose_result.question or query
+                    judge_result = judge_agent.evaluate(judge_query, judge_context, resolver_result, decompose_result)
+                    judge_results.append({
+                        **judge_result,
+                        "judge_type": judge_result.get("judge_type", judge_type),
+                        "model": judge_model,
+                        "index": i,
+                    })
+
+                judges_elapsed = round(time.perf_counter() - stage_start, 4)
+                results["stages"]["judges"] = {
+                    "status": "done",
+                    "elapsed_seconds": judges_elapsed,
+                    "output": judge_results,
+                    "model": judge_models_used,
+                    "num_judges": num_judges,
+                }
+                _track_step(4, "done", judges_elapsed, {
+                    "output": judge_results,
+                    "models": judge_models_used,
+                    "num_judges": num_judges,
                 })
 
-            judges_elapsed = round(time.perf_counter() - stage_start, 4)
-            results["stages"]["judges"] = {
-                "status": "done",
-                "elapsed_seconds": judges_elapsed,
-                "output": judge_results,
-                "model": judge_models_used,
-                "num_judges": num_judges,
-            }
-            _track_step(4, "done", judges_elapsed, {
-                "output": judge_results,
-                "models": judge_models_used,
-                "num_judges": num_judges,
-            })
-
-            # Stage 5: Result Agent (create with configured model)
+            # ----------------------------------------------------------------
+            # Stage 5: Result Agent — always re-executed
+            # ----------------------------------------------------------------
             stage_start = time.perf_counter()
             _track_step(5, "running")
             result_model = self._resolve_model("result", global_model, stage_models)

@@ -157,6 +157,17 @@
                 <n-text depth="3" style="font-size: 11px; min-width: 40px; text-align: right">
                   {{ step.elapsed != null ? `${step.elapsed}s` : '--' }}
                 </n-text>
+                <!-- Rerun from here -->
+                <n-button
+                  v-if="RERUNABLE_STEP_IDS.has(step.id) && (step.status === 'done' || step.status === 'cached') && !running && agentMode === 'multi' && (replayRecord !== null || (hasRun && workflowRun?.run_id))"
+                  size="tiny"
+                  secondary
+                  type="primary"
+                  style="flex-shrink: 0"
+                  @click.stop="rerunFromStep(step.id)"
+                >
+                  ↻ Rerun
+                </n-button>
                 <!-- Expand toggle -->
                 <n-text depth="3" style="font-size: 14px; width: 16px; text-align: center">
                   {{ step.expanded ? '▾' : '▸' }}
@@ -592,11 +603,8 @@
                 <!-- Relevance agent output -->
                 <template v-else-if="step.id === 'relevance' && step.output">
                   <!-- Overall verdict row -->
-                  <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap">
-                    <n-tag
-                      size="small"
-                      :type="step.output.overall_sufficient ? 'success' : 'warning'"
-                    >
+                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap">
+                    <n-tag size="small" :type="step.output.overall_sufficient ? 'success' : 'warning'">
                       {{ step.output.overall_sufficient ? 'Sufficient' : 'Insufficient' }}
                     </n-tag>
                     <n-tag
@@ -612,58 +620,67 @@
                       <n-progress
                         type="line"
                         :percentage="Math.round(step.output.sufficiency_score * 100)"
-                        :border-radius="4"
-                        :height="6"
-                        :show-indicator="false"
-                        style="flex: 1"
+                        :border-radius="4" :height="6" :show-indicator="false" style="flex: 1"
                         :status="step.output.sufficiency_score >= 0.7 ? 'success' : step.output.sufficiency_score >= 0.4 ? 'warning' : 'error'"
                       />
-                      <n-text depth="3" style="font-size: 11px; width: 30px; text-align: right">
-                        {{ Math.round(step.output.sufficiency_score * 100) }}%
-                      </n-text>
+                      <n-text depth="3" style="font-size: 11px; width: 30px; text-align: right">{{ Math.round(step.output.sufficiency_score * 100) }}%</n-text>
                     </div>
                     <n-tag v-if="step.output._model" size="tiny" :bordered="false">{{ step.output._model }}</n-tag>
                   </div>
-                  <!-- Per-chunk scores -->
+                  <!-- Overall reasoning -->
+                  <div v-if="step.output.overall_reasoning" style="margin-bottom: 10px; padding: 6px 10px; border-radius: 4px; background: var(--n-color-embedded)">
+                    <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 2px">Summary</n-text>
+                    <n-text style="font-size: 12px; line-height: 1.5">{{ step.output.overall_reasoning }}</n-text>
+                  </div>
+                  <!-- Per-chunk detail cards -->
                   <n-space v-if="step.output.chunks?.length" vertical :size="6">
                     <div
                       v-for="c in step.output.chunks"
                       :key="c.index"
-                      style="display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 4px; background: var(--n-color-embedded)"
+                      style="border-radius: 6px; border: 1px solid var(--n-border-color); overflow: hidden"
                     >
-                      <div style="display: flex; align-items: center; gap: 8px">
-                        <n-text strong style="font-size: 12px; width: 60px; flex-shrink: 0">Chunk {{ c.index }}</n-text>
-                        <div style="display: flex; align-items: center; gap: 4px; flex: 1">
-                          <n-text depth="3" style="font-size: 11px; white-space: nowrap">Rel</n-text>
+                      <!-- Chunk header: index + source + score bars -->
+                      <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--n-color-embedded); flex-wrap: wrap">
+                        <n-tag size="tiny" :bordered="false"
+                          :type="(c.relevance_score ?? 0) >= 0.7 ? 'success' : (c.relevance_score ?? 0) >= 0.4 ? 'warning' : 'error'"
+                          style="flex-shrink: 0; font-variant-numeric: tabular-nums"
+                        >
+                          #{{ c.index }}
+                        </n-tag>
+                        <n-text depth="2" style="font-size: 11px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis" :title="c.source">
+                          {{ c.source ?? 'Unknown' }}
+                        </n-text>
+                        <!-- Relevance bar -->
+                        <div style="display: flex; align-items: center; gap: 4px; width: 110px; flex-shrink: 0">
+                          <n-text depth="3" style="font-size: 10px; width: 22px">Rel</n-text>
                           <n-progress
-                            type="line"
-                            :percentage="Math.round((c.relevance_score ?? 0) * 100)"
-                            :border-radius="4"
-                            :height="5"
-                            :show-indicator="false"
-                            style="flex: 1"
+                            type="line" :percentage="Math.round((c.relevance_score ?? 0) * 100)"
+                            :border-radius="3" :height="5" :show-indicator="false" style="flex: 1"
                             :status="(c.relevance_score ?? 0) >= 0.7 ? 'success' : (c.relevance_score ?? 0) >= 0.4 ? 'warning' : 'error'"
                           />
-                          <n-text depth="3" style="font-size: 11px; width: 26px; text-align: right">{{ Math.round((c.relevance_score ?? 0) * 100) }}%</n-text>
+                          <n-text depth="3" style="font-size: 10px; width: 26px; text-align: right">{{ Math.round((c.relevance_score ?? 0) * 100) }}%</n-text>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 4px; flex: 1">
-                          <n-text depth="3" style="font-size: 11px; white-space: nowrap">Suf</n-text>
+                        <!-- Sufficiency bar -->
+                        <div style="display: flex; align-items: center; gap: 4px; width: 110px; flex-shrink: 0">
+                          <n-text depth="3" style="font-size: 10px; width: 22px">Suf</n-text>
                           <n-progress
-                            type="line"
-                            :percentage="Math.round((c.sufficiency_score ?? 0) * 100)"
-                            :border-radius="4"
-                            :height="5"
-                            :show-indicator="false"
-                            style="flex: 1"
+                            type="line" :percentage="Math.round((c.sufficiency_score ?? 0) * 100)"
+                            :border-radius="3" :height="5" :show-indicator="false" style="flex: 1"
                             :status="(c.sufficiency_score ?? 0) >= 0.7 ? 'success' : (c.sufficiency_score ?? 0) >= 0.4 ? 'warning' : 'error'"
                           />
-                          <n-text depth="3" style="font-size: 11px; width: 26px; text-align: right">{{ Math.round((c.sufficiency_score ?? 0) * 100) }}%</n-text>
+                          <n-text depth="3" style="font-size: 10px; width: 26px; text-align: right">{{ Math.round((c.sufficiency_score ?? 0) * 100) }}%</n-text>
                         </div>
                       </div>
-                      <div v-if="c.key_points?.length" style="display: flex; flex-wrap: wrap; gap: 4px; padding-left: 68px">
-                        <n-tag v-for="(pt, pi) in c.key_points" :key="pi" size="tiny" :bordered="false" type="info">
-                          {{ pt }}
-                        </n-tag>
+                      <!-- Chunk body: reasoning + key points -->
+                      <div style="padding: 8px 10px">
+                        <n-text v-if="c.reasoning" style="font-size: 12px; line-height: 1.55; display: block; margin-bottom: 6px">
+                          {{ c.reasoning }}
+                        </n-text>
+                        <div v-if="c.key_points?.length" style="display: flex; flex-wrap: wrap; gap: 4px">
+                          <n-tag v-for="(pt, pi) in c.key_points" :key="pi" size="tiny" :bordered="false" type="info">
+                            {{ pt }}
+                          </n-tag>
+                        </div>
                       </div>
                     </div>
                   </n-space>
@@ -703,6 +720,24 @@
                         >
                           <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
                         </n-text>
+                      </div>
+                      <!-- Not sure fallback: shown when assigned_code doesn't match any scheme option -->
+                      <div
+                        v-if="step.output.assigned_code != null && !isCodeInScheme(step.output.assigned_code, decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun?.final_result?.decompose?.coding_scheme || []))"
+                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(240,160,32,0.08); border: 1px solid rgba(240,160,32,0.4)"
+                      >
+                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #d08020">☑</span>
+                        <n-text strong depth="1" style="font-size: 13px">Not sure
+                          <n-text depth="3" style="font-size: 11px; margin-left: 6px">(model returned: {{ step.output.assigned_code }})</n-text>
+                        </n-text>
+                      </div>
+                      <!-- No code assigned at all -->
+                      <div
+                        v-else-if="step.output.assigned_code == null"
+                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(150,150,150,0.08); border: 1px solid rgba(150,150,150,0.25)"
+                      >
+                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #bbb">☑</span>
+                        <n-text depth="3" style="font-size: 13px">Not sure / Unable to determine</n-text>
                       </div>
                     </div>
                     <!-- Explanation under the checklist -->
@@ -784,6 +819,7 @@
                 </n-divider>
                 <n-alert type="error" size="small">{{ step.error }}</n-alert>
               </template>
+
             </div>
           </n-card>
         </div>
@@ -795,7 +831,7 @@
         <n-card v-if="(workflowRun?.final_result?.final_answer || workflowRun?.final_result?.assigned_code != null) && agentMode === 'multi'" title="Final Answer" size="small">
           <div class="final-answer-content">
             <!-- Coding decision — checkbox list -->
-            <div v-if="(decomposeCodingScheme.length || (workflowRun.final_result?.decompose?.coding_scheme || []).length) && workflowRun.final_result.assigned_code != null" style="margin-bottom: 12px">
+            <div v-if="decomposeCodingScheme.length || (workflowRun.final_result?.decompose?.coding_scheme || []).length" style="margin-bottom: 12px">
               <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px">
                 <div
                   v-for="opt in (decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
@@ -816,6 +852,23 @@
                   >
                     <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
                   </n-text>
+                </div>
+                <!-- Not sure fallback -->
+                <div
+                  v-if="workflowRun.final_result.assigned_code != null && !isCodeInScheme(workflowRun.final_result.assigned_code, decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
+                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(240,160,32,0.08); border: 1px solid rgba(240,160,32,0.4)"
+                >
+                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #d08020">☑</span>
+                  <n-text strong depth="1" style="font-size: 13px">Not sure
+                    <n-text depth="3" style="font-size: 11px; margin-left: 6px">(model returned: {{ workflowRun.final_result.assigned_code }})</n-text>
+                  </n-text>
+                </div>
+                <div
+                  v-else-if="workflowRun.final_result.assigned_code == null"
+                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(150,150,150,0.08); border: 1px solid rgba(150,150,150,0.25)"
+                >
+                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #bbb">☑</span>
+                  <n-text depth="3" style="font-size: 13px">Not sure / Unable to determine</n-text>
                 </div>
               </div>
               <div v-if="workflowRun.final_result.code_explanation" style="padding-left: 4px; margin-bottom: 8px">
@@ -975,7 +1028,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose, startSingleAgent, getSingleAgentRunStatus, confirmSingleAgentDecompose, confirmSingleAgentRetrieval } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, rerunWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose, startSingleAgent, getSingleAgentRunStatus, confirmSingleAgentDecompose, confirmSingleAgentRetrieval } from '../api.js'
 import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
@@ -1493,19 +1546,19 @@ const isReplayMode = computed(() => replayRecord.value !== null)
 
 // Init
 onMounted(async () => {
-  try {
-    const f = await getFeatures(props.id)
+  // Fire features fetch in the background — never blocks model loading
+  getFeatures(props.id).then(f => {
     features.value = f
     if (f.enhanced) {
       useReranking.value = f.use_reranking
       useExpansion.value = f.use_query_expansion
     }
-  } catch (e) {
+  }).catch(e => {
     initError.value = `Failed to load pipeline features: ${e.message}`
-  }
+  })
 
+  // Load models and database config immediately without waiting for features
   try {
-    // Load models and database config in parallel
     const [m, dbInfo] = await Promise.all([
       getModels(),
       props.id ? getDatabase(props.id).catch(() => null) : Promise.resolve(null)
@@ -1559,12 +1612,12 @@ onUnmounted(() => {
 
 // Helpers
 function statusTagType(status) {
-  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning', waiting: 'warning', waiting_confirmation: 'warning' }
+  const map = { pending: 'default', running: 'info', done: 'success', cached: 'default', error: 'error', skipped: 'warning', waiting: 'warning', waiting_confirmation: 'warning' }
   return map[status] || 'default'
 }
 
 function statusLabel(status) {
-  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input', waiting_confirmation: 'Awaiting Confirmation' }
+  const map = { pending: 'Pending', running: 'Running', done: 'Done', cached: 'Cached', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input', waiting_confirmation: 'Awaiting Confirmation' }
   return map[status] || status
 }
 
@@ -1585,6 +1638,11 @@ const maxIssueLength = 240
 function formatIssue(issue) {
   const text = typeof issue === 'string' ? issue : JSON.stringify(issue)
   return text.length > maxIssueLength ? text.slice(0, maxIssueLength - 1) + '…' : text
+}
+
+function isCodeInScheme(assignedCode, scheme) {
+  if (assignedCode == null) return false
+  return (scheme || []).some(opt => opt.code === assignedCode)
 }
 
 function formatJudgeLabel(judgeType, index) {
@@ -1851,6 +1909,12 @@ async function onRun() {
         if (stepInfo.error) {
           step.error = stepInfo.error
         }
+        // Always sync decompose coding scheme whenever output is available (any status)
+        if (step.id === 'decompose' && stepInfo.output?.coding_scheme?.length) {
+          decomposeCodingScheme.value = stepInfo.output.coding_scheme
+          if (stepInfo.output.question) decomposeQuestion.value = stepInfo.output.question
+          if (stepInfo.output.explanation) decomposeExplanation.value = stepInfo.output.explanation
+        }
         // Log status changes
         if (prevStatus !== stepInfo.status) {
           if (stepInfo.status === 'running') {
@@ -1859,16 +1923,13 @@ async function onRun() {
           } else if (stepInfo.status === 'waiting_confirmation') {
             step.expanded = true
             addLog(`${step.name}: awaiting confirmation`, 'warning')
-            if (step.id === 'decompose' && stepInfo.output) {
-              decomposeQuestion.value = stepInfo.output.question || ''
-              decomposeExplanation.value = stepInfo.output.explanation || ''
-              decomposeCodingScheme.value = stepInfo.output.coding_scheme || []
-            }
           } else if (stepInfo.status === 'done') {
             addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success')
             if (step.id === 'agent' && agentMode.value === 'single') {
               step.expanded = true
             }
+          } else if (stepInfo.status === 'cached') {
+            addLog(`${step.name}: loaded from cache`)
           } else if (stepInfo.status === 'error') {
             addLog(`${step.name}: error`, 'error')
           } else if (stepInfo.status === 'skipped') {
@@ -1887,8 +1948,8 @@ async function onRun() {
       .then(status => {
         if (!status || cancelled.value) return
         updateStepsFromStatus(status)
-        // Check if all steps are done/error/skipped
-        const allDone = steps.value.every(s => ['done', 'error', 'skipped'].includes(s.status))
+        // Check if all steps are done/error/skipped/cached
+        const allDone = steps.value.every(s => ['done', 'error', 'skipped', 'cached'].includes(s.status))
         if (allDone && pollTimer) {
           clearInterval(pollTimer)
           pollTimer = null
@@ -2015,6 +2076,9 @@ function formatStageOutput(stepId, stage) {
       method: searchMethod.value,
     }
   }
+  if (stepId === 'relevance') {
+    return data  // pass-through: {overall_sufficient, sufficiency_score, overall_reasoning, chunks, recommendation}
+  }
   if (stepId === 'judges') {
     if (Array.isArray(data)) {
       return { judges: data, models: stage.model || [], num_judges: data.length }
@@ -2115,6 +2179,12 @@ function onLoadPastWorkflow(record) {
           s.status = 'done'
           s.output = wo.decompose
           s.expanded = false
+          // Populate reactive coding scheme so result-step checkbox comparison works
+          if (wo.decompose.coding_scheme?.length) {
+            decomposeCodingScheme.value = wo.decompose.coding_scheme
+            decomposeQuestion.value = wo.decompose.question || ''
+            decomposeExplanation.value = wo.decompose.explanation || ''
+          }
         }
         return
       }
@@ -2140,6 +2210,143 @@ function onLoadPastWorkflow(record) {
 function onExitReplay() {
   replayRecord.value = null
   onReset()
+}
+
+const STEP_ID_TO_NUM = { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5 }
+const RERUNABLE_STEP_IDS = new Set(['retriever', 'relevance', 'judges', 'result'])
+
+async function rerunFromStep(stepId) {
+  const fromStep = STEP_ID_TO_NUM[stepId]
+  if (fromStep == null) return
+
+  const sourceRunId = replayRecord.value
+    ? replayRecord.value.query_id
+    : workflowRun.value?.run_id
+
+  if (!sourceRunId) return
+
+  // Exit replay mode and set up a fresh live run
+  replayRecord.value = null
+  running.value = true
+  hasRun.value = true
+  cancelled.value = false
+  workflowRun.value = null
+  logs.value = []
+  addLog(`Rerunning from step: ${stepId}`)
+
+  // Mark steps before fromStep as 'cached', steps at/after as 'pending'
+  steps.value.forEach(s => {
+    const n = STEP_ID_TO_NUM[s.id] ?? -1
+    if (n >= 0 && n < fromStep) {
+      s.status = 'cached'
+    } else if (n >= fromStep) {
+      s.status = 'pending'
+      s.elapsed = null
+      s.output = null
+      s.error = null
+    }
+  })
+  validationRating.value = 0
+  validationComment.value = ''
+  validationSubmitted.value = false
+  validationError.value = ''
+  workflowName.value = ''
+  workflowSaved.value = false
+
+  const stepIdToNum = { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
+
+  function updateStepsFromStatus(status) {
+    if (!status) return
+    for (const step of activeSteps.value) {
+      const stepInfo = status.steps?.[stepIdToNum[step.id]]
+      if (!stepInfo) continue
+      const prevStatus = step.status
+      step.status = stepInfo.status
+      step.elapsed = stepInfo.elapsed_seconds
+      if (stepInfo.output) {
+        step.output = formatStageOutput(step.id, { status: stepInfo.status, output: stepInfo.output, elapsed_seconds: stepInfo.elapsed_seconds })
+      }
+      if (stepInfo.error) step.error = stepInfo.error
+      // Always sync decompose coding scheme whenever output is available
+      if (step.id === 'decompose' && stepInfo.output?.coding_scheme?.length) {
+        decomposeCodingScheme.value = stepInfo.output.coding_scheme
+        if (stepInfo.output.question) decomposeQuestion.value = stepInfo.output.question
+        if (stepInfo.output.explanation) decomposeExplanation.value = stepInfo.output.explanation
+      }
+      if (prevStatus !== stepInfo.status) {
+        if (stepInfo.status === 'running') { step.expanded = true; addLog(`${step.name}: started`) }
+        else if (stepInfo.status === 'cached') { addLog(`${step.name}: loaded from cache`) }
+        else if (stepInfo.status === 'done') { addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success') }
+        else if (stepInfo.status === 'error') { addLog(`${step.name}: error`, 'error') }
+        else if (stepInfo.status === 'skipped') { addLog(`${step.name}: skipped`, 'warning') }
+      }
+    }
+  }
+
+  try {
+    const data = {
+      query: query.value,
+      method: searchMethod.value,
+      top_k: topK.value,
+      hybrid_alpha: hybridAlpha.value,
+      score_threshold: scoreThreshold.value,
+      bypass_cache: bypassCache.value,
+      use_reranking: features.value.enhanced ? useReranking.value : null,
+      use_query_expansion: features.value.enhanced ? useExpansion.value : null,
+      global_model: globalModel.value || null,
+      stage_models: Object.fromEntries(Object.entries(stageModels.value).filter(([_, v]) => v !== null)),
+      num_judges: numJudges.value,
+      judge_models: judgeModels.value.filter(m => m !== null),
+      judge_prompts: Array.from({ length: numJudges.value }, (_, index) => {
+        const slotId = `judge_${index + 1}`
+        return currentAgentPrompts.value[slotId] || DEFAULT_AGENT_PROMPT_DEFS[slotId]?.prompt || null
+      }),
+      result_prompt: currentAgentPrompts.value.result || DEFAULT_AGENT_PROMPT_DEFS.result.prompt,
+      source_run_id: sourceRunId,
+      from_step: fromStep,
+    }
+
+    const startResult = await rerunWorkflow(props.id, data)
+    currentRunId.value = startResult.run_id
+    addLog(`Rerun started (run: ${startResult.run_id}, from step ${fromStep})`)
+
+    function pollRerun() {
+      if (!currentRunId.value || cancelled.value) return
+      getWorkflowRunStatus(props.id, currentRunId.value)
+        .then(status => { if (status && !cancelled.value) updateStepsFromStatus(status) })
+        .catch(() => {})
+    }
+    pollRerun()
+    pollTimer = setInterval(pollRerun, pollInterval.value * 1000)
+
+    let waitCount = 0
+    const maxWait = 420
+    while (waitCount < maxWait && !cancelled.value) {
+      await new Promise(r => setTimeout(r, 1000))
+      waitCount++
+      const status = await getWorkflowRunStatus(props.id, currentRunId.value)
+      if (status.status === 'completed' || status.status === 'error') {
+        updateStepsFromStatus(status)
+        workflowRun.value = status
+        if (status.status === 'error') {
+          addLog(`Rerun error: ${Object.values(status.steps || {}).find(s => s.error)?.error || 'Unknown'}`, 'error')
+        } else {
+          addLog('Rerun complete', 'success')
+          const vStep = activeSteps.value.find(s => s.id === 'validation')
+          if (vStep) { vStep.status = 'waiting'; vStep.expanded = true }
+        }
+        break
+      }
+    }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+  } catch (e) {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+    addLog(`Rerun failed: ${e.message}`, 'error')
+    steps.value.forEach(s => { if (s.status === 'pending' || s.status === 'running') s.status = 'skipped' })
+  } finally {
+    running.value = false
+    loadPastWorkflows()
+  }
 }
 
 function formatTime(timestamp) {

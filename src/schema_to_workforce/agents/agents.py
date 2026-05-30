@@ -20,6 +20,81 @@ from schema_to_workforce.utils.model_utils import create_model
 logger = logging.getLogger(__name__)
 
 
+def _parse_policy_task_text(raw_input: str) -> "DecomposeResult | None":
+    """Parse structured policy coding text as a fallback when LLM JSON fails.
+
+    Handles the common format:
+        [variable_name] Question text?
+
+        Explanation: Some explanation...
+        Examples of ...: '...', '...'
+        The extent of X is coded as follows:
+        0: no
+        2: yes (hard)
+    """
+    import re
+
+    lines = raw_input.strip().splitlines()
+    if not lines:
+        return None
+
+    # Extract question from the first non-empty line; strip optional [code_name] prefix
+    question = ""
+    first_content_idx = 0
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped:
+            m = re.match(r"^\[[\w_]+\]\s*(.*)", stripped)
+            question = m.group(1).strip() if m else stripped
+            first_content_idx = i
+            break
+
+    if not question:
+        return None
+
+    explanation_lines: list[str] = []
+    coding_lines: list[str] = []
+    in_explanation = False
+    in_coding = False
+
+    for line in lines[first_content_idx + 1 :]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Coding line: starts with a number followed by colon
+        if re.match(r"^\d+\s*:", stripped):
+            in_explanation = False
+            in_coding = True
+            coding_lines.append(stripped)
+            continue
+        # Coding section header
+        if re.match(r"^(The extent|[Cc]oding scheme|[Cc]odes?)\b", stripped):
+            in_explanation = False
+            in_coding = True
+            continue
+        # Explanation section header
+        if re.match(r"^[Ee]xplanation\s*:", stripped):
+            in_explanation = True
+            in_coding = False
+            rest = re.sub(r"^[Ee]xplanation\s*:\s*", "", stripped)
+            if rest:
+                explanation_lines.append(rest)
+            continue
+        if in_coding:
+            continue
+        if in_explanation:
+            explanation_lines.append(stripped)
+
+    explanation = " ".join(explanation_lines).strip()
+    coding_scheme: list[CodingOption] = []
+    for cl in coding_lines:
+        m2 = re.match(r"^(\d+)\s*:\s*(.+)", cl)
+        if m2:
+            coding_scheme.append(CodingOption(code=m2.group(1), label=m2.group(2).strip()))
+
+    return DecomposeResult(question=question, explanation=explanation, coding_scheme=coding_scheme)
+
+
 def _render_prompt_template(template: str, values: dict[str, str]) -> str:
     """Replace simple named placeholders without requiring escaped JSON braces."""
     rendered = template
@@ -124,6 +199,12 @@ Extract:
             except Exception:
                 logger.exception("Failed to build DecomposeResult from parsed JSON")
 
+        # LLM returned no valid JSON — try regex-based text parsing before giving up
+        logger.warning("DecomposeAgent: LLM did not return valid JSON, falling back to text parser")
+        text_result = _parse_policy_task_text(raw_input)
+        if text_result and text_result.question:
+            return text_result
+
         return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
 
 
@@ -147,29 +228,34 @@ Your task is to evaluate whether the retrieved document chunks provide sufficien
 
 For each chunk, assess:
 1. **Relevance Score** (0-1): How directly related is the content to the query?
-2. **Sufficiency** (0-1): Does this chunk alone contain enough information?
-3. **Key Points**: What specific information does this chunk provide?
+2. **Sufficiency Score** (0-1): Does this chunk alone contain enough information?
+3. **Reasoning**: One or two sentences explaining WHY this chunk is or is not relevant to the query — be specific about what the chunk contains and what it lacks.
+4. **Key Points**: Up to 3 short phrases capturing the most useful content in this chunk.
 
-Respond in JSON format:
+Respond with valid JSON only:
 {
     "overall_sufficient": true/false,
     "sufficiency_score": 0.0-1.0,
+    "overall_reasoning": "One sentence summarising whether the combined evidence is enough.",
+    "recommendation": "sufficient" | "needs_more" | "try_expansion",
     "chunks": [
         {
             "index": 0,
             "relevance_score": 0.0-1.0,
             "sufficiency_score": 0.0-1.0,
-            "key_points": ["point1", "point2"]
+            "reasoning": "Specific explanation of why this chunk is or is not relevant.",
+            "key_points": ["point1", "point2", "point3"]
         }
-    ],
-    "recommendation": "sufficient" | "needs_more" | "try_expansion"
+    ]
 }"""
 
     def evaluate(self, query: str, chunks: list[dict]) -> dict:
         """Evaluate the relevance and sufficiency of retrieved chunks."""
+        chunk_sources: list[str] = []
         chunks_text = ""
         for i, chunk in enumerate(chunks):
             source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
+            chunk_sources.append(source)
             content = chunk.get("content", "")
             chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
 
@@ -178,21 +264,39 @@ Respond in JSON format:
 Retrieved Chunks:
 {chunks_text}
 
-Evaluate the relevance and sufficiency of these chunks for answering the query.
-Provide scores and key points for each chunk, and an overall assessment."""
+Evaluate the relevance and sufficiency of each chunk for answering the query.
+For each chunk provide a relevance_score, sufficiency_score, a specific reasoning sentence, and up to 3 key_points.
+Also give an overall_sufficient verdict, overall sufficiency_score, overall_reasoning, and recommendation."""
 
         response = self.agent.step(prompt)
         try:
-            content = response.msg.content
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0]
-            return json.loads(content.strip())
+            raw = response.msg.content
+            parsed = extract_json_from_llm(raw)
+            if not isinstance(parsed, dict):
+                raise ValueError("non-dict response")
+            # Merge source info into each chunk entry
+            for chunk_entry in parsed.get("chunks", []):
+                idx = chunk_entry.get("index", -1)
+                if 0 <= idx < len(chunk_sources):
+                    chunk_entry.setdefault("source", chunk_sources[idx])
+            return parsed
         except Exception:
             return {
                 "overall_sufficient": True,
                 "sufficiency_score": 0.5,
-                "chunks": [{"index": i, "relevance_score": 0.5, "sufficiency_score": 0.5, "key_points": []} for i in range(len(chunks))],
+                "overall_reasoning": "",
                 "recommendation": "sufficient",
+                "chunks": [
+                    {
+                        "index": i,
+                        "source": chunk_sources[i] if i < len(chunk_sources) else "Unknown",
+                        "relevance_score": 0.5,
+                        "sufficiency_score": 0.5,
+                        "reasoning": "",
+                        "key_points": [],
+                    }
+                    for i in range(len(chunks))
+                ],
             }
 
 class ScopeContextResolver:
@@ -545,15 +649,15 @@ SYNTHESIS RULES
 
 4. If the validated chunks do not provide sufficient evidence, do not force a positive code.
 
-5. The final code must follow the provided code scheme exactly.
+5. The final code must be the EXACT CODE VALUE from the Code Scheme (the number or key on the left-hand side of the colon, e.g. "0" or "2"), NOT the label text.
 
 ==================================================
 OUTPUT FORMAT
 ==================================================
 
 {
-  "final_answer": "yes/no/limited/unclear",
-  "final_code": "...",
+  "final_answer": "brief narrative verdict (yes/no/limited/unclear)",
+  "final_code": "<EXACT code value from Code Scheme, e.g. '0' or '2' — never use the label text here>",
   "consensus_level": "high/medium/low",
   "synthesis_reasoning": "...",
   "key_supporting_evidence": "...",
@@ -608,6 +712,27 @@ OUTPUT FORMAT
             if isinstance(parsed, dict):
                 if parsed.get("assigned_code") is None and parsed.get("final_code") is not None:
                     parsed["assigned_code"] = parsed.get("final_code")
+                # Normalize assigned_code to string
+                if parsed.get("assigned_code") is not None:
+                    parsed["assigned_code"] = str(parsed["assigned_code"])
+                # Safety net: if assigned_code is a label text (e.g. "yes (hard)") rather than
+                # a code value (e.g. "2"), resolve it to the actual code via the coding scheme.
+                if parsed.get("assigned_code") is not None and decompose_result and decompose_result.coding_scheme:
+                    scheme_codes = {opt.code for opt in decompose_result.coding_scheme}
+                    if parsed["assigned_code"] not in scheme_codes:
+                        # Try case-insensitive label match
+                        raw = parsed["assigned_code"].lower().strip()
+                        resolved = next(
+                            (opt.code for opt in decompose_result.coding_scheme
+                             if opt.label.lower().strip() == raw or raw in opt.label.lower()),
+                            None,
+                        )
+                        if resolved is not None:
+                            logger.debug(
+                                "ResultAgent: resolved assigned_code %r → %r via label match",
+                                parsed["assigned_code"], resolved,
+                            )
+                            parsed["assigned_code"] = resolved
                 if parsed.get("answer") is None and parsed.get("final_answer") is not None:
                     parsed["answer"] = parsed.get("final_answer")
                 if parsed.get("code_explanation") is None and parsed.get("synthesis_reasoning") is not None:
