@@ -689,6 +689,10 @@ OUTPUT FORMAT
             if isinstance(parsed, dict):
                 if parsed.get("assigned_code") is None and parsed.get("final_code") is not None:
                     parsed["assigned_code"] = parsed.get("final_code")
+                # Always normalize assigned_code to string so the frontend === comparison works
+                # (LLMs often return integer codes; frontend opt.code is always a string)
+                if parsed.get("assigned_code") is not None:
+                    parsed["assigned_code"] = str(parsed["assigned_code"])
                 if parsed.get("answer") is None and parsed.get("final_answer") is not None:
                     parsed["answer"] = parsed.get("final_answer")
                 if parsed.get("code_explanation") is None and parsed.get("synthesis_reasoning") is not None:

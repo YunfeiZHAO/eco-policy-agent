@@ -157,6 +157,17 @@
                 <n-text depth="3" style="font-size: 11px; min-width: 40px; text-align: right">
                   {{ step.elapsed != null ? `${step.elapsed}s` : '--' }}
                 </n-text>
+                <!-- Rerun from here -->
+                <n-button
+                  v-if="RERUNABLE_STEP_IDS.has(step.id) && (step.status === 'done' || step.status === 'cached') && !running && agentMode === 'multi' && (replayRecord !== null || (hasRun && workflowRun?.run_id))"
+                  size="tiny"
+                  secondary
+                  type="primary"
+                  style="flex-shrink: 0"
+                  @click.stop="rerunFromStep(step.id)"
+                >
+                  ↻ Rerun
+                </n-button>
                 <!-- Expand toggle -->
                 <n-text depth="3" style="font-size: 14px; width: 16px; text-align: center">
                   {{ step.expanded ? '▾' : '▸' }}
@@ -784,6 +795,7 @@
                 </n-divider>
                 <n-alert type="error" size="small">{{ step.error }}</n-alert>
               </template>
+
             </div>
           </n-card>
         </div>
@@ -975,7 +987,7 @@
 <script setup>
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getFeatures, getModels, runWorkflow, startWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose, startSingleAgent, getSingleAgentRunStatus, confirmSingleAgentDecompose, confirmSingleAgentRetrieval } from '../api.js'
+import { getFeatures, getModels, runWorkflow, startWorkflow, rerunWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose, startSingleAgent, getSingleAgentRunStatus, confirmSingleAgentDecompose, confirmSingleAgentRetrieval } from '../api.js'
 import FeedbackWidget from '../components/FeedbackWidget.vue'
 
 const router = useRouter()
@@ -1559,12 +1571,12 @@ onUnmounted(() => {
 
 // Helpers
 function statusTagType(status) {
-  const map = { pending: 'default', running: 'info', done: 'success', error: 'error', skipped: 'warning', waiting: 'warning', waiting_confirmation: 'warning' }
+  const map = { pending: 'default', running: 'info', done: 'success', cached: 'default', error: 'error', skipped: 'warning', waiting: 'warning', waiting_confirmation: 'warning' }
   return map[status] || 'default'
 }
 
 function statusLabel(status) {
-  const map = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input', waiting_confirmation: 'Awaiting Confirmation' }
+  const map = { pending: 'Pending', running: 'Running', done: 'Done', cached: 'Cached', error: 'Error', skipped: 'Skipped', waiting: 'Awaiting Input', waiting_confirmation: 'Awaiting Confirmation' }
   return map[status] || status
 }
 
@@ -1887,8 +1899,8 @@ async function onRun() {
       .then(status => {
         if (!status || cancelled.value) return
         updateStepsFromStatus(status)
-        // Check if all steps are done/error/skipped
-        const allDone = steps.value.every(s => ['done', 'error', 'skipped'].includes(s.status))
+        // Check if all steps are done/error/skipped/cached
+        const allDone = steps.value.every(s => ['done', 'error', 'skipped', 'cached'].includes(s.status))
         if (allDone && pollTimer) {
           clearInterval(pollTimer)
           pollTimer = null
@@ -2140,6 +2152,137 @@ function onLoadPastWorkflow(record) {
 function onExitReplay() {
   replayRecord.value = null
   onReset()
+}
+
+const STEP_ID_TO_NUM = { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5 }
+const RERUNABLE_STEP_IDS = new Set(['retriever', 'relevance', 'judges', 'result'])
+
+async function rerunFromStep(stepId) {
+  const fromStep = STEP_ID_TO_NUM[stepId]
+  if (fromStep == null) return
+
+  const sourceRunId = replayRecord.value
+    ? replayRecord.value.query_id
+    : workflowRun.value?.run_id
+
+  if (!sourceRunId) return
+
+  // Exit replay mode and set up a fresh live run
+  replayRecord.value = null
+  running.value = true
+  hasRun.value = true
+  cancelled.value = false
+  workflowRun.value = null
+  logs.value = []
+  addLog(`Rerunning from step: ${stepId}`)
+
+  // Mark steps before fromStep as 'cached', steps at/after as 'pending'
+  steps.value.forEach(s => {
+    const n = STEP_ID_TO_NUM[s.id] ?? -1
+    if (n >= 0 && n < fromStep) {
+      s.status = 'cached'
+    } else if (n >= fromStep) {
+      s.status = 'pending'
+      s.elapsed = null
+      s.output = null
+      s.error = null
+    }
+  })
+  validationRating.value = 0
+  validationComment.value = ''
+  validationSubmitted.value = false
+  validationError.value = ''
+  workflowName.value = ''
+  workflowSaved.value = false
+
+  const stepIdToNum = { decompose: 0, retriever: 1, relevance: 2, resolver: 3, judges: 4, result: 5, validation: 6 }
+
+  function updateStepsFromStatus(status) {
+    if (!status) return
+    for (const step of activeSteps.value) {
+      const stepInfo = status.steps?.[stepIdToNum[step.id]]
+      if (!stepInfo) continue
+      const prevStatus = step.status
+      step.status = stepInfo.status
+      step.elapsed = stepInfo.elapsed_seconds
+      if (stepInfo.output) {
+        step.output = formatStageOutput(step.id, { status: stepInfo.status, output: stepInfo.output, elapsed_seconds: stepInfo.elapsed_seconds })
+      }
+      if (stepInfo.error) step.error = stepInfo.error
+      if (prevStatus !== stepInfo.status) {
+        if (stepInfo.status === 'running') { step.expanded = true; addLog(`${step.name}: started`) }
+        else if (stepInfo.status === 'cached') { addLog(`${step.name}: loaded from cache`) }
+        else if (stepInfo.status === 'done') { addLog(`${step.name}: done (${stepInfo.elapsed_seconds}s)`, 'success') }
+        else if (stepInfo.status === 'error') { addLog(`${step.name}: error`, 'error') }
+        else if (stepInfo.status === 'skipped') { addLog(`${step.name}: skipped`, 'warning') }
+      }
+    }
+  }
+
+  try {
+    const data = {
+      query: query.value,
+      method: searchMethod.value,
+      top_k: topK.value,
+      hybrid_alpha: hybridAlpha.value,
+      score_threshold: scoreThreshold.value,
+      bypass_cache: bypassCache.value,
+      use_reranking: features.value.enhanced ? useReranking.value : null,
+      use_query_expansion: features.value.enhanced ? useExpansion.value : null,
+      global_model: globalModel.value || null,
+      stage_models: Object.fromEntries(Object.entries(stageModels.value).filter(([_, v]) => v !== null)),
+      num_judges: numJudges.value,
+      judge_models: judgeModels.value.filter(m => m !== null),
+      judge_prompts: Array.from({ length: numJudges.value }, (_, index) => {
+        const slotId = `judge_${index + 1}`
+        return currentAgentPrompts.value[slotId] || DEFAULT_AGENT_PROMPT_DEFS[slotId]?.prompt || null
+      }),
+      result_prompt: currentAgentPrompts.value.result || DEFAULT_AGENT_PROMPT_DEFS.result.prompt,
+      source_run_id: sourceRunId,
+      from_step: fromStep,
+    }
+
+    const startResult = await rerunWorkflow(props.id, data)
+    currentRunId.value = startResult.run_id
+    addLog(`Rerun started (run: ${startResult.run_id}, from step ${fromStep})`)
+
+    function pollRerun() {
+      if (!currentRunId.value || cancelled.value) return
+      getWorkflowRunStatus(props.id, currentRunId.value)
+        .then(status => { if (status && !cancelled.value) updateStepsFromStatus(status) })
+        .catch(() => {})
+    }
+    pollRerun()
+    pollTimer = setInterval(pollRerun, pollInterval.value * 1000)
+
+    let waitCount = 0
+    const maxWait = 420
+    while (waitCount < maxWait && !cancelled.value) {
+      await new Promise(r => setTimeout(r, 1000))
+      waitCount++
+      const status = await getWorkflowRunStatus(props.id, currentRunId.value)
+      if (status.status === 'completed' || status.status === 'error') {
+        updateStepsFromStatus(status)
+        workflowRun.value = status
+        if (status.status === 'error') {
+          addLog(`Rerun error: ${Object.values(status.steps || {}).find(s => s.error)?.error || 'Unknown'}`, 'error')
+        } else {
+          addLog('Rerun complete', 'success')
+          const vStep = activeSteps.value.find(s => s.id === 'validation')
+          if (vStep) { vStep.status = 'waiting'; vStep.expanded = true }
+        }
+        break
+      }
+    }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+  } catch (e) {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+    addLog(`Rerun failed: ${e.message}`, 'error')
+    steps.value.forEach(s => { if (s.status === 'pending' || s.status === 'running') s.status = 'skipped' })
+  } finally {
+    running.value = false
+    loadPastWorkflows()
+  }
 }
 
 function formatTime(timestamp) {

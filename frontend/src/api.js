@@ -71,6 +71,7 @@ export const startWorkflow = (id, data) => request('POST', `/api/databases/${id}
 export const getWorkflowRunStatus = (id, runId) => request('GET', `/api/databases/${id}/workflow/run/${runId}/status`)
 export const getWorkflowStepInfo = (id, runId, stepN) => request('GET', `/api/databases/${id}/workflow/run/${runId}/step/${stepN}/info`)
 export const confirmWorkflowDecompose = (id, runId, data) => request('POST', `/api/databases/${id}/workflow/run/${runId}/confirm`, data)
+export const rerunWorkflow = (id, data) => request('POST', `/api/databases/${id}/workflow/rerun`, data)
 export const startSingleAgent = (id, data) => request('POST', `/api/databases/${id}/single-agent/start`, data)
 export const getSingleAgentRunStatus = (id, runId) => request('GET', `/api/databases/${id}/single-agent/run/${runId}/status`)
 export const confirmSingleAgentDecompose = (id, runId, data) => request('POST', `/api/databases/${id}/single-agent/run/${runId}/confirm`, data)

@@ -72,6 +72,15 @@ class WorkflowRunRequest(BaseModel):
     result_prompt: str | None = None  # result-agent prompt override
 
 
+class RerunWorkflowRequest(WorkflowRunRequest):
+    """Request to rerun a workflow from a specific step, reusing earlier steps' outputs."""
+    source_run_id: str = Field(description="query_id of the saved run to load cached stages from")
+    from_step: int = Field(
+        default=1, ge=1, le=5,
+        description="Step to resume from (1=Retriever, 2=Relevance, 4=Judges, 5=Result). Steps before this are loaded from the source run.",
+    )
+
+
 @router.post("/start")
 def start_workflow(db_id: str, req: WorkflowRunRequest):
     """Start a workflow in background and return run_id immediately.
@@ -164,6 +173,76 @@ def run_workflow(db_id: str, req: WorkflowRunRequest):
     except Exception:
         logger.exception("workflow.run_workflow(%s, query=%r) failed", db_id, req.query)
         raise
+
+
+@router.post("/rerun")
+def rerun_workflow(db_id: str, req: RerunWorkflowRequest):
+    """Start a workflow rerun from a specific step, loading earlier steps from a saved run.
+
+    Returns run_id immediately; the pipeline executes in a background thread.
+    Poll /run/{run_id}/status for progress.
+    """
+    try:
+        pipeline = get_or_create_multi_agent_pipeline(db_id)
+    except (ImportError, ModuleNotFoundError) as e:
+        raise HTTPException(status_code=503, detail=f"Workflow unavailable: {e}") from e
+
+    # Load cached stages from the saved run's workflow_output
+    mgr = get_db_manager()
+    history = mgr.get_query_history(db_id)
+    source_record = next((r for r in history if r.query_id == req.source_run_id), None)
+    if not source_record:
+        raise HTTPException(status_code=404, detail=f"Source run '{req.source_run_id}' not found in history for this database")
+    if not source_record.workflow_output:
+        raise HTTPException(status_code=422, detail=f"Source run '{req.source_run_id}' has no saved stage data to reuse")
+
+    cached_stages: dict = source_record.workflow_output.get("stages", {})
+    # Include top-level decompose output (stored separately in older runs)
+    if "decompose" not in cached_stages and "decompose" in source_record.workflow_output:
+        cached_stages = {**cached_stages, "decompose": {"output": source_record.workflow_output["decompose"]}}
+
+    # Validate that all stages before from_step are available
+    stage_names = {0: "decompose", 1: "retriever", 2: "relevance", 4: "judges"}
+    missing = [stage_names[s] for s in range(req.from_step) if s in stage_names and stage_names[s] not in cached_stages]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cannot rerun from step {req.from_step}: missing cached data for stage(s): {', '.join(missing)}"
+        )
+
+    run = create_workflow_run(db_id, req.query)
+
+    def _run_in_background():
+        try:
+            result = pipeline.run_pipeline(
+                query=req.query,
+                top_k=req.top_k,
+                method=req.method,
+                hybrid_alpha=req.hybrid_alpha,
+                score_threshold=req.score_threshold,
+                bypass_cache=req.bypass_cache,
+                use_reranking=req.use_reranking,
+                use_query_expansion=req.use_query_expansion,
+                global_model=req.global_model,
+                stage_models=req.stage_models,
+                num_judges=req.num_judges,
+                judge_models=req.judge_models,
+                judge_prompts=req.judge_prompts,
+                result_prompt=req.result_prompt,
+                from_step=req.from_step,
+                cached_stages=cached_stages,
+                run_id=run.run_id,
+                db_id=db_id,
+            )
+            complete_workflow_run(run.run_id, result)
+            if result.get("success"):
+                _save_workflow_to_history(db_id, run.run_id, req.query, result)
+        except Exception as e:
+            logger.exception("workflow rerun background run failed: %s", e)
+            fail_workflow_run(run.run_id, str(e))
+
+    threading.Thread(target=_run_in_background, daemon=True).start()
+    return {"run_id": run.run_id, "status": "started", "from_step": req.from_step, "source_run_id": req.source_run_id}
 
 
 @router.get("/run/{run_id}/status")
