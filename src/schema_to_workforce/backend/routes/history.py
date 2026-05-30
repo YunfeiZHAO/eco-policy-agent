@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from schema_to_workforce.backend.deps import get_db_manager
-from schema_to_workforce.backend.schemas import AnnotationRequest, FeedbackRequest, ValidationRequest, WorkflowNameRequest
+from schema_to_workforce.backend.schemas import AnnotationRequest, FeedbackRequest, ImportHistoryRequest, ValidationRequest, WorkflowNameRequest
 
 router = APIRouter(prefix="/api/databases/{db_id}/history", tags=["history"])
 
@@ -61,6 +61,16 @@ def save_workflow_name(db_id: str, query_id: str, req: WorkflowNameRequest):
     if not ok:
         raise HTTPException(status_code=404, detail="Record not found")
     return {"detail": "name saved"}
+
+
+@router.post("/import")
+def import_history(db_id: str, req: ImportHistoryRequest):
+    """Import a list of QueryRecord dicts into history, deduplicating by query_id."""
+    mgr = get_db_manager()
+    if not mgr.database_exists(db_id):
+        raise HTTPException(status_code=404, detail="Database not found")
+    result = mgr.import_query_records(db_id, req.records)
+    return result
 
 
 @router.put("/{query_id}/validation")

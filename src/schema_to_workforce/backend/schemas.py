@@ -116,5 +116,9 @@ class ValidationRequest(BaseModel):
 
 # ── System ──────────────────────────────────────────────────────────────────
 
+class ImportHistoryRequest(BaseModel):
+    records: list[dict] = Field(description="List of QueryRecord dicts to import")
+
+
 class LLMModelRequest(BaseModel):
     model_name: str = Field(description="LLM model name (e.g. GLM_4_AIR, GPT_4O)")

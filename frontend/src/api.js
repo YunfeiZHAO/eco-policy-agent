@@ -94,6 +94,8 @@ export const saveWorkflowName = (id, queryId, name) =>
   request('PUT', `/api/databases/${id}/history/${queryId}/name`, { name })
 export const submitValidation = (id, queryId, rating, comment) =>
   request('PUT', `/api/databases/${id}/history/${queryId}/validation`, { rating, comment })
+export const importHistory = (id, records) =>
+  request('POST', `/api/databases/${id}/history/import`, { records })
 
 // System
 export const getApiKeys = () => request('GET', '/api/keys')
