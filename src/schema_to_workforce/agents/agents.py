@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from camel.agents import ChatAgent
@@ -276,16 +277,11 @@ Respond with valid JSON only:
   "confidence": "low/medium/high"
 }"""
 
-    def evaluate(self, question: str, chunks: list[dict], explanation: str = "") -> dict:
-        """Evaluate each chunk individually using the Evidence Adjudication scoring scale."""
-        chunk_results = []
-        passed_count = 0
+    _MAX_RETRIES = 3
 
-        for i, chunk in enumerate(chunks):
-            source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            content = chunk.get("content", "")
-
-            prompt = f"""==================================================
+    def _evaluate_chunk(self, index: int, source: str, content: str, question: str, explanation: str) -> dict:
+        """Evaluate a single chunk, retrying up to _MAX_RETRIES times on failure."""
+        prompt = f"""==================================================
 INPUT
 ==================================================
 
@@ -309,39 +305,67 @@ OUTPUT FORMAT
   "confidence": "low/medium/high"
 }}"""
 
-            response = self.agent.step(prompt)
+        # Each thread needs its own ChatAgent instance (ChatAgent is not thread-safe)
+        system_message = BaseMessage(
+            role_name="Relevance Evaluator",
+            role_type=RoleType.ASSISTANT,
+            meta_dict=None,
+            content=self._get_system_prompt(),
+        )
+        agent = ChatAgent(system_message=system_message, model=self.model)
+
+        last_exc: Exception | None = None
+        for attempt in range(self._MAX_RETRIES):
             try:
+                response = agent.step(prompt)
                 raw = response.msg.content
                 parsed = extract_json_from_llm(raw)
                 if not isinstance(parsed, dict):
                     raise ValueError("non-dict response")
                 score = int(parsed.get("score", 1))
-                judge_passed = score >= 4
-                chunk_result = {
-                    "index": i,
+                return {
+                    "index": index,
                     "source": source,
                     "score": score,
-                    "judge_passed": judge_passed,
+                    "judge_passed": score >= 4,
                     "reasoning": parsed.get("reasoning", ""),
                     "confidence": parsed.get("confidence", "medium"),
                 }
-            except Exception:
-                chunk_result = {
-                    "index": i,
-                    "source": source,
-                    "score": 1,
-                    "judge_passed": False,
-                    "reasoning": "",
-                    "confidence": "low",
-                }
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("Relevance chunk %d attempt %d/%d failed: %s", index, attempt + 1, self._MAX_RETRIES, exc)
 
-            chunk_results.append(chunk_result)
-            if chunk_result["judge_passed"]:
-                passed_count += 1
-
-        overall_sufficient = passed_count > 0
+        logger.error("Relevance chunk %d failed after %d retries: %s", index, self._MAX_RETRIES, last_exc)
         return {
-            "overall_sufficient": overall_sufficient,
+            "index": index,
+            "source": source,
+            "score": 1,
+            "judge_passed": False,
+            "reasoning": "",
+            "confidence": "low",
+        }
+
+    def evaluate(self, question: str, chunks: list[dict], explanation: str = "") -> dict:
+        """Evaluate all chunks in parallel using a thread pool."""
+        indexed = [
+            (i, chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown")), chunk.get("content", ""))
+            for i, chunk in enumerate(chunks)
+        ]
+
+        chunk_results: list[dict] = [{}] * len(chunks)
+
+        with ThreadPoolExecutor(max_workers=min(len(chunks), 8)) as pool:
+            futures = {
+                pool.submit(self._evaluate_chunk, i, source, content, question, explanation): i
+                for i, source, content in indexed
+            }
+            for future in as_completed(futures):
+                result = future.result()
+                chunk_results[result["index"]] = result
+
+        passed_count = sum(1 for c in chunk_results if c.get("judge_passed", False))
+        return {
+            "overall_sufficient": passed_count > 0,
             "passed_chunks_count": passed_count,
             "total_chunks_count": len(chunks),
             "chunks": chunk_results,

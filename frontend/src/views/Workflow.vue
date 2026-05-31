@@ -316,14 +316,20 @@
                   <n-text v-if="promptProfileErrors['relevance']" type="error" style="font-size: 11px; display: block; margin-bottom: 8px">
                     {{ promptProfileErrors['relevance'] }}
                   </n-text>
-                  <n-form-item label="Scoring Prompt" label-placement="top" size="small" style="margin-bottom: 0">
-                    <n-input
-                      v-model:value="currentAgentPrompts['relevance']"
-                      type="textarea"
-                      :rows="20"
-                      :disabled="running"
-                    />
-                  </n-form-item>
+                  <div
+                    style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; cursor: pointer; user-select: none"
+                    @click="expandedPromptEditors['relevance'] = !expandedPromptEditors['relevance']"
+                  >
+                    <n-text depth="3" style="font-size: 12px">Scoring Prompt</n-text>
+                    <n-text depth="3" style="font-size: 11px">{{ expandedPromptEditors['relevance'] ? '▲ hide' : '▼ show' }}</n-text>
+                  </div>
+                  <n-input
+                    v-if="expandedPromptEditors['relevance']"
+                    v-model:value="currentAgentPrompts['relevance']"
+                    type="textarea"
+                    :rows="20"
+                    :disabled="running"
+                  />
                 </n-card>
               </template>
 
@@ -405,14 +411,20 @@
                     <n-text v-if="promptProfileErrors[slot.id]" type="error" style="font-size: 11px; display: block; margin-bottom: 8px">
                       {{ promptProfileErrors[slot.id] }}
                     </n-text>
-                    <n-form-item label="Prompt" label-placement="top" size="small" style="margin-bottom: 0">
-                      <n-input
-                        v-model:value="currentAgentPrompts[slot.id]"
-                        type="textarea"
-                        :rows="16"
-                        :disabled="running"
-                      />
-                    </n-form-item>
+                    <div
+                      style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; cursor: pointer; user-select: none"
+                      @click="expandedPromptEditors[slot.id] = !expandedPromptEditors[slot.id]"
+                    >
+                      <n-text depth="3" style="font-size: 12px">Prompt</n-text>
+                      <n-text depth="3" style="font-size: 11px">{{ expandedPromptEditors[slot.id] ? '▲ hide' : '▼ show' }}</n-text>
+                    </div>
+                    <n-input
+                      v-if="expandedPromptEditors[slot.id]"
+                      v-model:value="currentAgentPrompts[slot.id]"
+                      type="textarea"
+                      :rows="16"
+                      :disabled="running"
+                    />
                   </n-card>
                 </n-space>
               </template>
@@ -467,14 +479,20 @@
                   <n-text v-if="promptProfileErrors.result" type="error" style="font-size: 11px; display: block; margin-bottom: 8px">
                     {{ promptProfileErrors.result }}
                   </n-text>
-                  <n-form-item label="Prompt" label-placement="top" size="small" style="margin-bottom: 0">
-                    <n-input
-                      v-model:value="currentAgentPrompts.result"
-                      type="textarea"
-                      :rows="18"
-                      :disabled="running"
-                    />
-                  </n-form-item>
+                  <div
+                    style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; cursor: pointer; user-select: none"
+                    @click="expandedPromptEditors['result'] = !expandedPromptEditors['result']"
+                  >
+                    <n-text depth="3" style="font-size: 12px">Prompt</n-text>
+                    <n-text depth="3" style="font-size: 11px">{{ expandedPromptEditors['result'] ? '▲ hide' : '▼ show' }}</n-text>
+                  </div>
+                  <n-input
+                    v-if="expandedPromptEditors['result']"
+                    v-model:value="currentAgentPrompts.result"
+                    type="textarea"
+                    :rows="18"
+                    :disabled="running"
+                  />
                 </n-card>
               </template>
 
@@ -503,7 +521,7 @@
                   <n-divider title-placement="left" style="margin: 8px 0; font-size: 12px">
                     Coding Scheme
                   </n-divider>
-                  <n-space vertical :size="6" style="margin-bottom: 10px">
+                  <n-space vertical :size="6" style="margin-bottom: 8px">
                     <div
                       v-for="(opt, i) in decomposeCodingScheme"
                       :key="i"
@@ -521,8 +539,10 @@
                         placeholder="Label"
                         style="flex: 1"
                       />
+                      <n-button size="tiny" quaternary type="error" @click="decomposeCodingScheme.splice(i, 1)">×</n-button>
                     </div>
                   </n-space>
+                  <n-button size="small" dashed style="margin-bottom: 10px" @click="decomposeCodingScheme.push({ code: '', label: '' })">+ Add Option</n-button>
                   <n-space align="center" :size="8">
                     <n-button
                       type="primary"
@@ -539,16 +559,46 @@
                 </div>
                 <div v-else-if="step.status === 'done' || decomposeConfirmed">
                   <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">Output</n-divider>
-                  <n-descriptions :column="1" size="small" label-placement="left" style="margin-bottom: 8px">
-                    <n-descriptions-item label="Question">{{ step.output?.question || decomposeQuestion }}</n-descriptions-item>
-                    <n-descriptions-item label="Explanation">{{ step.output?.explanation || decomposeExplanation }}</n-descriptions-item>
-                  </n-descriptions>
-                  <n-text depth="3" style="font-size: 12px">
-                    Coding Scheme ({{ (step.output?.coding_scheme || decomposeCodingScheme).length }} options):
-                    <span v-for="(opt, i) in (step.output?.coding_scheme || decomposeCodingScheme)" :key="i" style="margin-left: 4px">
-                      <n-tag size="tiny" :bordered="false">{{ opt.code }}: {{ opt.label }}</n-tag>
-                    </span>
-                  </n-text>
+                  <n-tag size="small" type="success" :bordered="false" style="margin-bottom: 10px">Confirmed — edit below to apply changes on rerun</n-tag>
+                  <n-form-item label="Question" label-placement="top" size="small" style="margin-bottom: 8px">
+                    <n-input
+                      v-model:value="decomposeQuestion"
+                      type="textarea"
+                      :rows="2"
+                      placeholder="Core policy question"
+                    />
+                  </n-form-item>
+                  <n-form-item label="Explanation" label-placement="top" size="small" style="margin-bottom: 8px">
+                    <n-input
+                      v-model:value="decomposeExplanation"
+                      type="textarea"
+                      :rows="3"
+                      placeholder="Contextual explanation or coding guidance"
+                    />
+                  </n-form-item>
+                  <n-divider title-placement="left" style="margin: 8px 0; font-size: 12px">Coding Scheme</n-divider>
+                  <n-space vertical :size="6" style="margin-bottom: 8px">
+                    <div
+                      v-for="(opt, i) in decomposeCodingScheme"
+                      :key="i"
+                      style="display: flex; gap: 8px; align-items: center"
+                    >
+                      <n-input
+                        v-model:value="opt.code"
+                        size="small"
+                        placeholder="Code"
+                        style="width: 70px; flex-shrink: 0"
+                      />
+                      <n-input
+                        v-model:value="opt.label"
+                        size="small"
+                        placeholder="Label"
+                        style="flex: 1"
+                      />
+                      <n-button size="tiny" quaternary type="error" @click="decomposeCodingScheme.splice(i, 1)">×</n-button>
+                    </div>
+                  </n-space>
+                  <n-button size="small" dashed @click="decomposeCodingScheme.push({ code: '', label: '' })">+ Add Option</n-button>
                 </div>
               </template>
 
@@ -619,31 +669,46 @@
                     {{ step.output.num_results }} results in {{ step.output.elapsed_seconds }}s
                     <n-tag v-if="step.output.method" size="tiny" style="margin-left: 6px">{{ step.output.method }}</n-tag>
                   </n-text>
-                  <n-space vertical :size="8">
-                    <n-card
+                  <n-space vertical :size="4">
+                    <div
                       v-for="(r, j) in step.output.results"
                       :key="j"
-                      size="small"
-                      embedded
+                      style="border-radius: 6px; border: 1px solid var(--n-border-color); overflow: hidden"
                     >
-                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px">
-                        <n-text strong type="primary">#{{ j + 1 }}</n-text>
-                        <n-text depth="3" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                      <!-- Header row — always visible, click to expand -->
+                      <div
+                        style="display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; user-select: none; background: var(--n-color-embedded)"
+                        @click="expandedRetrieverChunks[j] = !expandedRetrieverChunks[j]"
+                      >
+                        <n-tag size="tiny" :bordered="false" type="info" style="flex-shrink: 0; font-variant-numeric: tabular-nums">
+                          #{{ j + 1 }}
+                        </n-tag>
+                        <n-text depth="2" style="font-size: 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap" :title="r.source || r.metadata?.source">
                           {{ r.source || r.metadata?.source || 'Unknown' }}
                         </n-text>
-                        <n-text depth="3" style="flex-shrink: 0" v-if="r.combined_score != null">
-                          {{ r.combined_score.toFixed(3) }}
-                        </n-text>
-                        <n-text depth="3" style="flex-shrink: 0" v-else-if="r.score != null">
-                          {{ r.score.toFixed(3) }}
-                        </n-text>
+                        <!-- Scores -->
+                        <template v-if="r.combined_score != null">
+                          <n-tag size="tiny" :bordered="false">{{ r.combined_score.toFixed(3) }}</n-tag>
+                        </template>
+                        <template v-else-if="r.score != null">
+                          <n-tag size="tiny" :bordered="false">{{ r.score.toFixed(3) }}</n-tag>
+                        </template>
+                        <template v-if="r.vector_score != null">
+                          <n-text depth="3" style="font-size: 10px">vec {{ r.vector_score.toFixed(3) }}</n-text>
+                        </template>
+                        <template v-if="r.bm25_score != null">
+                          <n-text depth="3" style="font-size: 10px">bm25 {{ r.bm25_score.toFixed(3) }}</n-text>
+                        </template>
+                        <template v-if="r.rerank_score != null">
+                          <n-text depth="3" style="font-size: 10px">rr {{ r.rerank_score.toFixed(3) }}</n-text>
+                        </template>
+                        <n-text depth="3" style="font-size: 11px; flex-shrink: 0">{{ expandedRetrieverChunks[j] ? '▲' : '▼' }}</n-text>
                       </div>
-                      <div class="retriever-chunk-body">
-                        <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">
-                          {{ r.content }}
-                        </n-text>
+                      <!-- Content — revealed on click -->
+                      <div v-if="expandedRetrieverChunks[j]" style="padding: 8px 10px; border-top: 1px solid var(--n-border-color)">
+                        <n-text style="font-size: 12px; line-height: 1.55; white-space: pre-wrap">{{ r.content }}</n-text>
                       </div>
-                    </n-card>
+                    </div>
                   </n-space>
                   <!-- Single-agent: retrieval decision buttons -->
                   <template v-if="agentMode === 'single'">
@@ -1478,6 +1543,10 @@ const stageModels = ref({
 const judgeModels = ref([null, null, null])
 // Manual score overrides for relevance chunks: key = `${stepRunKey}_${chunkIndex}`, value = 1-5
 const manualChunkScores = ref({})
+// Expanded state for retriever chunk content: key = chunk index j
+const expandedRetrieverChunks = ref({})
+// Expanded state for agent prompt editors: key = slotId (judge_1, result, relevance, etc.)
+const expandedPromptEditors = ref({})
 const customPromptProfiles = ref(loadCustomPromptProfiles())
 const promptProfileSelections = ref(buildDefaultPromptSelections())
 const promptProfileDraftNames = ref({})
@@ -2018,8 +2087,9 @@ async function onRun() {
         if (stepInfo.error) {
           step.error = stepInfo.error
         }
-        // Always sync decompose coding scheme whenever output is available (any status)
-        if (step.id === 'decompose' && stepInfo.output?.coding_scheme?.length) {
+        // Sync decompose fields from backend only on initial population (empty state)
+        // Never overwrite after the user has started editing to avoid clobbering added options
+        if (step.id === 'decompose' && stepInfo.output?.coding_scheme?.length && decomposeCodingScheme.value.length === 0) {
           decomposeCodingScheme.value = stepInfo.output.coding_scheme
           if (stepInfo.output.question) decomposeQuestion.value = stepInfo.output.question
           if (stepInfo.output.explanation) decomposeExplanation.value = stepInfo.output.explanation

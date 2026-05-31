@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from schema_to_workforce.agents.agents import (
     CodingOption,
@@ -316,27 +317,33 @@ class MultiAgentPipeline:
                 stage_start = time.perf_counter()
                 _track_step(4, "running")
                 judge_types = ["accuracy", "compliance", "completeness", "consistency", "relevance"]
-                judge_results = []
-                judge_models_used: list[str] = []
+                judge_query = decompose_result.question or query
 
-                for i in range(num_judges):
+                def _run_judge(i: int) -> dict:
                     judge_type = judge_types[i % len(judge_types)]
                     if judge_models and i < len(judge_models) and judge_models[i]:
                         judge_model = judge_models[i]
                     else:
                         judge_model = self._resolve_model("judges", global_model, stage_models)
-
-                    judge_models_used.append(judge_model)
                     judge_prompt = judge_prompts[i] if judge_prompts and i < len(judge_prompts) else None
                     judge_agent = JudgeAgent(judge_type, judge_model, prompt_override=judge_prompt)
-                    judge_query = decompose_result.question or query
-                    judge_result = judge_agent.evaluate(judge_query, judge_context, resolver_result, decompose_result)
-                    judge_results.append({
-                        **judge_result,
-                        "judge_type": judge_result.get("judge_type", judge_type),
+                    result = judge_agent.evaluate(judge_query, judge_context, resolver_result, decompose_result)
+                    return {
+                        **result,
+                        "judge_type": result.get("judge_type", judge_type),
                         "model": judge_model,
                         "index": i,
-                    })
+                    }
+
+                with ThreadPoolExecutor(max_workers=num_judges) as executor:
+                    futures = {executor.submit(_run_judge, i): i for i in range(num_judges)}
+                    raw_results = {}
+                    for future in as_completed(futures):
+                        i = futures[future]
+                        raw_results[i] = future.result()
+
+                judge_results = [raw_results[i] for i in range(num_judges)]
+                judge_models_used: list[str] = [r["model"] for r in judge_results]
 
                 judges_elapsed = round(time.perf_counter() - stage_start, 4)
                 results["stages"]["judges"] = {
