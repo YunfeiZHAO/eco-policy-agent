@@ -239,6 +239,36 @@ class MultiAgentPipeline:
                     complete_workflow_run(run_id, results)
                 return results
 
+            # Build a retrieve_fn so RelevanceAgent can issue additional retrieval attempts.
+            retriever_query_for_retry = decompose_result.question or query
+
+            def _retrieve_fn(
+                top_k: int = 5,
+                hybrid_alpha: float = 0.5,
+                score_threshold: float = 0.0,
+                use_reranking: bool = False,
+                use_query_expansion: bool = False,
+            ) -> list:
+                self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
+                _kwargs: dict[str, Any] = {"top_k": top_k, "method": method}
+                if isinstance(self.rag_pipeline, EnhancedRAGPipeline):
+                    _kwargs["bypass_cache"] = bypass_cache
+                    _kwargs["hybrid_alpha"] = hybrid_alpha
+                    _kwargs["use_rerank"] = use_reranking
+                    _kwargs["use_expansion"] = use_query_expansion
+                _results = self.rag_pipeline.query(retriever_query_for_retry, **_kwargs)
+                if score_threshold > 0:
+                    _results = [r for r in _results if r.get("combined_score", r.get("score", 0)) >= score_threshold]
+                return _results
+
+            initial_retrieval_params = {
+                "top_k": top_k,
+                "hybrid_alpha": hybrid_alpha,
+                "score_threshold": score_threshold,
+                "use_reranking": bool(use_reranking),
+                "use_query_expansion": bool(use_query_expansion),
+            }
+
             # ----------------------------------------------------------------
             # Stage 2: Relevance Agent
             # ----------------------------------------------------------------
@@ -255,11 +285,38 @@ class MultiAgentPipeline:
                 stage_start = time.perf_counter()
                 _track_step(2, "running")
                 relevance_model = self._resolve_model("relevance", global_model, stage_models)
-                relevance_agent = RelevanceAgent(relevance_model, scoring_prompt=relevance_prompt)
-                relevance_result = relevance_agent.evaluate(
+
+                # Live attempt updates pushed to the status store while Stage 2 is still running.
+                _live_attempts: list[dict] = []
+
+                def _on_attempt(attempt_record: dict, _eval: dict, raw_chunks: list) -> None:
+                    _live_attempts.append(attempt_record)
+                    if run_id:
+                        # On retries (attempt > 0), push the new chunks back to the retriever step
+                        # so the Retriever block in the UI live-updates with the latest results.
+                        if attempt_record["attempt"] > 0:
+                            _track_step(
+                                1, "done", retriever_elapsed,
+                                {
+                                    "num_results": len(raw_chunks),
+                                    "results": raw_chunks,
+                                    "retrieval_attempt": attempt_record["attempt"] + 1,
+                                },
+                            )
+                        _track_step(2, "running", output={"retrieval_attempts": list(_live_attempts)})
+
+                relevance_agent = RelevanceAgent(
+                    relevance_model,
+                    scoring_prompt=relevance_prompt,
+                    retrieve_fn=_retrieve_fn,
+                    max_retries=3,
+                )
+                relevance_result = relevance_agent.evaluate_with_retrieval(
                     question=decompose_result.question,
-                    chunks=retrieved_results,
                     explanation=decompose_result.explanation or "",
+                    initial_chunks=retrieved_results,
+                    initial_params=initial_retrieval_params,
+                    on_attempt=_on_attempt,
                 )
                 relevance_elapsed = round(time.perf_counter() - stage_start, 4)
                 results["stages"]["relevance"] = {
@@ -275,14 +332,17 @@ class MultiAgentPipeline:
             results["stages"]["resolver"] = {"status": "skipped", "elapsed_seconds": 0, "output": {}}
             resolver_result = {"enriched_context": "", "scope": {}, "exceptions": [], "cross_references": []}
 
+            # Use the best retrieval attempt's raw chunks as the source for judge filtering.
+            best_raw_chunks = relevance_result.get("best_chunks", retrieved_results)
+
             # Build relevant_chunks: keep chunks that passed the evidence adjudication (score >= 4)
             relevant_chunks = []
             for chunk_info in relevance_result.get("chunks", []):
                 idx = chunk_info.get("index", 0)
-                if idx < len(retrieved_results) and chunk_info.get("judge_passed", False):
-                    relevant_chunks.append(retrieved_results[idx])
+                if idx < len(best_raw_chunks) and chunk_info.get("judge_passed", False):
+                    relevant_chunks.append(best_raw_chunks[idx])
             if not relevant_chunks:
-                relevant_chunks = retrieved_results[:top_k]
+                relevant_chunks = best_raw_chunks[:top_k]
 
             # ----------------------------------------------------------------
             # Stage 4: Judge Agents

@@ -212,9 +212,17 @@ Extract:
 class RelevanceAgent:
     """Agent that evaluates if retrieved evidence is sufficient for the query."""
 
-    def __init__(self, model_key: str | None = None, scoring_prompt: str | None = None):
+    def __init__(
+        self,
+        model_key: str | None = None,
+        scoring_prompt: str | None = None,
+        retrieve_fn: Any | None = None,
+        max_retries: int = 3,
+    ):
         self.model = create_model(model_key)
         self._scoring_prompt = scoring_prompt  # custom scoring scale overrides default
+        self.retrieve_fn = retrieve_fn
+        self.max_retries = max_retries
         system_message = BaseMessage(
             role_name="Relevance Evaluator",
             role_type=RoleType.ASSISTANT,
@@ -370,6 +378,174 @@ OUTPUT FORMAT
             "total_chunks_count": len(chunks),
             "chunks": chunk_results,
         }
+
+    def _decide_next_params(
+        self,
+        question: str,
+        explanation: str,
+        last_eval: dict,
+        all_attempts: list[dict],
+    ) -> dict:
+        """Use LLM with a FunctionTool to choose retrieval params for the next attempt."""
+        from camel.toolkits import FunctionTool
+
+        decided: dict = {}
+
+        def set_retrieval_params(
+            top_k: int,
+            hybrid_alpha: float,
+            score_threshold: float = 0.0,
+            use_reranking: bool = False,
+            use_query_expansion: bool = False,
+        ) -> str:
+            """Set parameters for the next document retrieval attempt.
+
+            Args:
+                top_k: Number of chunks to retrieve (increase when results are thin).
+                hybrid_alpha: 0.0 = pure keyword (BM25), 1.0 = pure semantic vector.
+                    Lower when the question needs exact term matching.
+                score_threshold: Minimum relevance score to keep a chunk (0.0–1.0).
+                use_reranking: Re-rank retrieved chunks by cross-encoder score.
+                use_query_expansion: Expand query with synonyms/related terms.
+            """
+            decided.update({
+                "top_k": top_k,
+                "hybrid_alpha": hybrid_alpha,
+                "score_threshold": score_threshold,
+                "use_reranking": use_reranking,
+                "use_query_expansion": use_query_expansion,
+            })
+            return f"Parameters set: top_k={top_k}, alpha={hybrid_alpha}"
+
+        tool = FunctionTool(set_retrieval_params)
+        system_msg = BaseMessage(
+            role_name="Retrieval Optimizer",
+            role_type=RoleType.ASSISTANT,
+            meta_dict=None,
+            content="""You are a retrieval parameter optimizer for policy document search.
+When the retrieved chunks are insufficient, call set_retrieval_params() with better parameters.
+
+Guidelines:
+- Increase top_k when too few chunks were returned.
+- Lower hybrid_alpha (toward 0.0) for questions needing exact term/article-number matching.
+- Raise hybrid_alpha (toward 1.0) for conceptual/thematic questions.
+- Raise score_threshold (0.1–0.3) when results contain noisy off-topic chunks.
+- Enable use_reranking when results were close but ordering seemed wrong.
+- Enable use_query_expansion when the query could benefit from synonyms.
+
+Always call set_retrieval_params() exactly once.""",
+        )
+        optimizer = ChatAgent(system_message=system_msg, model=self.model, tools=[tool])
+
+        history = "\n".join(
+            f"  Attempt {a['attempt'] + 1}: top_k={a['params'].get('top_k')}, "
+            f"alpha={a['params'].get('hybrid_alpha', 0.5):.2f}, "
+            f"reranking={a['params'].get('use_reranking')}, "
+            f"expansion={a['params'].get('use_query_expansion')} "
+            f"→ {a['passed_count']}/{a['num_results']} passed"
+            for a in all_attempts
+        )
+        prompt = (
+            f"Question: {question}\n\nExplanation: {explanation}\n\n"
+            f"Retrieval history:\n{history}\n\n"
+            f"Last result: {last_eval['passed_chunks_count']}/{last_eval['total_chunks_count']} chunks passed. "
+            "Insufficient. Call set_retrieval_params() with better parameters."
+        )
+        try:
+            optimizer.step(prompt)
+        except Exception as exc:
+            logger.warning("_decide_next_params LLM call failed: %s", exc)
+
+        if not decided:
+            prev = all_attempts[-1]["params"]
+            decided = {
+                "top_k": min(prev.get("top_k", 5) + 5, 20),
+                "hybrid_alpha": max(prev.get("hybrid_alpha", 0.5) - 0.2, 0.1),
+                "score_threshold": prev.get("score_threshold", 0.0),
+                "use_reranking": True,
+                "use_query_expansion": True,
+            }
+        return decided
+
+    def evaluate_with_retrieval(
+        self,
+        question: str,
+        explanation: str,
+        initial_chunks: list[dict],
+        initial_params: dict,
+        on_attempt: Any | None = None,
+    ) -> dict:
+        """Evaluate chunks and retry retrieval up to max_retries times if insufficient.
+
+        Uses LLM-driven parameter selection (via FunctionTool) to decide what to change.
+        Falls back to a heuristic when the LLM call fails.
+
+        Args:
+            on_attempt: Optional callback(attempt_record, eval_result) called after each attempt.
+                        Use for live status updates during the pipeline run.
+
+        Returns:
+            Standard evaluate() result dict plus:
+                retrieval_attempts: list of per-attempt metadata
+                best_attempt: index of the best attempt
+                best_chunks: raw chunks from the best attempt (for downstream stages)
+        """
+        if self.retrieve_fn is None:
+            result = self.evaluate(question, initial_chunks, explanation)
+            attempt = {"attempt": 0, "params": initial_params, "num_results": len(initial_chunks),
+                       "passed_count": result["passed_chunks_count"], "sufficient": result["overall_sufficient"]}
+            if on_attempt:
+                on_attempt(attempt, result, initial_chunks)
+            return {**result, "retrieval_attempts": [attempt], "best_attempt": 0, "best_chunks": initial_chunks}
+
+        best_chunks = initial_chunks
+        best_eval: dict | None = None
+        best_attempt_idx = 0
+        all_attempts: list[dict] = []
+        current_chunks = initial_chunks
+        current_params = dict(initial_params)
+
+        for attempt_num in range(self.max_retries):
+            if attempt_num > 0:
+                try:
+                    current_chunks = self.retrieve_fn(**current_params)
+                except Exception as exc:
+                    logger.warning("Retrieval attempt %d failed: %s", attempt_num, exc)
+                    break
+
+            eval_result = self.evaluate(question, current_chunks, explanation)
+            attempt_record: dict = {
+                "attempt": attempt_num,
+                "params": dict(current_params),
+                "num_results": len(current_chunks),
+                "passed_count": eval_result["passed_chunks_count"],
+                "sufficient": eval_result["overall_sufficient"],
+            }
+            all_attempts.append(attempt_record)
+            if on_attempt:
+                on_attempt(attempt_record, eval_result, current_chunks)
+
+            if best_eval is None or eval_result["passed_chunks_count"] > best_eval["passed_chunks_count"]:
+                best_chunks = current_chunks
+                best_eval = eval_result
+                best_attempt_idx = attempt_num
+
+            if eval_result["overall_sufficient"]:
+                break
+
+            if attempt_num < self.max_retries - 1:
+                current_params = self._decide_next_params(question, explanation, eval_result, all_attempts)
+
+        if best_eval is None:
+            best_eval = self.evaluate(question, initial_chunks, explanation)
+
+        return {
+            **best_eval,
+            "retrieval_attempts": all_attempts,
+            "best_attempt": best_attempt_idx,
+            "best_chunks": best_chunks,
+        }
+
 
 class ScopeContextResolver:
     """Agent that resolves scope and exception context from policy documents."""

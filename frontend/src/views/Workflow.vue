@@ -665,10 +665,16 @@
                 </n-divider>
                 <!-- Retriever output: search results -->
                 <template v-if="step.id === 'retriever' && step.output.results">
-                  <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                    {{ step.output.num_results }} results in {{ step.output.elapsed_seconds }}s
-                    <n-tag v-if="step.output.method" size="tiny" style="margin-left: 6px">{{ step.output.method }}</n-tag>
-                  </n-text>
+                  <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap">
+                    <n-text depth="3" style="font-size: 12px">
+                      {{ step.output.num_results }} results
+                      <template v-if="step.output.elapsed_seconds"> in {{ step.output.elapsed_seconds }}s</template>
+                    </n-text>
+                    <n-tag v-if="step.output.method" size="tiny" style="margin-left: 2px">{{ step.output.method }}</n-tag>
+                    <n-tag v-if="step.output.retrieval_attempt > 1" size="tiny" type="warning" :bordered="false">
+                      Relevance retry #{{ step.output.retrieval_attempt }}
+                    </n-tag>
+                  </div>
                   <n-space vertical :size="4">
                     <div
                       v-for="(r, j) in step.output.results"
@@ -739,6 +745,36 @@
                     </n-text>
                     <n-tag v-if="step.output._model" size="tiny" :bordered="false">{{ step.output._model }}</n-tag>
                   </div>
+                  <!-- Retrieval attempts timeline (only shown when >1 attempt) -->
+                  <template v-if="step.output.retrieval_attempts?.length">
+                    <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 5px">
+                      Retrieval Attempts ({{ step.output.retrieval_attempts.length }})
+                    </n-text>
+                    <div style="display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px">
+                      <div
+                        v-for="att in step.output.retrieval_attempts"
+                        :key="att.attempt"
+                        style="display: flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 4px; border: 1px solid var(--n-border-color); font-size: 11px"
+                        :style="att.attempt === step.output.best_attempt ? { background: 'var(--n-color-embedded)' } : {}"
+                      >
+                        <n-tag size="tiny" :bordered="false" :type="att.sufficient ? 'success' : 'default'" style="flex-shrink: 0">
+                          #{{ att.attempt + 1 }}
+                        </n-tag>
+                        <n-text depth="3" style="font-size: 11px; white-space: nowrap">top_k={{ att.params?.top_k }}</n-text>
+                        <n-text depth="3" style="font-size: 11px; white-space: nowrap">α={{ att.params?.hybrid_alpha?.toFixed(1) }}</n-text>
+                        <n-tag v-if="att.params?.use_reranking" size="tiny" :bordered="false" style="flex-shrink: 0">rerank</n-tag>
+                        <n-tag v-if="att.params?.use_query_expansion" size="tiny" :bordered="false" style="flex-shrink: 0">expand</n-tag>
+                        <div style="flex: 1" />
+                        <n-text depth="2" style="font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap">
+                          {{ att.passed_count }}/{{ att.num_results }} passed
+                        </n-text>
+                        <n-tag size="tiny" :type="att.sufficient ? 'success' : 'warning'" :bordered="false" style="flex-shrink: 0">
+                          {{ att.sufficient ? '✓' : '✗' }}
+                        </n-tag>
+                        <n-tag v-if="att.attempt === step.output.best_attempt" size="tiny" type="info" :bordered="false" style="flex-shrink: 0">best</n-tag>
+                      </div>
+                    </div>
+                  </template>
                   <!-- Per-chunk detail cards -->
                   <n-space v-if="step.output.chunks?.length" vertical :size="6">
                     <div
