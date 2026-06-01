@@ -5,6 +5,7 @@ import Workflow from './views/Workflow.vue'
 import Workforce from './views/Workforce.vue'
 import History from './views/History.vue'
 import Settings from './views/Settings.vue'
+import HowToUse from './views/HowToUse.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: Home },
@@ -13,6 +14,7 @@ const routes = [
   { path: '/workflow/:id', name: 'Workflow', component: Workflow, props: true },
   { path: '/workforce/:id', name: 'Workforce', component: Workforce, props: true },
   { path: '/history/:id', name: 'History', component: History, props: true },
+  { path: '/how-to-use', name: 'HowToUse', component: HowToUse },
   { path: '/settings', name: 'Settings', component: Settings },
 ]
 
