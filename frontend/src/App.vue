@@ -59,7 +59,7 @@
 import { ref, onMounted, h, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { darkTheme, NIcon, useOsTheme } from 'naive-ui'
-import { HomeOutline, SettingsOutline, DocumentOutline, GitNetworkOutline, PeopleOutline, TimeOutline } from '@vicons/ionicons5'
+import { HomeOutline, SettingsOutline, DocumentOutline, GitNetworkOutline, PeopleOutline, TimeOutline, HelpCircleOutline } from '@vicons/ionicons5'
 import { getDatabase } from './api.js'
 
 const osTheme = useOsTheme()
@@ -124,6 +124,7 @@ const menuOptions = computed(() => {
       ],
     })
   }
+  items.push({ label: 'How to Use', key: '/how-to-use', icon: icon(HelpCircleOutline) })
   items.push({ label: 'Settings', key: '/settings', icon: icon(SettingsOutline) })
   return items
 })
