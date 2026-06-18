@@ -44,11 +44,15 @@ class PDFParser:
 
     # (regex pattern, heading level) pairs tried in order
     _SECTION_PATTERNS: list[tuple[str, int]] = [
-        (r"^Article\s+[IVX]+", 1),
-        (r"^Chapter\s+[IVX]+", 1),
-        (r"^Section\s+\d+", 2),
-        (r"^\d+\.\d+\.\s+", 3),
-        (r"^\d+\.\s+", 2),
+        (r"^Article\s+(?:[IVXLCDM]+|\d+(?:\.\d+)*)(?:\b|:)", 1),
+        (r"^Chapter\s+(?:[IVXLCDM]+|\d+(?:\.\d+)*)(?:\b|:)", 1),
+        (r"^Annex\s+(?:[A-Z]|\d+(?:\.\d+)*)(?:\b|:)", 1),
+        (r"^Schedule\s+(?:[A-Z]|\d+(?:\.\d+)*)(?:\b|:)", 1),
+        (r"^Title\s+(?:[IVXLCDM]+|\d+(?:\.\d+)*)(?:\b|:)", 1),
+        (r"^Part\s+(?:[IVXLCDM]+|\d+(?:\.\d+)*)(?:\b|:)", 1),
+        (r"^Module\s+\d+(?:\.\d+)*(?:\b|:)", 1),
+        (r"^Section\s+\d+(?:\.\d+)*(?:\b|:)", 2),
+        (r"^\d+\.\d+\.\s*", 3),
         (r"^[A-Z]{3,}$", 2),
     ]
 
@@ -132,6 +136,8 @@ class PDFParser:
                             "source": source,
                             "document_title": doc_title,
                             "section_title": current_heading["title"],
+                            "article_heading": current_heading.get("article_heading", ""),
+                            "article_title": current_heading.get("article_title", ""),
                             "section_level": current_heading["level"],
                             "page_num": page_num,
                             "chunk_type": "section",
@@ -146,11 +152,20 @@ class PDFParser:
             level = self._heading_level(line)
             if level is not None:
                 _flush()
-                current_heading = {"title": line, "level": level}
+                current_heading = self._heading_metadata(line, level)
                 current_lines = []
             else:
                 if current_heading is None:
                     current_heading = {"title": "Content", "level": 0}
+                elif (
+                    not current_lines
+                    and current_heading.get("article_heading")
+                    and not current_heading.get("article_title")
+                    and self._looks_like_article_title(line)
+                ):
+                    current_heading["article_title"] = line
+                    current_heading["title"] = f"{current_heading['article_heading']} {line}"
+                    continue
                 current_lines.append(line)
 
         _flush()
@@ -161,6 +176,39 @@ class PDFParser:
             if re.match(pattern, line, re.IGNORECASE):
                 return level
         return None
+
+    @staticmethod
+    def _heading_metadata(line: str, level: int) -> dict[str, str | int]:
+        meta: dict[str, str | int] = {"title": line, "level": level}
+        article_match = re.match(
+            r"^(Article\s+(?:[IVXLCDM]+|\d+(?:\.\d+)*))(?:\b|:)\s*[:\-]?\s*(.*)$",
+            line,
+            re.IGNORECASE,
+        )
+        if article_match:
+            article_heading = article_match.group(1).strip()
+            inline_title = article_match.group(2).strip()
+            meta["article_heading"] = article_heading
+            meta["article_title"] = inline_title
+            if inline_title:
+                meta["title"] = f"{article_heading} {inline_title}"
+        return meta
+
+    @staticmethod
+    def _looks_like_article_title(line: str) -> bool:
+        words = line.split()
+        if not 1 <= len(words) <= 14:
+            return False
+        if re.match(r"^\d+[\).\s]", line):
+            return False
+        if line.endswith((".", ";", ":")):
+            return False
+        alpha_chars = [ch for ch in line if ch.isalpha()]
+        if not alpha_chars:
+            return False
+        uppercase_ratio = sum(1 for ch in alpha_chars if ch.isupper()) / len(alpha_chars)
+        titlecase_words = sum(1 for word in words if word[:1].isupper())
+        return uppercase_ratio > 0.45 or titlecase_words >= max(1, len(words) // 2)
 
     @staticmethod
     def _extract_title(reader: pypdf.PdfReader, pdf_path: Path) -> str:

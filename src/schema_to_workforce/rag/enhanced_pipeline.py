@@ -115,6 +115,7 @@ class EnhancedRAGPipeline(RAGPipeline):
 
             # 2. Retrieve with optional expansion
             pipeline._ensure_retrievers()
+            pipeline._configure_retriever_k(_top_k)
             base_ret = pipeline.as_langchain_retriever(method)
             if pipeline.use_multi_query:
                 def _fn(q, n): return pipeline._docs_to_results(base_ret.invoke(q), n)

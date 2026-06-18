@@ -171,6 +171,8 @@ class RAGPipeline:
         )
         self.bm25_search = BM25Search()
         self.hybrid_alpha = hybrid_alpha
+        self.min_retrieval_candidate_k = 30
+        self.retrieval_candidate_k = self.min_retrieval_candidate_k
         self.indexed_docs: set = set()
 
         # LangChain retrievers — built lazily
@@ -248,16 +250,9 @@ class RAGPipeline:
         self._embed_store_chain.invoke(all_chunks)
         stats["embedded"] = len(all_chunks)
 
-        lc_docs = [
-            Document(
-                page_content=c.content,
-                metadata={**c.metadata, "chunk_id": c.chunk_id},
-            )
-            for c in all_chunks
-        ]
-
         print("Building LangChain retrievers…")
-        self._build_langchain_retrievers(lc_docs)
+        self._rebuild_retrievers_from_store()
+        self._clear_query_cache()
 
         print(f"\nIndexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
         return stats
@@ -298,6 +293,7 @@ class RAGPipeline:
             results = pipeline.retrieval_chain("hybrid", top_k=5).invoke("question")
         """
         retriever = self.as_langchain_retriever(method)
+        self._configure_retriever_k(top_k)
         return retriever | RunnableLambda(
             lambda docs: self._docs_to_results(docs, top_k), name="FormatResults"
         )
@@ -312,6 +308,7 @@ class RAGPipeline:
             ctx = pipeline.context_chain(top_k=3).invoke("question")
         """
         retriever = self.as_langchain_retriever(method)
+        self._configure_retriever_k(top_k)
         return retriever | RunnableLambda(
             lambda docs: _format_docs(docs[:top_k], max_length), name="FormatContext"
         )
@@ -333,6 +330,7 @@ class RAGPipeline:
             answer = chain.invoke("What are the digital trade provisions?")
         """
         retriever = self.as_langchain_retriever(method)
+        self._configure_retriever_k(top_k)
         _prompt = prompt or _DEFAULT_RAG_PROMPT
         _fmt = RunnableLambda(
             lambda docs: _format_docs(docs[:top_k], max_context_length),
@@ -353,7 +351,8 @@ class RAGPipeline:
     # ──────────────────────────────────────────────────────────────────
     def _build_langchain_retrievers(self, lc_docs: list[Document]) -> None:
         """(Re-)build all three retrievers from *lc_docs*."""
-        self._vector_retriever = self.vector_store.as_retriever(search_kwargs={"k": 8})
+        candidate_k = self.retrieval_candidate_k
+        self._vector_retriever = self.vector_store.as_retriever(search_kwargs={"k": candidate_k})
 
         bm25_docs = [
             {
@@ -364,15 +363,48 @@ class RAGPipeline:
             for i, doc in enumerate(lc_docs)
         ]
         self.bm25_search.index_documents(bm25_docs)
-        self._bm25_retriever = BM25SearchRetriever(bm25_search=self.bm25_search, k=8)
+        self._bm25_retriever = BM25SearchRetriever(bm25_search=self.bm25_search, k=candidate_k)
 
         self._hybrid_retriever = WeightedHybridRetriever(
             vector_retriever=self._vector_retriever,
             bm25_retriever=self._bm25_retriever,
             vector_weight=self.hybrid_alpha,
             bm25_weight=1 - self.hybrid_alpha,
-            k=8,
+            k=candidate_k,
         )
+
+    def _rebuild_retrievers_from_store(self) -> None:
+        """Rebuild in-memory retrievers from the current persisted Chroma contents."""
+        raw_docs = self.vector_store.get_all_documents()
+        lc_docs = [
+            Document(
+                page_content=item.get("content", ""),
+                metadata={**item.get("metadata", {}), "chunk_id": item.get("id")},
+            )
+            for item in raw_docs
+        ]
+        self._build_langchain_retrievers(lc_docs)
+
+    def _clear_query_cache(self) -> None:
+        cache = getattr(self, "_cache", None)
+        if cache is not None:
+            cache.clear()
+
+    def _candidate_k(self, top_k: int) -> int:
+        return max(self.min_retrieval_candidate_k, top_k * 4)
+
+    def _configure_retriever_k(self, top_k: int) -> None:
+        """Keep the first-stage retrieval pool larger than the final top_k."""
+        candidate_k = self._candidate_k(top_k)
+        self.retrieval_candidate_k = candidate_k
+        if self._vector_retriever is not None:
+            search_kwargs = dict(getattr(self._vector_retriever, "search_kwargs", {}) or {})
+            search_kwargs["k"] = candidate_k
+            self._vector_retriever.search_kwargs = search_kwargs
+        if self._bm25_retriever is not None:
+            self._bm25_retriever.k = candidate_k
+        if self._hybrid_retriever is not None:
+            self._hybrid_retriever.k = candidate_k
 
     def _ensure_retrievers(self) -> None:
         if self._hybrid_retriever:
@@ -422,7 +454,7 @@ class RAGPipeline:
                 bm25_retriever=self._bm25_retriever,
                 vector_weight=alpha,
                 bm25_weight=1 - alpha,
-                k=8,
+                k=self.retrieval_candidate_k,
             )
 
     # ──────────────────────────────────────────────────────────────────

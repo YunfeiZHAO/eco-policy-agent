@@ -12,7 +12,9 @@ from schema_to_workforce.backend.deps import (
     agents,
     get_db_manager,
     get_or_create_pipeline,
+    multi_agent_pipelines,
     pipelines,
+    workforce_pipelines,
 )
 from schema_to_workforce.backend.schemas import CreateDatabaseRequest
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
@@ -129,6 +131,12 @@ async def index_documents(db_id: str, files: list[UploadFile]):
             saved_paths.append(dest)
 
         stats = pipeline.index_documents(saved_paths)
+        for key in list(agents):
+            if key.startswith(f"{db_id}:"):
+                agents.pop(key, None)
+        multi_agent_pipelines.pop(db_id, None)
+        multi_agent_pipelines.pop(f"single:{db_id}", None)
+        workforce_pipelines.pop(db_id, None)
         return stats
     finally:
         for p in saved_paths:
