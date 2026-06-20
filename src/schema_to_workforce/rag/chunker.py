@@ -92,17 +92,18 @@ class DocumentChunker:
             )
 
         splits = splitter.split_documents(input_docs)
+        if self.strategy in {ChunkingStrategy.HIERARCHICAL, ChunkingStrategy.HYBRID}:
+            splits = self._apply_word_overlap(splits)
         return self._to_chunks(splits, source)
 
     # ── helpers ───────────────────────────────────────────────────────
 
     def _filter_sections(self, documents: list[Document]) -> list[Document]:
-        """Drop sections that are too short; fall back to full merge if empty."""
-        min_words = max(1, self.min_chunk_size // 4)
+        """Preserve section-level evidence while enriching metadata."""
         filtered = []
         for doc in documents:
             content = doc.page_content.strip()
-            if len(content.split()) < min_words:
+            if not content:
                 continue
             meta = {
                 **doc.metadata,
@@ -138,19 +139,56 @@ class DocumentChunker:
             )
         ]
 
+    def _apply_word_overlap(self, docs: list[Document]) -> list[Document]:
+        """Add explicit word-level overlap between adjacent chunks in the same section."""
+        overlap_words = max(0, int(self.chunk_overlap))
+        if overlap_words == 0 or len(docs) < 2:
+            return docs
+
+        overlapped: list[Document] = []
+        previous_doc: Document | None = None
+        for doc in docs:
+            content = doc.page_content.strip()
+            if not content:
+                continue
+
+            should_overlap = (
+                previous_doc is not None
+                and previous_doc.metadata.get("source") == doc.metadata.get("source")
+                and previous_doc.metadata.get("section_title") == doc.metadata.get("section_title")
+            )
+            if should_overlap:
+                previous_words = previous_doc.page_content.split()
+                overlap = " ".join(previous_words[-overlap_words:])
+                if overlap and not content.startswith(overlap):
+                    content = f"{overlap}\n\n{content}"
+
+            meta = dict(doc.metadata)
+            meta["overlap_word_count"] = overlap_words if should_overlap else 0
+            overlapped.append(Document(page_content=content, metadata=meta))
+            previous_doc = doc
+
+        return overlapped
+
     def _to_chunks(self, docs: list[Document], source: str) -> list[DocumentChunk]:
         chunks: list[DocumentChunk] = []
         prefix = Path(source).stem or "doc"
 
         for idx, doc in enumerate(docs):
-            content = doc.page_content.strip()
-            if not content:
+            raw_content = doc.page_content.strip()
+            if not raw_content:
                 continue
 
             meta = dict(doc.metadata)
             meta.setdefault("source", source)
             meta.setdefault("chunk_type", "split")
-            meta.setdefault("word_count", len(content.split()))
+            meta.setdefault("word_count", len(raw_content.split()))
+
+            section_title = str(meta.get("section_title", "")).strip()
+            if section_title and section_title.lower() not in raw_content[:200].lower():
+                content = f"{section_title}\n\n{raw_content}"
+            else:
+                content = raw_content
 
             section_path = meta.get("section_path", [])
             parent_section = meta.get("parent_section", meta.get("section_title", ""))
