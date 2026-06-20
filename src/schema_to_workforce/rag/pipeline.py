@@ -11,7 +11,6 @@ ctx = pipeline.context_chain(top_k=3).invoke("question")
 chain = pipeline.build_rag_chain(llm)
 answer = chain.invoke("What are the digital trade provisions?")
 """
-
 import json
 from pathlib import Path
 from typing import Any
@@ -33,10 +32,6 @@ from schema_to_workforce.rag.chunker import ChunkingStrategy, DocumentChunker
 from schema_to_workforce.rag.embeddings import EmbeddingModel
 from schema_to_workforce.rag.vector_store import VectorStore
 from schema_to_workforce.utils.pdf_parser import PDFParser
-
-# ---------------------------------------------------------------------------
-# Module-level LCEL building blocks
-# ---------------------------------------------------------------------------
 
 _DEFAULT_RAG_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -203,15 +198,12 @@ class RAGPipeline:
             )
         )
 
-    # ──────────────────────────────────────────────────────────────────
-    # Indexing
-    # ──────────────────────────────────────────────────────────────────
-
     def index_documents(
         self,
         pdf_paths: list[str | Path],
         force_reindex: bool = False,
     ) -> dict[str, Any]:
+        """ Indexing of the documents """
         stats: dict[str, Any] = {
             "total_docs": len(pdf_paths),
             "parsed": 0,
@@ -257,24 +249,18 @@ class RAGPipeline:
         print(f"\nIndexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
         return stats
 
-    # ──────────────────────────────────────────────────────────────────
-    # Retrieval — plain API (delegates to LCEL chains)
-    # ──────────────────────────────────────────────────────────────────
-
     def query(
         self,
         query_text: str,
         top_k: int = 5,
         method: str = "hybrid",
     ) -> list[dict[str, Any]]:
+        """ Example of invoking the chain """
         return self.retrieval_chain(method=method, top_k=top_k).invoke(query_text)
 
     def get_context(self, query: str, top_k: int = 3, max_length: int = 2000) -> str:
+        """ Example of getting context """
         return self.context_chain(top_k=top_k, max_length=max_length).invoke(query)
-
-    # ──────────────────────────────────────────────────────────────────
-    # LCEL chains
-    # ──────────────────────────────────────────────────────────────────
 
     def as_langchain_retriever(self, method: str = "hybrid") -> BaseRetriever:
         """Return the raw LangChain retriever for *method*."""
@@ -440,11 +426,11 @@ class RAGPipeline:
             )
         return results
 
-    # ──────────────────────────────────────────────────────────────────
-    # Hybrid alpha
-    # ──────────────────────────────────────────────────────────────────
 
     def set_hybrid_alpha(self, alpha: float) -> None:
+        """ Set alpha for hybride retriever, higher alpha will
+            use more vector retriever result
+        """
         if not 0.0 <= alpha <= 1.0:
             raise ValueError("alpha must be in [0, 1]")
         self.hybrid_alpha = alpha
@@ -457,11 +443,9 @@ class RAGPipeline:
                 k=self.retrieval_candidate_k,
             )
 
-    # ──────────────────────────────────────────────────────────────────
-    # Stats & persistence
-    # ──────────────────────────────────────────────────────────────────
 
     def get_stats(self) -> dict[str, Any]:
+        """ Get stats of the current pipeline """
         return {
             "indexed_documents": len(self.indexed_docs),
             "vector_store": self.vector_store.get_stats(),

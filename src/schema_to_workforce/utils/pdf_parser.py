@@ -27,8 +27,8 @@ interface so it works as a drop-in loader in LangChain pipelines::
 """
 
 import re
-from pathlib import Path
 from collections.abc import Iterator
+from pathlib import Path
 
 import pypdf
 from langchain_core.document_loaders.base import BaseLoader
