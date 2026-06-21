@@ -7,11 +7,14 @@ retrieval operations for repeated queries.
 
 import hashlib
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any
 from datetime import datetime, timedelta
 import pickle
+
+logger = logging.getLogger(__name__)
 
 
 class ResultCache:
@@ -158,7 +161,7 @@ class ResultCache:
 
         except Exception as e:
             # Failed to cache, continue without caching
-            print(f"Warning: Failed to cache results: {e}")
+            logger.warning(f"Failed to cache results: {e}")
 
     def clear(self) -> None:
         """Clear all cached entries."""
@@ -265,7 +268,7 @@ class ResultCache:
             with open(metadata_file, "w") as f:
                 json.dump(self.metadata, f, indent=2)
         except Exception as e:
-            print(f"Warning: Failed to save cache metadata: {e}")
+            logger.warning(f"Failed to save cache metadata: {e}")
 
 
 class SemanticCache(ResultCache):

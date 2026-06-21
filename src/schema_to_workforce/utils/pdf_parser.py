@@ -26,6 +26,7 @@ interface so it works as a drop-in loader in LangChain pipelines::
     splits = splitter.split_documents(docs)  # further splitting
 """
 
+import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -33,6 +34,8 @@ from pathlib import Path
 import pypdf
 from langchain_core.document_loaders.base import BaseLoader
 from langchain_core.documents import Document
+
+logger = logging.getLogger(__name__)
 
 
 class PDFParser:
@@ -112,7 +115,7 @@ class PDFParser:
             try:
                 docs.extend(self.parse(path))
             except Exception as exc:
-                print(f"Warning: Failed to parse {path}: {exc}")
+                logger.warning(f"Failed to parse {path}: {exc}")
         return docs
 
     # ── internal helpers ──────────────────────────────────────────────

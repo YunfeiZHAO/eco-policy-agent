@@ -13,6 +13,7 @@ Enhanced RAG pipeline with query expansion, reranking, and response caching.
     answer = rag.invoke("What are the digital trade provisions?")
 """
 
+import logging
 from typing import Any
 
 from langchain_core.documents import Document
@@ -35,6 +36,8 @@ from schema_to_workforce.rag.reranker import (
     DiversityReranker,
     HybridScoreReranker,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class EnhancedRAGPipeline(RAGPipeline):
@@ -108,7 +111,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                 try:
                     cached = cache.get(query, method, _top_k, hybrid_alpha=pipeline.hybrid_alpha)
                     if cached is not None:
-                        print("[cache hit]")
+                        _logger.info("[cache hit]")
                         return pipeline._results_to_docs(cached[:_top_k])
                 except Exception as _ce:
                     _logger.warning("Cache read failed (skipping cache): %s", _ce)
@@ -126,7 +129,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                 docs = pipeline._results_to_docs(raw[:_top_k * 2])
             elif pipeline.use_query_expansion:
                 expanded = pipeline._query_expander.expand_query(query, max_expansions=3)
-                print(f"[query expansion] {len(expanded)} variants")
+                _logger.info(f"[query expansion] {len(expanded)} variants")
                 seen: set = set()
                 docs = []
                 for eq in expanded:
@@ -280,9 +283,9 @@ class EnhancedRAGPipeline(RAGPipeline):
     def clear_cache(self) -> None:
         if self._cache:
             self._cache.clear()
-            print("Cache cleared")
+            logger.info("Cache cleared")
         else:
-            print("Caching not enabled")
+            logger.warning("Caching not enabled")
 
     # ── Stats ─────────────────────────────────────────────────────────────────
 

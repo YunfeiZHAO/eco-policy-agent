@@ -5,11 +5,14 @@ This module implements BM25 (Best Matching 25) algorithm for keyword-based
 search to complement vector similarity search in a hybrid approach.
 """
 
+import logging
 import re
 import string
 from typing import Any
 
 from rank_bm25 import BM25Okapi
+
+logger = logging.getLogger(__name__)
 
 
 class BM25Search:
@@ -75,7 +78,7 @@ class BM25Search:
             epsilon=0.25
         )
 
-        print(f"Indexed {len(documents)} documents for BM25 search")
+        logger.info(f"Indexed {len(documents)} documents for BM25 search")
 
     def _tokenize(self, text: str) -> list[str]:
         """

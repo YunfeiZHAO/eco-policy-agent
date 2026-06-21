@@ -3,6 +3,7 @@ Command-line interface for the policy document RAG system.
 """
 
 import argparse
+import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,10 +15,12 @@ from schema_to_workforce.rag.pipeline import RAGPipeline, ChunkingStrategy
 from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
 from camel.types import ModelType, ModelPlatformType
 
+logger = logging.getLogger(__name__)
+
 
 def index_command(args) -> None:
     """Index PDF documents."""
-    print("Initializing RAG pipeline...")
+    logger.info("Initializing RAG pipeline...")
 
     pipeline = RAGPipeline(
         embedding_model=args.embedding_model,
@@ -36,15 +39,15 @@ def index_command(args) -> None:
         # Default to data/raw directory
         raw_dir = Path("data/raw")
         if not raw_dir.exists():
-            print(f"Error: Directory {raw_dir} does not exist")
+            logger.error(f"Directory {raw_dir} does not exist")
             return
         pdf_paths = list(raw_dir.glob("*.pdf"))
 
     if not pdf_paths:
-        print("No PDF files found to index")
+        logger.warning("No PDF files found to index")
         return
 
-    print(f"Found {len(pdf_paths)} PDF files")
+    logger.info(f"Found {len(pdf_paths)} PDF files")
 
     # Index documents
     stats = pipeline.index_documents(
@@ -53,26 +56,26 @@ def index_command(args) -> None:
     )
 
     # Print statistics
-    print("\n=== Indexing Statistics ===")
-    print(f"Total documents: {stats['total_docs']}")
-    print(f"Successfully parsed: {stats['parsed']}")
-    print(f"Total chunks created: {stats['chunked']}")
-    print(f"Total embeddings: {stats['embedded']}")
+    logger.info("\n=== Indexing Statistics ===")
+    logger.info(f"Total documents: {stats['total_docs']}")
+    logger.info(f"Successfully parsed: {stats['parsed']}")
+    logger.info(f"Total chunks created: {stats['chunked']}")
+    logger.info(f"Total embeddings: {stats['embedded']}")
 
     if stats['errors']:
-        print(f"\nErrors: {len(stats['errors'])}")
+        logger.error(f"Errors: {len(stats['errors'])}")
         for error in stats['errors']:
-            print(f"  - {error}")
+            logger.error(f"  - {error}")
 
     # Save index metadata
     pipeline.save_index(args.index_metadata)
 
-    print("\nIndexing complete!")
+    logger.info("Indexing complete!")
 
 
 def query_command(args) -> None:
     """Query the RAG system."""
-    print("Loading RAG pipeline...")
+    logger.info("Loading RAG pipeline...")
 
     pipeline = RAGPipeline(
         embedding_model=args.embedding_model,
@@ -85,19 +88,19 @@ def query_command(args) -> None:
     if Path(args.index_metadata).exists():
         pipeline.load_index(args.index_metadata)
     else:
-        print("Warning: No index metadata found, assuming indexes exist")
+        logger.warning("No index metadata found, assuming indexes exist")
 
     # Rebuild BM25 index if not already indexed
     if pipeline.bm25_search.bm25 is None and pipeline.vector_store.count() > 0:
-        print("Rebuilding BM25 index from vector store...")
+        logger.info("Rebuilding BM25 index from vector store...")
         results = pipeline.vector_store.get_all_documents()
         pipeline.bm25_search.index_documents(results)
         pipeline._ensure_retrievers()
-        print(f"BM25 index ready with {len(results)} documents")
+        logger.info(f"BM25 index ready with {len(results)} documents")
 
 
     # Initialize agent
-    print("Initializing policy agent...")
+    logger.info("Initializing policy agent...")
     agent = PolicyDocumentAgent(
         rag_pipeline=pipeline,
         model_type=getattr(ModelType, args.model_type),
@@ -111,7 +114,7 @@ def query_command(args) -> None:
         print(explanation)
     else:
         # Get answer
-        print("\n=== Answer ===\n")
+        logger.info("=== Answer ===")
         answer = agent.query(
             args.question,
             top_k=args.top_k,
@@ -119,12 +122,11 @@ def query_command(args) -> None:
             method=args.search_method,
         )
         print(answer)
-        print("\n")
 
 
 def interactive_command(args) -> None:
     """Interactive query mode."""
-    print("Loading RAG pipeline...")
+    logger.info("Loading RAG pipeline...")
 
     pipeline = RAGPipeline(
         embedding_model=args.embedding_model,
@@ -137,18 +139,18 @@ def interactive_command(args) -> None:
     if Path(args.index_metadata).exists():
         pipeline.load_index(args.index_metadata)
     else:
-        print("Warning: No index metadata found")
+        logger.warning("No index metadata found")
 
     # Rebuild BM25 index if not already indexed
     if pipeline.bm25_search.bm25 is None and pipeline.vector_store.count() > 0:
-        print("Rebuilding BM25 index from vector store...")
+        logger.info("Rebuilding BM25 index from vector store...")
         results = pipeline.vector_store.get_all_documents()
         pipeline.bm25_search.index_documents(results)
         pipeline._build_langchain_retrievers()
-        print(f"BM25 index ready with {len(results)} documents")
+        logger.info(f"BM25 index ready with {len(results)} documents")
 
     # Initialize agent
-    print("Initializing policy agent...")
+    logger.info("Initializing policy agent...")
     agent = PolicyDocumentAgent(
         rag_pipeline=pipeline,
         model_type=getattr(ModelType, args.model_type),
@@ -168,7 +170,7 @@ def interactive_command(args) -> None:
                 continue
 
             if user_input.lower() in ["/quit", "/exit", "/q"]:
-                print("Goodbye!")
+                logger.info("Interactive mode exited")
                 break
 
             if user_input.lower() == "/stats":
@@ -185,15 +187,15 @@ def interactive_command(args) -> None:
                         alpha = float(parts[1])
                         agent.set_hybrid_alpha(alpha)
                     except ValueError:
-                        print("Invalid alpha value. Use a number between 0 and 1")
+                        logger.warning("Invalid alpha value. Use a number between 0 and 1")
                 else:
                     current = agent.rag_pipeline.hybrid_alpha
-                    print(f"Current alpha: {current}")
+                    logger.info(f"Current alpha: {current}")
                 continue
 
             if user_input.lower() == "/compare":
+                logger.info("Comparing search methods...")
                 print("\n=== Comparing Search Methods ===")
-                # Get last question or ask for one
                 print("This will compare hybrid, vector, and BM25 search methods")
                 print("Usage: /compare <question>")
                 continue
@@ -209,19 +211,20 @@ def interactive_command(args) -> None:
                 continue
 
             # Normal query
-            print("\n=== Answer ===\n")
+            logger.info(f"Processing query: {user_input}")
             answer = agent.query(user_input, top_k=args.top_k)
+            print("\n=== Answer ===\n")
             print(answer)
 
         except KeyboardInterrupt:
-            print("\n\nUse /quit to exit")
+            logger.info("Interrupted by user")
         except Exception as e:
-            print(f"\nError: {e}")
+            logger.error(f"Error processing query: {e}")
 
 
 def stats_command(args) -> None:
     """Show system statistics."""
-    print("Loading RAG pipeline...")
+    logger.info("Loading RAG pipeline...")
 
     pipeline = RAGPipeline(
         vector_db_path=args.vector_db_path,

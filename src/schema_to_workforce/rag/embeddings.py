@@ -12,7 +12,6 @@ passed directly to any component that accepts an ``Embeddings`` object
 import hashlib
 from pathlib import Path
 
-
 import numpy as np
 from langchain_core.embeddings import Embeddings
 

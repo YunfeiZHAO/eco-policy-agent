@@ -12,6 +12,7 @@ chain = pipeline.build_rag_chain(llm)
 answer = chain.invoke("What are the digital trade provisions?")
 """
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,8 @@ from schema_to_workforce.rag.chunker import ChunkingStrategy, DocumentChunker
 from schema_to_workforce.rag.embeddings import EmbeddingModel
 from schema_to_workforce.rag.vector_store import VectorStore
 from schema_to_workforce.utils.pdf_parser import PDFParser
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_RAG_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -217,36 +220,36 @@ class RAGPipeline:
             pdf_path = Path(pdf_path)
             doc_id = str(pdf_path)
             if not force_reindex and doc_id in self.indexed_docs:
-                print(f"Skipping already indexed: {pdf_path}")
+                logger.info(f"Skipping already indexed: {pdf_path}")
                 continue
             try:
-                print(f"Parsing & chunking: {pdf_path}")
+                logger.info(f"Parsing & chunking: {pdf_path}")
                 # _doc_chain: Path → list[DocumentChunk]
                 chunks = self._doc_chain.invoke(pdf_path)
                 stats["parsed"] += 1
                 stats["chunked"] += len(chunks)
-                print(f"  Created {len(chunks)} chunks")
+                logger.info(f"  Created {len(chunks)} chunks")
                 all_chunks.extend(chunks)
                 self.indexed_docs.add(doc_id)
             except Exception as exc:
                 msg = f"Failed to process {pdf_path}: {exc}"
-                print(f"  ERROR: {msg}")
+                logger.error(f"  ERROR: {msg}")
                 stats["errors"].append(msg)
 
         if not all_chunks:
-            print("No chunks created — nothing to index")
+            logger.warning("No chunks created — nothing to index")
             return stats
 
-        print(f"\nEmbedding & storing {len(all_chunks)} chunks…")
+        logger.info(f"Embedding & storing {len(all_chunks)} chunks…")
         # _embed_store_chain: list[DocumentChunk] → None (side-effect: writes to Chroma)
         self._embed_store_chain.invoke(all_chunks)
         stats["embedded"] = len(all_chunks)
 
-        print("Building LangChain retrievers…")
+        logger.info("Building LangChain retrievers…")
         self._rebuild_retrievers_from_store()
         self._clear_query_cache()
 
-        print(f"\nIndexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
+        logger.info(f"Indexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
         return stats
 
     def query(
@@ -465,7 +468,7 @@ class RAGPipeline:
                 f,
                 indent=2,
             )
-        print(f"Index metadata saved to {path}")
+        logger.info(f"Index metadata saved to {path}")
 
     def load_index(self, path: str = "data/rag_index.json") -> None:
         with open(path) as f:
@@ -474,7 +477,7 @@ class RAGPipeline:
         self.indexed_docs = set(metadata["indexed_docs"])
         self.hybrid_alpha = metadata.get("hybrid_alpha", 0.5)
 
-        print("Rebuilding retrievers from vector store…")
+        logger.info("Rebuilding retrievers from vector store…")
         try:
             raw_docs = self.vector_store.get_all_documents()
             if raw_docs:
@@ -486,8 +489,8 @@ class RAGPipeline:
                     for item in raw_docs
                 ]
                 self._build_langchain_retrievers(lc_docs)
-                print(f"  Rebuilt retrievers with {len(lc_docs)} docs")
+                logger.info(f"  Rebuilt retrievers with {len(lc_docs)} docs")
             else:
-                print("  WARNING: No documents found in vector store")
+                logger.warning("  WARNING: No documents found in vector store")
         except Exception as exc:
-            print(f"  ERROR: {exc}")
+            logger.error(f"  ERROR: {exc}")
