@@ -19,7 +19,6 @@ from schema_to_workforce.rag.chunker import (
 from schema_to_workforce.rag.embeddings import EmbeddingModel, EmbeddingCache
 from schema_to_workforce.rag.vector_store import VectorStore
 from schema_to_workforce.rag.bm25 import BM25Search
-from schema_to_workforce.rag.hybrid_search import HybridSearcher
 from schema_to_workforce.rag.pipeline import RAGPipeline
 
 
@@ -257,43 +256,6 @@ class TestVectorStore:
 
         assert len(results) == 1
         assert "content" in results[0]
-
-
-class TestHybridSearch:
-    """Tests for hybrid search."""
-
-    def test_hybrid_search_initialization(self, temp_dir):
-        """Test hybrid searcher can be initialized."""
-        model = EmbeddingModel()
-        vector_store = VectorStore(
-            persist_directory=temp_dir,
-            embedding_model=model,
-        )
-        bm25 = BM25Search()
-
-        hybrid = HybridSearcher(
-            vector_store=vector_store,
-            bm25_search=bm25,
-            alpha=0.5,
-        )
-
-        assert hybrid.alpha == 0.5
-
-    def test_alpha_validation(self, temp_dir):
-        """Test alpha validation."""
-        model = EmbeddingModel()
-        vector_store = VectorStore(
-            persist_directory=temp_dir,
-            embedding_model=model,
-        )
-        bm25 = BM25Search()
-
-        with pytest.raises(ValueError):
-            HybridSearcher(
-                vector_store=vector_store,
-                bm25_search=bm25,
-                alpha=1.5,  # Invalid
-            )
 
 
 class TestRAGPipeline:

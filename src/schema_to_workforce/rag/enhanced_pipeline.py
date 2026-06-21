@@ -118,7 +118,9 @@ class EnhancedRAGPipeline(RAGPipeline):
             pipeline._configure_retriever_k(_top_k)
             base_ret = pipeline.as_langchain_retriever(method)
             if pipeline.use_multi_query:
-                def _fn(q, n): return pipeline._docs_to_results(base_ret.invoke(q), n)
+                def _fn(q: str, n_results: int) -> list[dict[str, Any]]:
+                    return pipeline._docs_to_results(base_ret.invoke(q), n_results)
+
                 raw = pipeline._multi_query_retriever.retrieve(
                     query, _fn, num_queries=3, top_k_per_query=_top_k * 2)
                 docs = pipeline._results_to_docs(raw[:_top_k * 2])
