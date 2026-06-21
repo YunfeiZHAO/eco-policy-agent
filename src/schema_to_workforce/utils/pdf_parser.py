@@ -115,7 +115,7 @@ class PDFParser:
             try:
                 docs.extend(self.parse(path))
             except Exception as exc:
-                logger.warning(f"Failed to parse {path}: {exc}")
+                logger.warning("Failed to parse %s: %s", path, exc)
         return docs
 
     # ── internal helpers ──────────────────────────────────────────────

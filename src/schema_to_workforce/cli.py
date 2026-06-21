@@ -39,7 +39,7 @@ def index_command(args) -> None:
         # Default to data/raw directory
         raw_dir = Path("data/raw")
         if not raw_dir.exists():
-            logger.error(f"Directory {raw_dir} does not exist")
+            logger.error("Directory %s does not exist", raw_dir)
             return
         pdf_paths = list(raw_dir.glob("*.pdf"))
 
@@ -47,7 +47,7 @@ def index_command(args) -> None:
         logger.warning("No PDF files found to index")
         return
 
-    logger.info(f"Found {len(pdf_paths)} PDF files")
+    logger.info("Found %d PDF files", len(pdf_paths))
 
     # Index documents
     stats = pipeline.index_documents(
@@ -57,15 +57,15 @@ def index_command(args) -> None:
 
     # Print statistics
     logger.info("\n=== Indexing Statistics ===")
-    logger.info(f"Total documents: {stats['total_docs']}")
-    logger.info(f"Successfully parsed: {stats['parsed']}")
-    logger.info(f"Total chunks created: {stats['chunked']}")
-    logger.info(f"Total embeddings: {stats['embedded']}")
+    logger.info("Total documents: %s", stats['total_docs'])
+    logger.info("Successfully parsed: %s", stats['parsed'])
+    logger.info("Total chunks created: %s", stats['chunked'])
+    logger.info("Total embeddings: %s", stats['embedded'])
 
     if stats['errors']:
-        logger.error(f"Errors: {len(stats['errors'])}")
+        logger.error("Errors: %d", len(stats['errors']))
         for error in stats['errors']:
-            logger.error(f"  - {error}")
+            logger.error("  - %s", error)
 
     # Save index metadata
     pipeline.save_index(args.index_metadata)
@@ -96,7 +96,7 @@ def query_command(args) -> None:
         results = pipeline.vector_store.get_all_documents()
         pipeline.bm25_search.index_documents(results)
         pipeline._ensure_retrievers()
-        logger.info(f"BM25 index ready with {len(results)} documents")
+        logger.info("BM25 index ready with %d documents", len(results))
 
 
     # Initialize agent
@@ -147,7 +147,7 @@ def interactive_command(args) -> None:
         results = pipeline.vector_store.get_all_documents()
         pipeline.bm25_search.index_documents(results)
         pipeline._build_langchain_retrievers()
-        logger.info(f"BM25 index ready with {len(results)} documents")
+        logger.info("BM25 index ready with %d documents", len(results))
 
     # Initialize agent
     logger.info("Initializing policy agent...")
@@ -190,7 +190,7 @@ def interactive_command(args) -> None:
                         logger.warning("Invalid alpha value. Use a number between 0 and 1")
                 else:
                     current = agent.rag_pipeline.hybrid_alpha
-                    logger.info(f"Current alpha: {current}")
+                    logger.info("Current alpha: %s", current)
                 continue
 
             if user_input.lower() == "/compare":
@@ -211,7 +211,7 @@ def interactive_command(args) -> None:
                 continue
 
             # Normal query
-            logger.info(f"Processing query: {user_input}")
+            logger.info("Processing query: %s", user_input)
             answer = agent.query(user_input, top_k=args.top_k)
             print("\n=== Answer ===\n")
             print(answer)
@@ -219,7 +219,7 @@ def interactive_command(args) -> None:
         except KeyboardInterrupt:
             logger.info("Interrupted by user")
         except Exception as e:
-            logger.error(f"Error processing query: {e}")
+            logger.error("Error processing query: %s", e)
 
 
 def stats_command(args) -> None:

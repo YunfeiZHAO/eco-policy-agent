@@ -131,7 +131,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             Agent's response
         """
         # Retrieve relevant context
-        logger.info(f"Retrieving context for: {question}")
+        logger.info("Retrieving context for: %s", question)
         self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
         context = self.rag_pipeline.get_context(
             question,
@@ -183,7 +183,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         prompt = self._construct_prompt(question, context)
 
         # Query the agent
-        logger.info(f"Generating answer from {len(results)} filtered results...")
+        logger.info("Generating answer from %d filtered results...", len(results))
         response = self.agent.step(prompt)
 
         return response.msg.content
@@ -241,9 +241,9 @@ Answer:"""
         """
         try:
             self.rag_pipeline.set_hybrid_alpha(alpha)
-            logger.info(f"Hybrid search alpha set to {alpha}")
+            logger.info("Hybrid search alpha set to %s", alpha)
         except Exception as exc:
-            logger.warning(f"Unable to set hybrid alpha: {exc}")
+            logger.warning("Unable to set hybrid alpha: %s", exc)
 
     def compare_search_methods(
         self,

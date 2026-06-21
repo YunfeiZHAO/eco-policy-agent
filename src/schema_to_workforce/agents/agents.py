@@ -1008,7 +1008,7 @@ OUTPUT FORMAT
                 return parsed
             raise ValueError("Result agent did not return JSON object")
         except Exception:
-            logger.error(f"Error aggregating results: {traceback.format_exc()}")
+            logger.error("Error aggregating results: %s", traceback.format_exc())
             return {
                 "assigned_code": None,
                 "assigned_label": None,

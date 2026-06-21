@@ -180,8 +180,8 @@ class RAGPipeline:
 
         # LCEL chain for parsing + chunking a single PDF path
         self._doc_chain: Runnable = (
-            RunnableLambda(lambda p: self.pdf_parser.parse(p), name="ParsePDF")
-            | RunnableLambda(lambda sections: self.chunker.chunk_document(sections), name="Chunk")
+            RunnableLambda(lambda p: self.pdf_parser.parse(p), name="ParsePDF") |
+            RunnableLambda(lambda sections: self.chunker.chunk_document(sections), name="Chunk")
         )
 
         # LCEL chain for batch-embedding + storing chunks
@@ -192,7 +192,8 @@ class RAGPipeline:
                     self.embedding_model.embed_batch([c.content for c in chunks]),
                 ),
                 name="Embed",
-            ) | RunnableLambda(
+            ) |
+            RunnableLambda(
                 lambda pair: self.vector_store.add_chunks(
                     pair[0],
                     pair[1].tolist() if isinstance(pair[1], np.ndarray) else pair[1],
@@ -220,27 +221,27 @@ class RAGPipeline:
             pdf_path = Path(pdf_path)
             doc_id = str(pdf_path)
             if not force_reindex and doc_id in self.indexed_docs:
-                logger.info(f"Skipping already indexed: {pdf_path}")
+                logger.info("Skipping already indexed: %s", pdf_path)
                 continue
             try:
-                logger.info(f"Parsing & chunking: {pdf_path}")
+                logger.info("Parsing & chunking: %s", pdf_path)
                 # _doc_chain: Path → list[DocumentChunk]
                 chunks = self._doc_chain.invoke(pdf_path)
                 stats["parsed"] += 1
                 stats["chunked"] += len(chunks)
-                logger.info(f"  Created {len(chunks)} chunks")
+                logger.info("  Created %d chunks", len(chunks))
                 all_chunks.extend(chunks)
                 self.indexed_docs.add(doc_id)
             except Exception as exc:
                 msg = f"Failed to process {pdf_path}: {exc}"
-                logger.error(f"  ERROR: {msg}")
+                logger.error("  ERROR: %s", msg)
                 stats["errors"].append(msg)
 
         if not all_chunks:
             logger.warning("No chunks created — nothing to index")
             return stats
 
-        logger.info(f"Embedding & storing {len(all_chunks)} chunks…")
+        logger.info("Embedding & storing %d chunks…", len(all_chunks))
         # _embed_store_chain: list[DocumentChunk] → None (side-effect: writes to Chroma)
         self._embed_store_chain.invoke(all_chunks)
         stats["embedded"] = len(all_chunks)
@@ -249,7 +250,7 @@ class RAGPipeline:
         self._rebuild_retrievers_from_store()
         self._clear_query_cache()
 
-        logger.info(f"Indexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
+        logger.info("Indexing complete — %d chunks, %d in store.", stats['chunked'], self.vector_store.count())
         return stats
 
     def query(
@@ -468,7 +469,7 @@ class RAGPipeline:
                 f,
                 indent=2,
             )
-        logger.info(f"Index metadata saved to {path}")
+        logger.info("Index metadata saved to %s", path)
 
     def load_index(self, path: str = "data/rag_index.json") -> None:
         with open(path) as f:
@@ -489,8 +490,8 @@ class RAGPipeline:
                     for item in raw_docs
                 ]
                 self._build_langchain_retrievers(lc_docs)
-                logger.info(f"  Rebuilt retrievers with {len(lc_docs)} docs")
+                logger.info("  Rebuilt retrievers with %d docs", len(lc_docs))
             else:
                 logger.warning("  WARNING: No documents found in vector store")
         except Exception as exc:
-            logger.error(f"  ERROR: {exc}")
+            logger.error("  ERROR: %s", exc)

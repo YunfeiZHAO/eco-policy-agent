@@ -78,7 +78,7 @@ class BM25Search:
             epsilon=0.25
         )
 
-        logger.info(f"Indexed {len(documents)} documents for BM25 search")
+        logger.info("Indexed %d documents for BM25 search", len(documents))
 
     def _tokenize(self, text: str) -> list[str]:
         """

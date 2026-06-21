@@ -161,7 +161,7 @@ class ResultCache:
 
         except Exception as e:
             # Failed to cache, continue without caching
-            logger.warning(f"Failed to cache results: {e}")
+            logger.warning("Failed to cache results: %s", e)
 
     def clear(self) -> None:
         """Clear all cached entries."""
@@ -268,7 +268,7 @@ class ResultCache:
             with open(metadata_file, "w") as f:
                 json.dump(self.metadata, f, indent=2)
         except Exception as e:
-            logger.warning(f"Failed to save cache metadata: {e}")
+            logger.warning("Failed to save cache metadata: %s", e)
 
 
 class SemanticCache(ResultCache):

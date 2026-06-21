@@ -129,7 +129,7 @@ class EnhancedRAGPipeline(RAGPipeline):
                 docs = pipeline._results_to_docs(raw[:_top_k * 2])
             elif pipeline.use_query_expansion:
                 expanded = pipeline._query_expander.expand_query(query, max_expansions=3)
-                _logger.info(f"[query expansion] {len(expanded)} variants")
+                _logger.info("[query expansion] %d variants", len(expanded))
                 seen: set = set()
                 docs = []
                 for eq in expanded:

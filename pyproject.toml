@@ -42,7 +42,7 @@ dependencies = [
     "boto3>=1.43.18",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.0.0",
     "mypy>=1.10.0",
