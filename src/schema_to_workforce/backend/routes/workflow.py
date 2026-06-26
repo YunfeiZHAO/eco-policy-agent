@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import uuid
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field

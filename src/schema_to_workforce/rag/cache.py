@@ -8,11 +8,10 @@ retrieval operations for repeated queries.
 import hashlib
 import json
 import logging
-import time
+import pickle
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
-from datetime import datetime, timedelta
-import pickle
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +107,7 @@ class ResultCache:
             self.stats["hits"] += 1
             return results
 
-        except Exception as e:
+        except Exception:
             # Cache corrupted, remove it
             self._remove_entry(cache_key)
             self.stats["misses"] += 1

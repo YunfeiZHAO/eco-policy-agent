@@ -9,7 +9,6 @@ from camel.types import ModelPlatformType
 
 from schema_to_workforce.utils.provider_registry import get_provider_registry
 
-
 PLATFORM_MAP: dict[str, ModelPlatformType] = {
     "openai": ModelPlatformType.OPENAI,
     "anthropic": ModelPlatformType.ANTHROPIC,

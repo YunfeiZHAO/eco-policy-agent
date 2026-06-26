@@ -14,10 +14,9 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
-
 
 # ── Preset Providers (CamelAI-compatible + Custom) ────────────────────────────
 #
@@ -170,7 +169,7 @@ class ProviderConfig:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ProviderConfig":
+    def from_dict(cls, data: dict[str, Any]) -> ProviderConfig:
         return cls(**data)
 
     def get_api_key(self) -> str | None:

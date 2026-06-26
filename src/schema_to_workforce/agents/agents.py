@@ -21,7 +21,7 @@ from schema_to_workforce.utils.model_utils import create_model
 logger = logging.getLogger(__name__)
 
 
-def _parse_policy_task_text(raw_input: str) -> "DecomposeResult | None":
+def _parse_policy_task_text(raw_input: str) -> DecomposeResult | None:
     """Parse structured policy coding text as a fallback when LLM JSON fails.
 
     Handles the common format:

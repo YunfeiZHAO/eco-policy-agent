@@ -28,7 +28,7 @@ from langchain_core.runnables import (
 )
 
 from schema_to_workforce.rag.cache import ResultCache, SemanticCache
-from schema_to_workforce.rag.pipeline import RAGPipeline, _DEFAULT_RAG_PROMPT, _format_docs
+from schema_to_workforce.rag.pipeline import _DEFAULT_RAG_PROMPT, RAGPipeline, _format_docs
 from schema_to_workforce.rag.query_expansion import MultiQueryRetriever, QueryExpander
 from schema_to_workforce.rag.reranker import (
     AdaptiveReranker,

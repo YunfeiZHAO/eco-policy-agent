@@ -76,10 +76,10 @@ def main() -> None:
     import hashlib
 
     import mlflow
+    from evaluator import evaluate_pipeline
 
     from schema_to_workforce.rag.chunker import ChunkingStrategy
     from schema_to_workforce.rag.pipeline import RAGPipeline
-    from evaluator import evaluate_pipeline
 
     hp = _load_hyperparameters()
     print(f"Hyperparameters: {hp}\n")

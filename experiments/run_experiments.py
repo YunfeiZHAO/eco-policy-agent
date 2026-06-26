@@ -36,9 +36,10 @@ import mlflow
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from evaluator import evaluate_pipeline
+
 from schema_to_workforce.rag.chunker import ChunkingStrategy
 from schema_to_workforce.rag.pipeline import RAGPipeline
-from evaluator import evaluate_pipeline
 
 EXPERIMENT_NAME = "rag-pipeline-sweep"
 

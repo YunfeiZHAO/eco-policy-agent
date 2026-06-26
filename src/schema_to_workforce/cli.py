@@ -11,9 +11,10 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
-from schema_to_workforce.rag.pipeline import RAGPipeline, ChunkingStrategy
+from camel.types import ModelPlatformType, ModelType
+
 from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
-from camel.types import ModelType, ModelPlatformType
+from schema_to_workforce.rag.pipeline import ChunkingStrategy, RAGPipeline
 
 logger = logging.getLogger(__name__)
 

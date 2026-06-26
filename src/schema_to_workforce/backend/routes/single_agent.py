@@ -10,7 +10,6 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from schema_to_workforce.backend.deps import (
-    complete_workflow_run,
     create_single_agent_run,
     fail_workflow_run,
     get_db_manager,

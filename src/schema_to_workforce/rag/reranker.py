@@ -12,9 +12,9 @@ Rerankers plug directly into LangChain ContextualCompressionRetriever:
 
 from collections.abc import Sequence
 
+from langchain_core.callbacks.manager import Callbacks
 from langchain_core.documents import Document
 from langchain_core.documents.compressor import BaseDocumentCompressor
-from langchain_core.callbacks.manager import Callbacks
 
 
 class HybridScoreReranker(BaseDocumentCompressor):

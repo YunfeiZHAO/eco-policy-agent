@@ -5,7 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from schema_to_workforce.backend.deps import get_db_manager
-from schema_to_workforce.backend.schemas import AnnotationRequest, FeedbackRequest, ImportHistoryRequest, ValidationRequest, WorkflowNameRequest
+from schema_to_workforce.backend.schemas import (
+    AnnotationRequest,
+    FeedbackRequest,
+    ImportHistoryRequest,
+    ValidationRequest,
+    WorkflowNameRequest,
+)
 
 router = APIRouter(prefix="/api/databases/{db_id}/history", tags=["history"])
 

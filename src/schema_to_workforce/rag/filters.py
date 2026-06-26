@@ -5,9 +5,9 @@ This module provides powerful filtering capabilities to narrow down
 search results based on document metadata.
 """
 
-from typing import Any
-from datetime import datetime
 import re
+from datetime import datetime
+from typing import Any
 
 
 class MetadataFilter:

@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
-from typing import Any
-
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from typing import Any
 
 from schema_to_workforce.agents.agents import (
     CodingOption,
@@ -27,7 +26,6 @@ from schema_to_workforce.agents.agents import (
     JudgeAgent,
     RelevanceAgent,
     ResultAgent,
-    ScopeContextResolver,
 )
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 from schema_to_workforce.rag.pipeline import RAGPipeline
@@ -103,7 +101,11 @@ class MultiAgentPipeline:
         a specific stage, reusing the outputs of all preceding stages.
         """
         from schema_to_workforce.backend.deps import (
-            update_step_status, complete_workflow_run, fail_workflow_run, get_workflow_run)
+            complete_workflow_run,
+            fail_workflow_run,
+            get_workflow_run,
+            update_step_status,
+        )
 
         def _track_step(step_num: int, status: str, elapsed: float = 0.0, output: dict | None = None, error: str | None = None):
             if run_id:
