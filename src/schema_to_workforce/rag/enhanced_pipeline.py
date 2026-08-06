@@ -13,6 +13,7 @@ Enhanced RAG pipeline with query expansion, reranking, and response caching.
     answer = rag.invoke("What are the digital trade provisions?")
 """
 
+import logging
 from typing import Any
 
 from langchain_core.documents import Document
@@ -27,7 +28,7 @@ from langchain_core.runnables import (
 )
 
 from schema_to_workforce.rag.cache import ResultCache, SemanticCache
-from schema_to_workforce.rag.pipeline import RAGPipeline, _DEFAULT_RAG_PROMPT, _format_docs
+from schema_to_workforce.rag.pipeline import _DEFAULT_RAG_PROMPT, RAGPipeline, _format_docs
 from schema_to_workforce.rag.query_expansion import MultiQueryRetriever, QueryExpander
 from schema_to_workforce.rag.reranker import (
     AdaptiveReranker,
@@ -35,6 +36,8 @@ from schema_to_workforce.rag.reranker import (
     DiversityReranker,
     HybridScoreReranker,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class EnhancedRAGPipeline(RAGPipeline):
@@ -50,10 +53,13 @@ class EnhancedRAGPipeline(RAGPipeline):
         use_multi_query: bool = False,
         use_reranking: bool = True,
         reranking_strategy: str = "adaptive",
+        reranker_kwargs: dict | None = None,
         use_cache: bool = True,
         cache_type: str = "semantic",
         cache_ttl_hours: int = 24,
         top_k: int = 5,
+        query_expansion_method: str = "combined",
+        max_expansions: int = 3,
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -65,6 +71,8 @@ class EnhancedRAGPipeline(RAGPipeline):
         self.reranking_strategy = reranking_strategy
         self.cache_type = cache_type
         self._default_top_k = top_k
+        self.query_expansion_method = query_expansion_method
+        self.max_expansions = max_expansions
 
         _reranker_map = {
             "hybrid": HybridScoreReranker,
@@ -75,7 +83,9 @@ class EnhancedRAGPipeline(RAGPipeline):
 
         self._query_expander = QueryExpander()
         self._multi_query_retriever = MultiQueryRetriever(self._query_expander)
-        self._reranker = _reranker_map.get(reranking_strategy, AdaptiveReranker)(top_k=top_k)
+
+        reranker_kwargs = reranker_kwargs or {}
+        self._reranker = _reranker_map.get(reranking_strategy, AdaptiveReranker)(top_k=top_k, **reranker_kwargs)
 
         self._cache: ResultCache | None = (
             (SemanticCache(ttl_hours=cache_ttl_hours)
@@ -108,22 +118,25 @@ class EnhancedRAGPipeline(RAGPipeline):
                 try:
                     cached = cache.get(query, method, _top_k, hybrid_alpha=pipeline.hybrid_alpha)
                     if cached is not None:
-                        print("[cache hit]")
-                        return pipeline._results_to_docs(cached[:_top_k])
+                        _logger.info("[cache hit]")
+                        return pipeline.results_to_docs(cached[:_top_k])
                 except Exception as _ce:
                     _logger.warning("Cache read failed (skipping cache): %s", _ce)
 
             # 2. Retrieve with optional expansion
-            pipeline._ensure_retrievers()
+            pipeline.ensure_retrievers()
+            pipeline.configure_retriever_k(_top_k)
             base_ret = pipeline.as_langchain_retriever(method)
             if pipeline.use_multi_query:
-                def _fn(q, n): return pipeline._docs_to_results(base_ret.invoke(q), n)
+                def _fn(q: str, n_results: int) -> list[dict[str, Any]]:
+                    return pipeline.docs_to_results(base_ret.invoke(q), n_results)
+
                 raw = pipeline._multi_query_retriever.retrieve(
                     query, _fn, num_queries=3, top_k_per_query=_top_k * 2)
-                docs = pipeline._results_to_docs(raw[:_top_k * 2])
+                docs = pipeline.results_to_docs(raw[:_top_k * 2])
             elif pipeline.use_query_expansion:
-                expanded = pipeline._query_expander.expand_query(query, max_expansions=3)
-                print(f"[query expansion] {len(expanded)} variants")
+                expanded = pipeline._query_expander.expand_query(query, method=pipeline.query_expansion_method, max_expansions=pipeline.max_expansions)
+                _logger.info("[query expansion] %d variants", len(expanded))
                 seen: set = set()
                 docs = []
                 for eq in expanded:
@@ -145,7 +158,7 @@ class EnhancedRAGPipeline(RAGPipeline):
             # 4. Cache write
             if cache and not _bypass:
                 try:
-                    cache.set(query, pipeline._docs_to_results(docs, _top_k), method, _top_k, pipeline.hybrid_alpha)
+                    cache.set(query, pipeline.docs_to_results(docs, _top_k), method, _top_k, pipeline.hybrid_alpha)
                 except Exception as _ce:
                     _logger.warning("Cache write failed (ignoring): %s", _ce)
 
@@ -212,7 +225,7 @@ class EnhancedRAGPipeline(RAGPipeline):
             docs = self.retrieval_chain(method=method, top_k=top_k, bypass_cache=bypass_cache).invoke(query_text)
         finally:
             self.use_query_expansion, self.use_reranking = saved_exp, saved_rrk
-        return self._docs_to_results(docs, top_k)
+        return self.docs_to_results(docs, top_k)
 
     # ── Explanation / comparison helpers ──────────────────────────────────────
 
@@ -277,9 +290,9 @@ class EnhancedRAGPipeline(RAGPipeline):
     def clear_cache(self) -> None:
         if self._cache:
             self._cache.clear()
-            print("Cache cleared")
+            logger.info("Cache cleared")
         else:
-            print("Caching not enabled")
+            logger.warning("Caching not enabled")
 
     # ── Stats ─────────────────────────────────────────────────────────────────
 
@@ -300,7 +313,8 @@ class EnhancedRAGPipeline(RAGPipeline):
     # ── Private helpers ───────────────────────────────────────────────────────
 
     @staticmethod
-    def _results_to_docs(results: list[dict[str, Any]]) -> list[Document]:
+    def results_to_docs(results: list[dict[str, Any]]) -> list[Document]:
+        """Convert result dicts back to LangChain Document objects."""
         return [
             Document(
                 page_content=r.get("content", ""),

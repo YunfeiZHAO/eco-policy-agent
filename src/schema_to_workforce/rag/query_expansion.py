@@ -9,7 +9,6 @@ Each expander is a plain Python class **and** a LangChain Runnable via
 
 import re
 
-
 from langchain_core.runnables import RunnableLambda
 
 

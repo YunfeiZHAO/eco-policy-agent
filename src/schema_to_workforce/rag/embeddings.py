@@ -12,15 +12,9 @@ passed directly to any component that accepts an ``Embeddings`` object
 import hashlib
 from pathlib import Path
 
-
 import numpy as np
 from langchain_core.embeddings import Embeddings
-
-
-def _get_huggingface_embeddings():
-    """Lazy import of HuggingFaceEmbeddings to avoid loading heavy deps at import time."""
-    from langchain_huggingface import HuggingFaceEmbeddings
-    return HuggingFaceEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
 
 
 class EmbeddingModel(Embeddings):
@@ -44,7 +38,6 @@ class EmbeddingModel(Embeddings):
             model_kwargs["cache_folder"] = cache_dir
 
         # Embeddings are L2-normalised so cosine similarity == dot product
-        HuggingFaceEmbeddings = _get_huggingface_embeddings()
         self._hf = HuggingFaceEmbeddings(
             model_name=model_name,
             model_kwargs=model_kwargs,
@@ -139,10 +132,12 @@ class EmbeddingCache:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
     def get_cache_key(self, text: str, model_name: str) -> str:
+        """Generate a unique cache key based on text and model name."""
         content = f"{model_name}:{text}"
         return hashlib.md5(content.encode()).hexdigest()
 
     def get(self, text: str, model_name: str) -> np.ndarray | None:
+        """Retrieve an embedding from the cache."""
         key = self.get_cache_key(text, model_name)
         cache_file = self.cache_dir / f"{key}.npy"
 
@@ -155,11 +150,13 @@ class EmbeddingCache:
         return None
 
     def set(self, text: str, model_name: str, embedding: np.ndarray) -> None:
+        """Store an embedding in the cache."""
         key = self.get_cache_key(text, model_name)
         cache_file = self.cache_dir / f"{key}.npy"
         np.save(cache_file, embedding)
 
     def clear(self) -> None:
+        """Clear the entire cache directory."""
         for file in self.cache_dir.glob("*.npy"):
             file.unlink()
 

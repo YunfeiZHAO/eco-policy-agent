@@ -11,8 +11,8 @@ ctx = pipeline.context_chain(top_k=3).invoke("question")
 chain = pipeline.build_rag_chain(llm)
 answer = chain.invoke("What are the digital trade provisions?")
 """
-
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -34,9 +34,7 @@ from schema_to_workforce.rag.embeddings import EmbeddingModel
 from schema_to_workforce.rag.vector_store import VectorStore
 from schema_to_workforce.utils.pdf_parser import PDFParser
 
-# ---------------------------------------------------------------------------
-# Module-level LCEL building blocks
-# ---------------------------------------------------------------------------
+logger = logging.getLogger(__name__)
 
 _DEFAULT_RAG_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -155,13 +153,17 @@ class RAGPipeline:
         chunking_strategy: ChunkingStrategy = ChunkingStrategy.HIERARCHICAL,
         chunk_size: int = 512,
         chunk_overlap: int = 50,
+        min_chunk_size: int = 100,
         hybrid_alpha: float = 0.5,
+        bm25_k1: float = 1.5,
+        bm25_b: float = 0.75,
     ):
         self.pdf_parser = PDFParser(detect_structure=True)
         self.chunker = DocumentChunker(
             strategy=chunking_strategy,
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
+            min_chunk_size=min_chunk_size,
         )
         self.embedding_model = EmbeddingModel(model_name=embedding_model)
         self.vector_store = VectorStore(
@@ -169,8 +171,10 @@ class RAGPipeline:
             persist_directory=vector_db_path,
             embedding_model=self.embedding_model,
         )
-        self.bm25_search = BM25Search()
+        self.bm25_search = BM25Search(k1=bm25_k1, b=bm25_b)
         self.hybrid_alpha = hybrid_alpha
+        self.min_retrieval_candidate_k = 30
+        self.retrieval_candidate_k = self.min_retrieval_candidate_k
         self.indexed_docs: set = set()
 
         # LangChain retrievers — built lazily
@@ -180,8 +184,8 @@ class RAGPipeline:
 
         # LCEL chain for parsing + chunking a single PDF path
         self._doc_chain: Runnable = (
-            RunnableLambda(lambda p: self.pdf_parser.parse(p), name="ParsePDF")
-            | RunnableLambda(lambda sections: self.chunker.chunk_document(sections), name="Chunk")
+            RunnableLambda(self.pdf_parser.parse, name="ParsePDF") |
+            RunnableLambda(self.chunker.chunk_document, name="Chunk")
         )
 
         # LCEL chain for batch-embedding + storing chunks
@@ -192,7 +196,8 @@ class RAGPipeline:
                     self.embedding_model.embed_batch([c.content for c in chunks]),
                 ),
                 name="Embed",
-            ) | RunnableLambda(
+            ) |
+            RunnableLambda(
                 lambda pair: self.vector_store.add_chunks(
                     pair[0],
                     pair[1].tolist() if isinstance(pair[1], np.ndarray) else pair[1],
@@ -201,15 +206,12 @@ class RAGPipeline:
             )
         )
 
-    # ──────────────────────────────────────────────────────────────────
-    # Indexing
-    # ──────────────────────────────────────────────────────────────────
-
     def index_documents(
         self,
         pdf_paths: list[str | Path],
         force_reindex: bool = False,
     ) -> dict[str, Any]:
+        """ Indexing of the documents """
         stats: dict[str, Any] = {
             "total_docs": len(pdf_paths),
             "parsed": 0,
@@ -223,48 +225,50 @@ class RAGPipeline:
             pdf_path = Path(pdf_path)
             doc_id = str(pdf_path)
             if not force_reindex and doc_id in self.indexed_docs:
-                print(f"Skipping already indexed: {pdf_path}")
+                logger.info("Skipping already indexed: %s", pdf_path)
                 continue
             try:
-                print(f"Parsing & chunking: {pdf_path}")
+                logger.info("Parsing & chunking: %s", pdf_path)
                 # _doc_chain: Path → list[DocumentChunk]
                 chunks = self._doc_chain.invoke(pdf_path)
                 stats["parsed"] += 1
                 stats["chunked"] += len(chunks)
-                print(f"  Created {len(chunks)} chunks")
+                logger.info("  Created %d chunks", len(chunks))
                 all_chunks.extend(chunks)
                 self.indexed_docs.add(doc_id)
             except Exception as exc:
                 msg = f"Failed to process {pdf_path}: {exc}"
-                print(f"  ERROR: {msg}")
+                logger.error("  ERROR: %s", msg)
                 stats["errors"].append(msg)
 
         if not all_chunks:
-            print("No chunks created — nothing to index")
+            logger.warning("No chunks created — nothing to index")
             return stats
 
-        print(f"\nEmbedding & storing {len(all_chunks)} chunks…")
+        logger.info("Embedding & storing %d chunks…", len(all_chunks))
         # _embed_store_chain: list[DocumentChunk] → None (side-effect: writes to Chroma)
         self._embed_store_chain.invoke(all_chunks)
         stats["embedded"] = len(all_chunks)
 
-        lc_docs = [
-            Document(
-                page_content=c.content,
-                metadata={**c.metadata, "chunk_id": c.chunk_id},
-            )
-            for c in all_chunks
+        logger.info("Indexing BM25 from chunks…")
+        bm25_docs = [
+            {
+                "id": (c.metadata or {}).get("chunk_id") or str(i),
+                "content": c.content,
+                "metadata": dict(c.metadata or {}),
+            }
+            for i, c in enumerate(all_chunks)
         ]
+        self.bm25_search.index_documents(bm25_docs)
 
-        print("Building LangChain retrievers…")
+        logger.info("Building LangChain retrievers…")
+        raw_docs = self.vector_store.get_all_documents()
+        lc_docs = self._raw_docs_to_lc(raw_docs)
         self._build_langchain_retrievers(lc_docs)
+        self._clear_query_cache()
 
-        print(f"\nIndexing complete — {stats['chunked']} chunks, {self.vector_store.count()} in store.")
+        logger.info("Indexing complete — %d chunks, %d in store.", stats['chunked'], self.vector_store.count())
         return stats
-
-    # ──────────────────────────────────────────────────────────────────
-    # Retrieval — plain API (delegates to LCEL chains)
-    # ──────────────────────────────────────────────────────────────────
 
     def query(
         self,
@@ -272,18 +276,16 @@ class RAGPipeline:
         top_k: int = 5,
         method: str = "hybrid",
     ) -> list[dict[str, Any]]:
+        """ Example of invoking the chain """
         return self.retrieval_chain(method=method, top_k=top_k).invoke(query_text)
 
     def get_context(self, query: str, top_k: int = 3, max_length: int = 2000) -> str:
+        """ Example of getting context """
         return self.context_chain(top_k=top_k, max_length=max_length).invoke(query)
-
-    # ──────────────────────────────────────────────────────────────────
-    # LCEL chains
-    # ──────────────────────────────────────────────────────────────────
 
     def as_langchain_retriever(self, method: str = "hybrid") -> BaseRetriever:
         """Return the raw LangChain retriever for *method*."""
-        self._ensure_retrievers()
+        self.ensure_retrievers()
         if method == "vector":
             return self._vector_retriever
         if method == "bm25":
@@ -298,8 +300,9 @@ class RAGPipeline:
             results = pipeline.retrieval_chain("hybrid", top_k=5).invoke("question")
         """
         retriever = self.as_langchain_retriever(method)
+        self.configure_retriever_k(top_k)
         return retriever | RunnableLambda(
-            lambda docs: self._docs_to_results(docs, top_k), name="FormatResults"
+            lambda docs: self.docs_to_results(docs, top_k), name="FormatResults"
         )
 
     def context_chain(
@@ -312,6 +315,7 @@ class RAGPipeline:
             ctx = pipeline.context_chain(top_k=3).invoke("question")
         """
         retriever = self.as_langchain_retriever(method)
+        self.configure_retriever_k(top_k)
         return retriever | RunnableLambda(
             lambda docs: _format_docs(docs[:top_k], max_length), name="FormatContext"
         )
@@ -333,6 +337,7 @@ class RAGPipeline:
             answer = chain.invoke("What are the digital trade provisions?")
         """
         retriever = self.as_langchain_retriever(method)
+        self.configure_retriever_k(top_k)
         _prompt = prompt or _DEFAULT_RAG_PROMPT
         _fmt = RunnableLambda(
             lambda docs: _format_docs(docs[:top_k], max_context_length),
@@ -351,9 +356,20 @@ class RAGPipeline:
     # ──────────────────────────────────────────────────────────────────
     # Helpers
     # ──────────────────────────────────────────────────────────────────
+    def _raw_docs_to_lc(self, raw_docs: list[dict]) -> list[Document]:
+        """Convert raw vector store docs to LangChain Document objects."""
+        return [
+            Document(
+                page_content=item.get("content", ""),
+                metadata={**item.get("metadata", {}), "chunk_id": item.get("id")},
+            )
+            for item in raw_docs
+        ]
+
     def _build_langchain_retrievers(self, lc_docs: list[Document]) -> None:
         """(Re-)build all three retrievers from *lc_docs*."""
-        self._vector_retriever = self.vector_store.as_retriever(search_kwargs={"k": 8})
+        candidate_k = self.retrieval_candidate_k
+        self._vector_retriever = self.vector_store.as_retriever(search_kwargs={"k": candidate_k})
 
         bm25_docs = [
             {
@@ -364,33 +380,55 @@ class RAGPipeline:
             for i, doc in enumerate(lc_docs)
         ]
         self.bm25_search.index_documents(bm25_docs)
-        self._bm25_retriever = BM25SearchRetriever(bm25_search=self.bm25_search, k=8)
+        self._bm25_retriever = BM25SearchRetriever(bm25_search=self.bm25_search, k=candidate_k)
 
         self._hybrid_retriever = WeightedHybridRetriever(
             vector_retriever=self._vector_retriever,
             bm25_retriever=self._bm25_retriever,
             vector_weight=self.hybrid_alpha,
             bm25_weight=1 - self.hybrid_alpha,
-            k=8,
+            k=candidate_k,
         )
 
-    def _ensure_retrievers(self) -> None:
+    def _rebuild_retrievers_from_store(self) -> None:
+        """Rebuild in-memory retrievers from the current persisted Chroma contents."""
+        raw_docs = self.vector_store.get_all_documents()
+        lc_docs = self._raw_docs_to_lc(raw_docs)
+        self._build_langchain_retrievers(lc_docs)
+
+    def _clear_query_cache(self) -> None:
+        cache = getattr(self, "_cache", None)
+        if cache is not None:
+            cache.clear()
+
+    def _candidate_k(self, top_k: int) -> int:
+        return max(self.min_retrieval_candidate_k, top_k * 4)
+
+    def configure_retriever_k(self, top_k: int) -> None:
+        """Keep the first-stage retrieval pool larger than the final top_k."""
+        candidate_k = self._candidate_k(top_k)
+        self.retrieval_candidate_k = candidate_k
+        if self._vector_retriever is not None:
+            search_kwargs = dict(getattr(self._vector_retriever, "search_kwargs", {}) or {})
+            search_kwargs["k"] = candidate_k
+            self._vector_retriever.search_kwargs = search_kwargs
+        if self._bm25_retriever is not None:
+            self._bm25_retriever.k = candidate_k
+        if self._hybrid_retriever is not None:
+            self._hybrid_retriever.k = candidate_k
+
+    def ensure_retrievers(self) -> None:
+        """Ensure retrievers are built; raise ValueError if no documents indexed."""
         if self._hybrid_retriever:
             return
         raw_docs = self.vector_store.get_all_documents()
         if not raw_docs:
             raise ValueError("No documents indexed. Call index_documents() first.")
-        lc_docs = [
-            Document(
-                page_content=item.get("content", ""),
-                metadata={**item.get("metadata", {}), "chunk_id": item.get("id")},
-            )
-            for item in raw_docs
-        ]
+        lc_docs = self._raw_docs_to_lc(raw_docs)
         self._build_langchain_retrievers(lc_docs)
 
     @staticmethod
-    def _docs_to_results(docs: list[Document], top_k: int) -> list[dict[str, Any]]:
+    def docs_to_results(docs: list[Document], top_k: int) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         for doc in docs[:top_k]:
             meta = dict(doc.metadata or {})
@@ -408,11 +446,11 @@ class RAGPipeline:
             )
         return results
 
-    # ──────────────────────────────────────────────────────────────────
-    # Hybrid alpha
-    # ──────────────────────────────────────────────────────────────────
 
     def set_hybrid_alpha(self, alpha: float) -> None:
+        """ Set alpha for hybride retriever, higher alpha will
+            use more vector retriever result
+        """
         if not 0.0 <= alpha <= 1.0:
             raise ValueError("alpha must be in [0, 1]")
         self.hybrid_alpha = alpha
@@ -422,14 +460,12 @@ class RAGPipeline:
                 bm25_retriever=self._bm25_retriever,
                 vector_weight=alpha,
                 bm25_weight=1 - alpha,
-                k=8,
+                k=self.retrieval_candidate_k,
             )
 
-    # ──────────────────────────────────────────────────────────────────
-    # Stats & persistence
-    # ──────────────────────────────────────────────────────────────────
 
     def get_stats(self) -> dict[str, Any]:
+        """ Get stats of the current pipeline """
         return {
             "indexed_documents": len(self.indexed_docs),
             "vector_store": self.vector_store.get_stats(),
@@ -449,29 +485,29 @@ class RAGPipeline:
                 f,
                 indent=2,
             )
-        print(f"Index metadata saved to {path}")
+        logger.info("Index metadata saved to %s", path)
 
     def load_index(self, path: str = "data/rag_index.json") -> None:
-        with open(path) as f:
+        from pathlib import Path
+        path_obj = Path(path)
+        if not path_obj.exists():
+            logger.warning("Index file not found: %s", path)
+            return
+
+        with open(path_obj) as f:
             metadata = json.load(f)
 
         self.indexed_docs = set(metadata["indexed_docs"])
         self.hybrid_alpha = metadata.get("hybrid_alpha", 0.5)
 
-        print("Rebuilding retrievers from vector store…")
+        logger.info("Rebuilding retrievers from vector store…")
         try:
             raw_docs = self.vector_store.get_all_documents()
             if raw_docs:
-                lc_docs = [
-                    Document(
-                        page_content=item.get("content", ""),
-                        metadata={**item.get("metadata", {}), "chunk_id": item.get("id")},
-                    )
-                    for item in raw_docs
-                ]
+                lc_docs = self._raw_docs_to_lc(raw_docs)
                 self._build_langchain_retrievers(lc_docs)
-                print(f"  Rebuilt retrievers with {len(lc_docs)} docs")
+                logger.info("  Rebuilt retrievers with %d docs", len(lc_docs))
             else:
-                print("  WARNING: No documents found in vector store")
+                logger.warning("  WARNING: No documents found in vector store")
         except Exception as exc:
-            print(f"  ERROR: {exc}")
+            logger.error("  ERROR: %s", exc)

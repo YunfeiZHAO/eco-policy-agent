@@ -21,6 +21,8 @@ from camel.types import RoleType
 from schema_to_workforce.rag.pipeline import RAGPipeline
 from schema_to_workforce.utils.model_utils import create_model
 
+logger = logging.getLogger(__name__)
+
 
 class PolicyDocumentAgent:
     """
@@ -58,7 +60,7 @@ class PolicyDocumentAgent:
             model=self.model,
         )
 
-        print("Policy document agent initialized")
+        logger.info("Policy document agent initialized")
 
     def _get_system_prompt(self) -> str:
         """
@@ -129,7 +131,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
             Agent's response
         """
         # Retrieve relevant context
-        print(f"Retrieving context for: {question}")
+        logger.info("Retrieving context for: %s", question)
         self.rag_pipeline.set_hybrid_alpha(hybrid_alpha)
         context = self.rag_pipeline.get_context(
             question,
@@ -141,7 +143,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         prompt = self._construct_prompt(question, context)
 
         # Query the agent
-        print("Generating answer...")
+        logger.info("Generating answer...")
         response = self.agent.step(prompt)
 
         return response.msg.content
@@ -181,7 +183,7 @@ Remember: Your goal is to be a helpful, accurate, and objective source of inform
         prompt = self._construct_prompt(question, context)
 
         # Query the agent
-        print(f"Generating answer from {len(results)} filtered results...")
+        logger.info("Generating answer from %d filtered results...", len(results))
         response = self.agent.step(prompt)
 
         return response.msg.content
@@ -239,9 +241,9 @@ Answer:"""
         """
         try:
             self.rag_pipeline.set_hybrid_alpha(alpha)
-            print(f"Hybrid search alpha set to {alpha}")
+            logger.info("Hybrid search alpha set to %s", alpha)
         except Exception as exc:
-            print(f"Warning: unable to set hybrid alpha: {exc}")
+            logger.warning("Unable to set hybrid alpha: %s", exc)
 
     def compare_search_methods(
         self,

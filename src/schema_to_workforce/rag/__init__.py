@@ -16,21 +16,20 @@ Quick-start::
     docs = chain.invoke("...")
 """
 
-from schema_to_workforce.rag.pipeline import RAGPipeline
-from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
-from schema_to_workforce.rag.chunker import DocumentChunker, ChunkingStrategy, DocumentChunk
-from schema_to_workforce.rag.embeddings import EmbeddingModel
-from schema_to_workforce.rag.vector_store import VectorStore
 from schema_to_workforce.rag.bm25 import BM25Search
-from schema_to_workforce.rag.reranker import (
-    HybridScoreReranker,
-    DiversityReranker,
-    CombinedReranker,
-    AdaptiveReranker,
-)
-from schema_to_workforce.rag.query_expansion import QueryExpander, MultiQueryRetriever
 from schema_to_workforce.rag.cache import ResultCache, SemanticCache
-from schema_to_workforce.rag.presets import get_preset, list_presets, apply_preset, PRESETS
+from schema_to_workforce.rag.chunker import ChunkingStrategy, DocumentChunk, DocumentChunker
+from schema_to_workforce.rag.embeddings import EmbeddingModel
+from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
+from schema_to_workforce.rag.pipeline import RAGPipeline
+from schema_to_workforce.rag.query_expansion import MultiQueryRetriever, QueryExpander
+from schema_to_workforce.rag.reranker import (
+    AdaptiveReranker,
+    CombinedReranker,
+    DiversityReranker,
+    HybridScoreReranker,
+)
+from schema_to_workforce.rag.vector_store import VectorStore
 
 __all__ = [
     "RAGPipeline",
@@ -48,9 +47,5 @@ __all__ = [
     "QueryExpander",
     "MultiQueryRetriever",
     "ResultCache",
-    "SemanticCache",
-    "get_preset",
-    "list_presets",
-    "apply_preset",
-    "PRESETS",
+    "SemanticCache"
 ]

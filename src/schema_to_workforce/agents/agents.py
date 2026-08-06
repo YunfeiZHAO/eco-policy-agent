@@ -21,7 +21,7 @@ from schema_to_workforce.utils.model_utils import create_model
 logger = logging.getLogger(__name__)
 
 
-def _parse_policy_task_text(raw_input: str) -> "DecomposeResult | None":
+def _parse_policy_task_text(raw_input: str) -> DecomposeResult | None:
     """Parse structured policy coding text as a fallback when LLM JSON fails.
 
     Handles the common format:
@@ -1008,7 +1008,7 @@ OUTPUT FORMAT
                 return parsed
             raise ValueError("Result agent did not return JSON object")
         except Exception:
-            logger.error(f"Error aggregating results: {traceback.format_exc()}")
+            logger.error("Error aggregating results: %s", traceback.format_exc())
             return {
                 "assigned_code": None,
                 "assigned_label": None,

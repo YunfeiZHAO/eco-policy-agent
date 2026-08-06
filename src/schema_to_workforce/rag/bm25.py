@@ -5,9 +5,14 @@ This module implements BM25 (Best Matching 25) algorithm for keyword-based
 search to complement vector similarity search in a hybrid approach.
 """
 
-from typing import Any
-from rank_bm25 import BM25Okapi
+import logging
+import re
 import string
+from typing import Any
+
+from rank_bm25 import BM25Okapi
+
+logger = logging.getLogger(__name__)
 
 
 class BM25Search:
@@ -73,7 +78,7 @@ class BM25Search:
             epsilon=0.25
         )
 
-        print(f"Indexed {len(documents)} documents for BM25 search")
+        logger.info("Indexed %d documents for BM25 search", len(documents))
 
     def _tokenize(self, text: str) -> list[str]:
         """
@@ -91,16 +96,26 @@ class BM25Search:
         Returns:
             List of tokens
         """
-        # Convert to lowercase
         text = text.lower()
+        tokens: list[str] = []
 
-        # Remove punctuation
-        text = text.translate(str.maketrans("", "", string.punctuation))
+        # Preserve policy-specific identifiers before punctuation cleanup.
+        # Examples: "Article 4.2", "e-commerce", "cross-border".
+        for token in re.findall(r"[a-z]+(?:-[a-z]+)*|\d+(?:\.\d+)*", text):
+            tokens.append(token)
+            if "-" in token:
+                parts = [p for p in token.split("-") if p]
+                tokens.extend(parts)
+                tokens.append("".join(parts))
+            if "." in token:
+                parts = [p for p in token.split(".") if p]
+                tokens.extend(parts)
+                tokens.append("".join(parts))
 
-        # Split on whitespace and filter empty strings
-        tokens = [t for t in text.split() if t]
+        text_without_punctuation = text.translate(str.maketrans("", "", string.punctuation))
+        tokens.extend(t for t in text_without_punctuation.split() if t)
 
-        return tokens
+        return list(dict.fromkeys(tokens))
 
     def search(
         self,
