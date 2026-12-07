@@ -220,7 +220,7 @@
                 <div class="replay-stage">
                   <div class="replay-stage-header">
                     <span class="stage-icon">📊</span>
-                    <n-text strong style="font-size: 13px">最终结果</n-text>
+                    <n-text strong style="font-size: 13px">Final result</n-text>
                   </div>
                   <div class="replay-stage-body">
                     <CodingDecision :result="{ ...record.workflow_output.stages.result.output, ...record.workflow_output }" :scheme="getDecomposeOutput(record.workflow_output)?.coding_scheme || []" />

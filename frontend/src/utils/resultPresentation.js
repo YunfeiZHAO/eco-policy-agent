@@ -49,24 +49,24 @@ export function reviewState(result = {}) {
 
 export function sourceName(chunk) {
   const path = chunk.metadata?.source || chunk.source || ''
-  return String(path).split(/[\\/]/).pop().replace(/^[a-f0-9]{32}_/i, '') || '来源未记录'
+  return String(path).split(/[\\/]/).pop().replace(/^[a-f0-9]{32}_/i, '') || 'Source not recorded'
 }
 
 export function evidenceTitle(chunk, index) {
   const meta = chunk.metadata || {}
-  return meta.section_title || [meta.article_heading, meta.article_title].filter(Boolean).join(' ') || `证据 ${index + 1}`
+  return meta.section_title || [meta.article_heading, meta.article_title].filter(Boolean).join(' ') || `Evidence ${index + 1}`
 }
 
 export function evidencePages(chunk) {
   const { page_num: start, page_end: end } = chunk.metadata || {}
   if (!start) return ''
-  return end && end !== start ? `第 ${start}–${end} 页` : `第 ${start} 页`
+  return end && end !== start ? `Pages ${start}–${end}` : `Page ${start}`
 }
 
 export function nullDecisionLabel(result = {}) {
   const reason = result.result_decision?.null_reason ?? result.null_reason
-  return ({ no_relevant_evidence: '未找到相关证据', missing_required_material: '待补充关键材料' })[reason]
-    || (result.result_call_error || result.coding_status === 'result_output_error' ? 'Result 未完成编码' : '未给出编码')
+  return ({ no_relevant_evidence: 'No relevant evidence found', missing_required_material: 'Required material pending' })[reason]
+    || (result.result_call_error || result.coding_status === 'result_output_error' ? 'Result did not complete coding' : 'No code assigned')
 }
 
 export function reviewMessages(result = {}) {

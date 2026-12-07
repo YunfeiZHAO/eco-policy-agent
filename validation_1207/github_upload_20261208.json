@@ -1,0 +1,28 @@
+{
+  "version": "1207",
+  "target_repository": "YunfeiZHAO/eco-policy-agent",
+  "branch": "codex/dca-1207",
+  "base_branch": "main",
+  "includes_1201_commit": "cb67888d2c2b89c0c7debc9c9e923d5c2fd6c83a",
+  "core_source_files_verified": 159,
+  "core_source_matches_validated_local_1207": true,
+  "workflow_and_prompts_match_1201": true,
+  "validation": {
+    "frontend_tests_passed": 67,
+    "frontend_test_files": 6,
+    "frontend_build": "passed",
+    "browser_scenarios_passed": 6,
+    "live_model_calls": 0
+  },
+  "packaging_changes": [
+    "README.md installation and startup guide",
+    "打开1207测试.command repository-relative Python environment",
+    "verification summaries omit machine-local paths"
+  ],
+  "excluded": [
+    ".env and credentials",
+    "databases and research documents",
+    "run histories",
+    "dependency installations and caches"
+  ]
+}

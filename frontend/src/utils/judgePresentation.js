@@ -5,11 +5,11 @@ function list(value) {
 
 function noteText(value) {
   if (typeof value === 'string') return value.trim()
-  if (Array.isArray(value)) return value.map(noteText).filter(Boolean).join('；')
+  if (Array.isArray(value)) return value.map(noteText).filter(Boolean).join('; ')
   if (!value || typeof value !== 'object') return ''
   const fields = ['missing_material', 'why_material', 'message', 'reason', 'reasoning',
     'description', 'concern', 'limitation', 'locator', 'search_query', 'target_node_id', 'scope_id']
-  return [...new Set(fields.map(key => noteText(value[key])).filter(Boolean))].join('；')
+  return [...new Set(fields.map(key => noteText(value[key])).filter(Boolean))].join('; ')
 }
 
 export function judgeUncertainties(result = {}) {

@@ -22,7 +22,7 @@ describe('final evidence presentation', () => {
     const original = JSON.stringify(evaluation)
     const wrapper = mount(RelevanceEvidence, { props: { evaluation } })
     expect(wrapper.findAll('details')).toHaveLength(2)
-    expect(wrapper.text()).toContain('最终交给 Judge 的证据：2 段')
+    expect(wrapper.text()).toContain('Final evidence passed to Judges: 2 chunks')
     expect(wrapper.text()).toContain('The full Article text.')
     expect(wrapper.text()).toContain('The requested original.')
     expect(wrapper.text()).not.toContain('Replaced fragment')
@@ -35,18 +35,18 @@ describe('final evidence presentation', () => {
 
   it('does not present in-progress candidates as a final decision', () => {
     const wrapper = mount(RelevanceEvidence, { props: { evaluation, status: 'running' } })
-    expect(wrapper.text()).toContain('正在筛选')
+    expect(wrapper.text()).toContain('Screening in progress')
     expect(wrapper.findAll('details')).toHaveLength(0)
   })
 
   it('does not reconstruct a missing handoff from scores', () => {
     const wrapper = mount(RelevanceEvidence, { props: { evaluation: { chunks: [{ score: 5 }] } } })
-    expect(wrapper.text()).toContain('未保存可确认的最终证据列表')
+    expect(wrapper.text()).toContain('has no confirmed final evidence list')
   })
 
   it('keeps an explicitly empty final handoff empty', () => {
     const wrapper = mount(RelevanceEvidence, { props: { evaluation: { ...evaluation, judge_candidate_ids: [] } } })
-    expect(wrapper.text()).toContain('没有可交给 Judge 的证据')
+    expect(wrapper.text()).toContain('No evidence is available to pass to Judges')
     expect(wrapper.findAll('details')).toHaveLength(0)
   })
 })
@@ -57,8 +57,8 @@ describe('coding decision presentation', () => {
       result: { assigned_code: 0, review_required: false, reasoning: 'No express reference in the examined provisions.' },
       scheme: [{ code: '0', label: 'No provision' }],
     } })
-    expect(wrapper.text()).toContain('编码 0 · No provision')
-    expect(wrapper.text()).toContain('无需人工审核')
+    expect(wrapper.text()).toContain('Code 0 · No provision')
+    expect(wrapper.text()).toContain('No human review required')
   })
 
   it('shows one reason and review status without dumping internal fields', () => {
@@ -67,7 +67,7 @@ describe('coding decision presentation', () => {
       feedback: 'The explicit clause supports this code.', raw_model_output: 'PRIVATE RAW OUTPUT',
       scope_checks: [{ reasoning: 'INTERNAL SCOPE CHECK' }], score: 0.8,
     } } })
-    expect(wrapper.text()).toContain('需要人工审核')
+    expect(wrapper.text()).toContain('Human review required')
     expect(wrapper.text().match(/The explicit clause supports this code\./g)).toHaveLength(1)
     expect(wrapper.text()).not.toContain('PRIVATE RAW OUTPUT')
     expect(wrapper.text()).not.toContain('INTERNAL SCOPE CHECK')
@@ -80,22 +80,22 @@ describe('coding decision presentation', () => {
     const wrapper = mount(CodingDecision, { props: { result: {
       assigned_code: null, final_code: '2', model_proposed_code: '2', review_required: true,
     } } })
-    expect(wrapper.text()).toContain('未给出编码')
-    expect(wrapper.text()).not.toContain('编码 2')
+    expect(wrapper.text()).toContain('No code assigned')
+    expect(wrapper.text()).not.toContain('Code 2')
   })
 
   it('does not label a missing review flag as no review needed', () => {
     expect(reviewState({ assigned_code: 1 })).toBe('unknown')
     expect(reviewState({ assigned_code: 1, review_required: false, coding_status: 'needs_review' })).toBe('required')
     const wrapper = mount(CodingDecision, { props: { result: { assigned_code: 1 } } })
-    expect(wrapper.text()).toContain('审核状态未提供')
+    expect(wrapper.text()).toContain('Review status unavailable')
   })
 
   it('allows the full original reason to be read without truncating saved data', async () => {
     const reason = 'A detailed original explanation. '.repeat(30)
     const result = { assigned_code: 2, reasoning: reason }
     const wrapper = mount(CodingDecision, { props: { result } })
-    expect(wrapper.find('button').text()).toBe('展开完整理由')
+    expect(wrapper.find('button').text()).toBe('Expand full reasoning')
     await wrapper.find('button').trigger('click')
     expect(wrapper.find('.decision-reason p').text()).toBe(reason.trim())
     expect(result.reasoning).toBe(reason)
@@ -117,23 +117,23 @@ describe('1129 independent decision and review', () => {
       assigned_code: null, code_withheld: true, code_explanation: 'Overwritten legacy reason',
       post_review: { status: 'needs_review', issues: [{ message: 'Specific inference needs review.' }], incomplete_reasons: [] } }
     const wrapper = mount(CodingDecision, { props: { result } })
-    expect(wrapper.text()).toContain('编码 2')
+    expect(wrapper.text()).toContain('Code 2')
     expect(wrapper.text()).toContain('Original Result reasoning.')
     expect(wrapper.text()).toContain('Specific inference needs review.')
     expect(wrapper.text()).not.toContain('Overwritten legacy reason')
   })
-  it.each([['trusted', '可信'], ['incomplete', '核验未完成'], ['needs_review', '需要人工审核']])('shows %s separately from the code', (status, label) => {
+  it.each([['trusted', 'Trusted'], ['incomplete', 'Verification incomplete'], ['needs_review', 'Human review required']])('shows %s separately from the code', (status, label) => {
     const wrapper = mount(CodingDecision, { props: { result: { result_decision: { code: 0, reason: 'Result negative finding.' }, post_review: { status } } } })
-    expect(wrapper.text()).toContain('编码 0')
+    expect(wrapper.text()).toContain('Code 0')
     expect(wrapper.text()).toContain(label)
   })
   it('distinguishes no evidence from missing required material', () => {
     const noEvidence = mount(CodingDecision, { props: { result: { result_decision: { code: null, reason: 'No candidates.', null_reason: 'no_relevant_evidence' } } } })
-    expect(noEvidence.text()).toContain('未找到相关证据')
+    expect(noEvidence.text()).toContain('No relevant evidence found')
     const waiting = mount(CodingDecision, { props: { result: { result_decision: { code: null, reason: 'Need the annex.', null_reason: 'missing_required_material', review_gaps: [{ missing_material: 'Annex A', why_material: 'It sets the operative obligation.', search_query: 'Annex A electronic documents' }] } } } })
-    expect(waiting.text()).toContain('待补充关键材料')
+    expect(waiting.text()).toContain('Required material pending')
     expect(waiting.text()).toContain('Annex A electronic documents')
     expect(waiting.text()).toContain('It sets the operative obligation.')
-    expect(waiting.text()).not.toContain('编码 0')
+    expect(waiting.text()).not.toContain('Code 0')
   })
 })

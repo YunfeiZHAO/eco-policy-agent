@@ -248,7 +248,7 @@
               </template>
 
               <component :is="['relevance', 'judges', 'result'].includes(step.id) ? 'details' : 'div'" class="stage-settings">
-                <summary v-if="['relevance', 'judges', 'result'].includes(step.id)" style="cursor: pointer; font-size: 12px; opacity: .65; padding: 8px 0">模型与提示词设置</summary>
+                <summary v-if="['relevance', 'judges', 'result'].includes(step.id)" style="cursor: pointer; font-size: 12px; opacity: .65; padding: 8px 0">Model and prompt settings</summary>
               <!-- Config section (non-retriever stages) -->
               <template v-if="step.id !== 'retriever' && step.id !== 'judges' && step.id !== 'validation'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
@@ -671,12 +671,12 @@
                 <template v-if="step.id === 'retriever' && step.output.results">
                   <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap">
                     <n-text depth="3" style="font-size: 12px">
-                      {{ step.output.num_results }} {{ step.output.accumulated_candidates ? '段累计候选' : 'results' }}
+                      {{ step.output.num_results }} {{ step.output.accumulated_candidates ? 'accumulated candidates' : 'results' }}
                       <template v-if="step.output.elapsed_seconds"> in {{ step.output.elapsed_seconds }}s</template>
                     </n-text>
                     <n-tag v-if="step.output.method" size="tiny" style="margin-left: 2px">{{ step.output.method }}</n-tag>
                     <n-tag v-if="step.output.retrieval_attempt > 1" size="tiny" type="warning" :bordered="false">
-                      正式搜索第 {{ step.output.retrieval_attempt }} 轮
+                      Search round {{ step.output.retrieval_attempt }}
                     </n-tag>
                   </div>
                   <n-space vertical :size="4">
@@ -742,7 +742,7 @@
                   <RelevanceEvidence :evaluation="step.output" :status="step.status" />
                 </template>
                 <template v-else-if="step.id === 'resolver' && step.output">
-                  <n-text depth="3" style="font-size: 13px">补取证据已合并到 Relevance 的最终证据列表。</n-text>
+                  <n-text depth="3" style="font-size: 13px">Additional evidence has been merged into the final Relevance evidence list.</n-text>
                 </template>
                 <!-- Single-agent step output: answer text + retrieved chunks count -->
                 <template v-else-if="step.id === 'agent' && step.output">
@@ -775,7 +775,7 @@
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
                   Error
                 </n-divider>
-                <n-alert type="error" size="small">{{ step.error }}</n-alert>
+                <n-alert type="error" size="small">{{ diagnosticText(step.error) }}</n-alert>
               </template>
 
             </div>
@@ -786,7 +786,7 @@
       <!-- Right: Side Panel -->
       <div class="side-panel">
         <!-- Final Result -->
-        <n-card v-if="workflowRun?.final_result && agentMode === 'multi'" title="最终结果" size="small">
+        <n-card v-if="workflowRun?.final_result && agentMode === 'multi'" title="Final result" size="small">
           <div class="final-answer-content">
             <CodingDecision :result="workflowRun.final_result" :scheme="decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || [])" />
 
@@ -799,7 +799,7 @@
         </n-card>
 
         <details class="run-details" style="margin-top: 12px">
-          <summary style="cursor: pointer; font-size: 12px; opacity: .7; padding: 8px 0">运行记录</summary>
+          <summary style="cursor: pointer; font-size: 12px; opacity: .7; padding: 8px 0">Run records</summary>
         <!-- Execution Log -->
         <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer && agentMode === 'multi' ? 'margin-top: 12px' : ''">
           <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
@@ -892,6 +892,7 @@
 <script setup>
 import RelevanceEvidence from '../components/RelevanceEvidence.vue'
 import CodingDecision from '../components/CodingDecision.vue'
+import { diagnosticText } from '../utils/diagnosticPresentation.js'
 import { judgeResults } from '../utils/resultPresentation.js'
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -1348,7 +1349,7 @@ const steps = ref([
     id: 'relevance',
     icon: '🎯',
     name: 'Relevance Agent',
-    description: '查看最终交给 Judge 的证据',
+    description: 'View final evidence passed to Judges',
     status: 'pending',
     elapsed: null,
     progress: null,

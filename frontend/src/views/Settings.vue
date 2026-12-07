@@ -12,13 +12,13 @@
       <n-form label-placement="left" label-width="140">
         <n-form-item label="Qwen API Key">
           <n-input v-model:value="keys.qwen_api_key" type="password"
-            show-password-on="click" placeholder="Qwen3.6 27B 对应的 API Key" />
+            show-password-on="click" placeholder="API key for Qwen3.6 27B" />
           <n-text depth="3" style="font-size: 12px; margin-top: 4px; display: block" :type="current.qwen_api_key ? 'success' : 'warning'">
             {{ current.qwen_api_key ? '✓ ' + current.qwen_api_key : '✗ Not set' }}
           </n-text>
         </n-form-item>
         <n-form-item label="Qwen Base URL">
-          <n-input v-model:value="qwenBaseUrl" placeholder="填写 API 服务商的接口地址" />
+          <n-input v-model:value="qwenBaseUrl" placeholder="Enter the API provider endpoint URL" />
         </n-form-item>
         <n-form-item label="OpenAI API Key">
           <n-input

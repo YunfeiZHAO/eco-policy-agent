@@ -254,7 +254,7 @@ def set_api_keys(payload: ApiKeysPayload):
 @app.get("/health", tags=["system"])
 def health():
     from schema_to_workforce.rag.evidence_context import EVIDENCE_VERSION
-    return {"status": "ok", "demo_version": "1201",
+    return {"status": "ok", "demo_version": "1207",
             "evidence_version": EVIDENCE_VERSION,
             "source_root": str(Path(__file__).resolve().parents[3])}
 

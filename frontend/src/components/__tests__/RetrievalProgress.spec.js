@@ -8,18 +8,18 @@ describe('separate search and context progress', () => {
       retrieval_summary: { search_rounds: 3, search_round_limit: 3, context_batches: 2,
         context_batch_limit: 3, context_hop_limit: 1, relevance_evaluations: 2 },
     } } })
-    expect(wrapper.text()).toContain('引用补取 2/3 批')
-    expect(wrapper.text()).toContain('只执行 Relevance 对检索候选提出的一阶补取')
-    expect(wrapper.text()).toContain('不继续追取补回原文中的引用')
+    expect(wrapper.text()).toContain('Reference retrieval 2/3 batches')
+    expect(wrapper.text()).toContain('Only first-hop retrieval requested by Relevance for search candidates is performed')
+    expect(wrapper.text()).toContain('references within the retrieved text are not followed further')
   })
   it('distinguishes Article replacement from metadata-only containers', () => {
     const wrapper = mount(RetrievalProgress, { props: { evaluation: {
       retrieval_summary: { search_rounds: 1, search_round_limit: 3, context_batches: 1,
         relevance_evaluations: 1, replaced_fragments: 3, metadata_containers: 1 },
     } } })
-    expect(wrapper.text()).toContain('全文替换子片段 3 段')
-    expect(wrapper.text()).toContain('每次下游输入中仅保留一份全文')
-    expect(wrapper.text()).toContain('大结构 1 项仅提供metadata和目录')
+    expect(wrapper.text()).toContain('Full text replaced 3 fragments')
+    expect(wrapper.text()).toContain('each downstream input contains only one full-text copy per Article')
+    expect(wrapper.text()).toContain('1 containers provide metadata and outlines only')
   })
 
   it('shows supplements going directly to Judges without claiming unchanged text', () => {
@@ -28,8 +28,8 @@ describe('separate search and context progress', () => {
         returned_count: 2, new_results: 2, num_results: 5, reassessed: false,
         screened_count: 0, skip_reason: 'supplement_direct_to_judges' }],
     } } })
-    expect(wrapper.text()).toContain('补取原文直接交给 Judge，不再判断相关性')
-    expect(wrapper.text()).not.toContain('正文和关联未变化')
+    expect(wrapper.text()).toContain('Additional source text goes directly to Judges without another relevance assessment')
+    expect(wrapper.text()).not.toContain('Source text and relationships are unchanged')
   })
 
   it('separates completing a search plan from exhaustive agreement coverage', () => {
@@ -40,10 +40,10 @@ describe('separate search and context progress', () => {
         { query: 'data privacy', method: 'bm25', status: 'executed' },
       ] },
     } } })
-    expect(wrapper.text()).toContain('新候选筛选 7 段')
-    expect(wrapper.text()).toContain('本次搜索计划已完成；不代表全协定相关条款已找全')
-    expect(wrapper.text()).toContain('bm25 · 已执行：data privacy')
-    expect(wrapper.text()).not.toContain('已有足够证据')
+    expect(wrapper.text()).toContain('New candidates screened 7 chunks')
+    expect(wrapper.text()).toContain('The search plan is complete; this does not mean all relevant provisions in the agreement have been found')
+    expect(wrapper.text()).toContain('bm25 · Executed: data privacy')
+    expect(wrapper.text()).not.toContain('sufficient evidence is available')
   })
 
   it('displays omitted and failed searches when the budget stops collection', () => {
@@ -51,9 +51,9 @@ describe('separate search and context progress', () => {
       search_coverage: { unexecuted_queries: [{ query: 'exception' }], failed_queries: [{}],
         query_plan: [{ query: 'exception', method: 'hybrid', status: 'pending' }] },
     } } })
-    expect(wrapper.text()).toContain('尚未执行 1 项搜索')
-    expect(wrapper.text()).toContain('失败 1 项')
-    expect(wrapper.text()).toContain('hybrid · 未执行：exception')
+    expect(wrapper.text()).toContain('Unexecuted searches: 1')
+    expect(wrapper.text()).toContain('failed searches: 1')
+    expect(wrapper.text()).toContain('hybrid · Not executed: exception')
   })
 
   it('reports context reuse without claiming a new search or new original', () => {
@@ -66,13 +66,13 @@ describe('separate search and context progress', () => {
           new_results: 0, num_results: 5, reassessed: false },
       ],
     } } })
-    expect(wrapper.text()).toContain('正式搜索 1/3 轮')
-    expect(wrapper.text()).toContain('引用补取 1 批（按需补齐）')
+    expect(wrapper.text()).toContain('Search rounds 1/3')
+    expect(wrapper.text()).toContain('Reference retrieval 1 batches (as needed)')
     expect(wrapper.text()).not.toContain('/null')
-    expect(wrapper.text()).toContain('第 1 批引用补取')
-    expect(wrapper.text()).toContain('实际新增 0 段')
-    expect(wrapper.text()).toContain('复用已有评估')
-    expect(wrapper.text()).not.toContain('第 2 轮正式搜索')
+    expect(wrapper.text()).toContain('Reference retrieval batch 1')
+    expect(wrapper.text()).toContain('Newly added 0 chunks')
+    expect(wrapper.text()).toContain('the existing assessment is reused')
+    expect(wrapper.text()).not.toContain('Search round 2')
   })
 
   it('displays more than two supplement batches without inventing a limit', () => {
@@ -80,8 +80,8 @@ describe('separate search and context progress', () => {
       retrieval_summary: { search_rounds: 1, search_round_limit: 3,
         context_batches: 6, context_batch_limit: null, relevance_evaluations: 7 },
     } } })
-    expect(wrapper.text()).toContain('引用补取 6 批（按需补齐）')
-    expect(wrapper.text()).toContain('正式搜索 1/3 轮')
+    expect(wrapper.text()).toContain('Reference retrieval 6 batches (as needed)')
+    expect(wrapper.text()).toContain('Search rounds 1/3')
     expect(wrapper.text()).not.toContain('6/2')
   })
 
@@ -91,16 +91,16 @@ describe('separate search and context progress', () => {
         context_batches: 1, context_batch_limit: null, relevance_evaluations: 1,
         stop_reason: 'context_unresolved' },
     } } })
-    expect(wrapper.text()).toContain('部分必要原文未取得')
-    expect(wrapper.text()).not.toContain('必要补取已处理')
+    expect(wrapper.text()).toContain('Some required source text could not be obtained')
+    expect(wrapper.text()).not.toContain('Required additional retrieval is complete')
   })
 
   it('labels historical mixed rounds without claiming they were formal searches', () => {
     const wrapper = mount(RetrievalProgress, { props: { evaluation: {
       retrieval_attempts: [{ attempt: 0, num_results: 5 }, { attempt: 1, num_results: 7 }],
     } } })
-    expect(wrapper.text()).toContain('历史检索／补取记录 2')
-    expect(wrapper.text()).not.toContain('第 2 轮正式搜索')
+    expect(wrapper.text()).toContain('Historical search/reference retrieval record 2')
+    expect(wrapper.text()).not.toContain('Search round 2')
   })
 })
 
@@ -112,7 +112,7 @@ it('shows collection followed by one combined screening stage', () => {
       { attempt: 3, kind: 'screening', search_round: 3, reassessed: true, screened_count: 12 },
     ],
   } } })
-  expect(wrapper.text()).toContain('等待全部搜索完成后统一筛选')
-  expect(wrapper.text()).toContain('全部搜索完成后的统一筛选')
-  expect(wrapper.text()).not.toContain('复用已有评估')
+  expect(wrapper.text()).toContain('waiting for all searches to finish before combined screening')
+  expect(wrapper.text()).toContain('Combined screening after all searches')
+  expect(wrapper.text()).not.toContain('the existing assessment is reused')
 })

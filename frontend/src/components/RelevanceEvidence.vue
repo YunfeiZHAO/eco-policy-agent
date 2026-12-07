@@ -1,17 +1,17 @@
 <template>
-  <section class="relevance-evidence" aria-label="最终交给 Judge 的证据">
-    <p v-if="!complete" class="evidence-note" role="status">正在筛选，完成后显示交给 Judge 的证据。</p>
-    <p v-else-if="evidence === null" class="evidence-note">这条记录未保存可确认的最终证据列表。</p>
+  <section class="relevance-evidence" aria-label="Final evidence passed to Judges">
+    <p v-if="!complete" class="evidence-note" role="status">Screening in progress. Evidence passed to Judges will appear when complete.</p>
+    <p v-else-if="evidence === null" class="evidence-note">This record has no confirmed final evidence list.</p>
     <template v-else>
-      <p class="evidence-count">最终交给 Judge 的证据：<strong>{{ evidence.length }} 段</strong></p>
-      <p v-if="!evidence.length" class="evidence-note">没有可交给 Judge 的证据。</p>
+      <p class="evidence-count">Final evidence passed to Judges: <strong>{{ evidence.length }} chunks</strong></p>
+      <p v-if="!evidence.length" class="evidence-note">No evidence is available to pass to Judges.</p>
       <div v-else class="evidence-list">
         <details v-for="(chunk, index) in evidence" :key="chunk.id || chunk.metadata?.chunk_id || index" class="evidence-entry">
           <summary>
             <span class="evidence-title">{{ index + 1 }}. {{ evidenceTitle(chunk, index) }}</span>
             <span class="evidence-source">{{ sourceName(chunk) }}<template v-if="evidencePages(chunk)"> · {{ evidencePages(chunk) }}</template></span>
           </summary>
-          <div class="evidence-original">{{ chunk.content || '这条记录未保存证据正文。' }}</div>
+          <div class="evidence-original">{{ chunk.content || 'The evidence text was not saved in this record.' }}</div>
         </details>
       </div>
     </template>

@@ -1,0 +1,20 @@
+{
+  "frontend_tests": {
+    "passed": 67,
+    "failed": 0,
+    "test_files": 6
+  },
+  "frontend_production_build": "passed",
+  "browser_scenarios": 6,
+  "browser_page_errors": 0,
+  "browser_test_data": "Intercepted English fixtures, including saved Chinese program diagnostics",
+  "health_version": "1207",
+  "backend_and_frontend_prompts_unchanged": true,
+  "workflow_logic_unchanged": true,
+  "original_1201_unchanged": true,
+  "original_data_restored_after_preview": true,
+  "preview_services": "stopped after verification",
+  "live_model_calls": 0,
+  "integrity_report": "integrity.json",
+  "browser_report": "browser_verification.json"
+}

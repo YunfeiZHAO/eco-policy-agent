@@ -1,14 +1,12 @@
-# DCA 1201version
+# DCA 1207version
 
-基于 1129 的 DCA 政策文本编码工作流，分离 Judge 意见与最终审核职责。
+DCA is a workflow for coding policy documents with source evidence and multiple Judge agents. This version provides an English interface and translates fixed program diagnostics when they are displayed.
 
-Judge 提供编码、理由、原文引用、范围检查记录和具体疑点；Result 综合原文及 Judge 意见给出最终编码与理由。后置程序核验和轻量 LLM 逻辑复核附加审核状态，保留 Result 原始编码与理由。
+The workflow retains the 1201 behavior: Judges provide coding opinions, reasoning, citations, and specific uncertainties; Result owns the final code and reasoning; post-review checks provide a separate review status. The 1207 changes leave workflow logic, model prompts, retrieval, coding, and review rules unchanged. Source quotations, free-form model responses, saved records, and exports retain their original content.
 
-1201 保留 1129 的提示词、检索、Relevance、原文补取和后置审核算法。具体变化见 [README_1201.txt](README_1201.txt)；Result 与 0/null 规则见 [README_1129.txt](README_1129.txt)。
+## Setup
 
-## 安装与启动
-
-需要 Python 3.12 或更新版本、Node.js/npm，以及至少一个模型服务商的 API key。在仓库根目录执行：
+Use Python 3.12 or newer and Node.js/npm. From the repository root:
 
 ```bash
 python3 -m venv .venv
@@ -18,26 +16,35 @@ npm --prefix frontend ci
 cp .env.example .env
 ```
 
-编辑本地 `.env`，填写所用服务商的 API key。macOS 上双击 **打开1201测试.command**，或执行：
+Set at least one model provider API key in your local `.env`.
+
+## Start version 1207
+
+On macOS, double-click **打开1207测试.command**, or run:
 
 ```bash
-./start_1201_demo.command
+./start_1207_demo.command
 ```
 
-启动脚本使用本仓库的 `.venv`；也可通过 `POLICY_DEMO_PYTHON` 指定已有 Python 环境。使用期间保持启动终端开启。
+The launchers use the repository's `.venv`. Set `POLICY_DEMO_PYTHON` to use an existing Python environment. Keep the startup terminal open while using the application.
 
-- 前端：<http://127.0.0.1:5201/>
-- 后端检查：<http://127.0.0.1:8201/health>，应返回 `demo_version: "1201"`。
+- Frontend: <http://127.0.0.1:5207/>
+- Backend health: <http://127.0.0.1:8207/health>, reporting `demo_version: "1207"`.
 
-通过前端创建数据库并导入自己的材料。此源码发布包不包含本地 API key、数据库、运行历史、研究 PDF、缓存或虚拟环境。
+Create a database in the interface and import your own documents. Local API keys, databases, run histories, research PDFs, dependency installations, and caches are excluded from this source release.
 
-## 验证
+See [README_1207.txt](README_1207.txt) for the UI change scope, [README_1201.txt](README_1201.txt) for Judge opinion handling, and [README_1129.txt](README_1129.txt) for Result/post-review and 0/null behavior. Older launchers and reports are retained as version history; use the 1207 launcher above.
+
+## Validation
 
 ```bash
-./start_1201_demo.command --check
-PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_1201_judge_opinion.py tests/test_1129_advisory_review.py tests/test_coding_basis.py tests/test_1022_result_only_basis.py tests/test_result_inputs.py tests/test_compact_inputs.py
+./start_1207_demo.command --check
 npm --prefix frontend test -- --reporter=dot
 npm --prefix frontend run build
 ```
 
-上述后端测试使用模拟模型回复；历史数据重放用例在本地历史文件不存在时跳过。原始 1201 验证记录保存在 `validation_1201/`，对应本地版本创建时的源码；本次上传副本仅更新首页说明、忽略规则和启动入口的环境路径选择，核心工作流源码保持原样。
+The local 1207 snapshot passed 67 frontend tests across six test files, the production build, and six browser scenarios. Checks verify that English diagnostics do not mutate saved decisions, source quotations, or original model records. The browser check uses intercepted test data and makes no live model calls. Reports and screenshots are in `validation_1207/`.
+
+The unchanged 1201 backend previously passed 83 targeted tests covering Judge opinions, Result/post-review behavior, input isolation, and compact inputs. This is not a claim that the complete historical backend test suite was run.
+
+`VERSION_1207_MANIFEST.json` records the local version snapshot. GitHub packaging additionally provides this setup guide, a portable launcher environment path, and verification summaries with machine-local paths omitted; `validation_1207/github_upload_20261208.json` records those differences.
