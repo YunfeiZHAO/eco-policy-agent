@@ -1,0 +1,15 @@
+{
+  "backend_tests_passed": 120,
+  "frontend_tests_passed": 63,
+  "frontend_build": "passed",
+  "startup_version_check": "passed",
+  "health": {
+    "status": "ok",
+    "demo_version": "1201",
+    "evidence_version": "1127-evidence-v2-contextual-structure",
+    "source_root": "/private/tmp/policy1201.bv96wF/1201version"
+  },
+  "live_model_calls": 0,
+  "prompt_integrity_report": "integrity.json",
+  "scope": "Judge opinion and review ownership boundary only; separate version labels and launchers."
+}

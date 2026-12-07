@@ -1,0 +1,46 @@
+{
+  "version": "1201",
+  "base_version": "1129",
+  "scope": "Judge opinion and post-review ownership boundary; prompts unchanged",
+  "checks": {
+    "CodingOption_unchanged": true,
+    "DecomposeResult_unchanged": true,
+    "DecomposeAgent_unchanged": true,
+    "RelevanceAgent_unchanged": true,
+    "ScopeContextResolver_unchanged": true,
+    "ResultAgent_unchanged": true,
+    "JudgeAgent.__init___unchanged": true,
+    "JudgeAgent._request_unchanged": true,
+    "JUDGE_PROMPTS_unchanged": true,
+    "JUDGE_JSON_SCHEMA_unchanged": true,
+    "agent_module_constants_unchanged": true,
+    "all_frontend_prompt_definitions_unchanged": true,
+    "src/schema_to_workforce/rag/coding_basis.py_unchanged": true,
+    "src/schema_to_workforce/rag/coding_decision.py_unchanged": true,
+    "src/schema_to_workforce/rag/result_inputs.py_unchanged": true,
+    "frontend/src/utils/resultPresentation.js_unchanged": true,
+    "copied_inputs_and_history_unchanged": true,
+    "no_removed_files": true
+  },
+  "changed_files": {
+    "frontend/src/App.vue": "cf91bcd006bbcf12512f9fcd2880f48d779f64ed1d03cde801273e85e8adeb7f",
+    "frontend/src/components/CodingDecision.vue": "16d3de9e1fa26adb53e9e2d5cdadc13370dba4d573ba6dbe0cf29852d3a735e3",
+    "frontend/src/views/History.vue": "a9b0d0f4565cd7e090ec82bb8fb799a9b02795e0043ff1cbb82232e6b1bee612",
+    "frontend/src/views/Workflow.vue": "2a8b9422f1eecda1cf6f20a8502ab6ce614220600154c57461e579f5e88ea6e9",
+    "src/schema_to_workforce/agents/agents.py": "a03df71170e9856c2c68ab12077426ec0282fd2b56205e1fd21a75f8cdcf3217",
+    "src/schema_to_workforce/agents/multi_agent_workflow.py": "9a9e0371c4af41f9918cf83d86f0301817cb8c039fe39cc4df77196dea8f1749",
+    "src/schema_to_workforce/backend/app.py": "40adaed82e8cd9660e3eae39f28b01c3a988b71f76885a9ff567306d5ea0724f",
+    "src/schema_to_workforce/rag/prompt_payloads.py": "e015fe00a7eab5c54914f043deec2bca5c89a30ea9e8ac0321d47457fd970dce",
+    "tests/test_1022_result_only_basis.py": "7398612961bc2809a2c730b02d4379225fe732530a1d831eb10f5a9b84f770df",
+    "tests/test_compact_inputs.py": "b0f2456e537f5e1c30da843ae8f03b5ad086ba57d2fe6af48432369cea22c38a"
+  },
+  "added_files": {
+    "README_1201.txt": "4226bde7102875aa5f4c3308bdae80893045b138741ebdb382d14c485c050643",
+    "frontend/src/components/__tests__/JudgeOpinion.spec.js": "7153b03f36e0aa28d8f5e80334168ac1133d8b382e8d80439c0eee486e19b4ea",
+    "frontend/src/utils/judgePresentation.js": "2b772d7af660a875b8080c26ebb63ac9c27b1f213b79b6eeaf499a5f1f1d76d7",
+    "src/schema_to_workforce/rag/judge_opinion.py": "5a49326593fc83629d99e4b8c5257bc9f5b19b59b6462aa138aca777fb8738ab",
+    "start_1201_demo.command": "ce0e3f71edd23194d2b68e9559312d57682f1c1df45c8482bcee4eaa2ee844a6",
+    "tests/test_1201_judge_opinion.py": "01b055f2ec2e26a2a13de7d42e5207ed61bba01cd4a8660ef4b2286913924d70",
+    "打开1201测试.command": "0387068f7bfa607cce14775bf300e89695a7acfbb0602482d187f12483f96216"
+  }
+}

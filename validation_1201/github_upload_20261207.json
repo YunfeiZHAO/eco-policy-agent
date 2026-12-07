@@ -1,0 +1,30 @@
+{
+  "source_version": "1201",
+  "base_commit": "344ba15ad8d3e1637fdd2ac74944ce257945a3f3",
+  "backend_test_subset": {
+    "passed": 83,
+    "failed": 0,
+    "modules": [
+      "test_1201_judge_opinion",
+      "test_1129_advisory_review",
+      "test_coding_basis",
+      "test_1022_result_only_basis",
+      "test_result_inputs",
+      "test_compact_inputs"
+    ]
+  },
+  "frontend_tests": {
+    "passed": 63,
+    "files": 5
+  },
+  "frontend_build": "passed",
+  "startup_version_check": "passed",
+  "credential_findings": 0,
+  "core_source_matches_local_1201": true,
+  "packaging_changes": [
+    "README.md version and setup instructions",
+    ".gitignore local secrets and research artifacts",
+    "打开1201测试.command repository-relative Python environment"
+  ],
+  "external_model_calls": 0
+}

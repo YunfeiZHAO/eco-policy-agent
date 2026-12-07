@@ -256,7 +256,7 @@ onMounted(async () => {
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
     if (models.length > 0 && !agentModel.value) {
-      agentModel.value = models[0].key
+      agentModel.value = models.find(model => model.key === m.default_model)?.key || models[0].key
     }
   } catch (e) {
     initError.value = (initError.value ? initError.value + '; ' : '') + `Failed to load models: ${e.message}`
