@@ -6,11 +6,12 @@ import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const backendUrl = env.VITE_BACKEND_URL || 'http://localhost:8000'
+  const backendUrl = env.VITE_BACKEND_URL || 'http://127.0.0.1:8207'
   const frontendHost = env.FRONTEND_HOST || '0.0.0.0'
-  const frontendPort = Number(env.FRONTEND_PORT || 5173)
+  const frontendPort = Number(env.FRONTEND_PORT || 5207)
 
   return {
+    cacheDir: '.vite',
     plugins: [
       vue(),
       AutoImport({

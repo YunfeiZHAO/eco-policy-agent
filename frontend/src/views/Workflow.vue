@@ -247,6 +247,8 @@
                 </n-collapse>
               </template>
 
+              <component :is="['relevance', 'judges', 'result'].includes(step.id) ? 'details' : 'div'" class="stage-settings">
+                <summary v-if="['relevance', 'judges', 'result'].includes(step.id)" style="cursor: pointer; font-size: 12px; opacity: .65; padding: 8px 0">Model and prompt settings</summary>
               <!-- Config section (non-retriever stages) -->
               <template v-if="step.id !== 'retriever' && step.id !== 'judges' && step.id !== 'validation'">
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
@@ -496,6 +498,8 @@
                 </n-card>
               </template>
 
+              </component>
+
               <!-- Decompose step: editable fields + confirm button -->
               <template v-if="step.id === 'decompose'">
                 <div v-if="step.status === 'waiting_confirmation' && !decomposeConfirmed">
@@ -667,12 +671,12 @@
                 <template v-if="step.id === 'retriever' && step.output.results">
                   <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap">
                     <n-text depth="3" style="font-size: 12px">
-                      {{ step.output.num_results }} results
+                      {{ step.output.num_results }} {{ step.output.accumulated_candidates ? 'accumulated candidates' : 'results' }}
                       <template v-if="step.output.elapsed_seconds"> in {{ step.output.elapsed_seconds }}s</template>
                     </n-text>
                     <n-tag v-if="step.output.method" size="tiny" style="margin-left: 2px">{{ step.output.method }}</n-tag>
                     <n-tag v-if="step.output.retrieval_attempt > 1" size="tiny" type="warning" :bordered="false">
-                      Relevance retry #{{ step.output.retrieval_attempt }}
+                      Search round {{ step.output.retrieval_attempt }}
                     </n-tag>
                   </div>
                   <n-space vertical :size="4">
@@ -733,98 +737,12 @@
                     </div>
                   </template>
                 </template>
-                <!-- Relevance agent output -->
+                <!-- Final handoff only; screening and context audit stay in saved data. -->
                 <template v-else-if="step.id === 'relevance' && step.output">
-                  <!-- Overall verdict row -->
-                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap">
-                    <n-tag size="small" :type="step.output.overall_sufficient ? 'success' : 'warning'">
-                      {{ step.output.overall_sufficient ? 'Evidence Found' : 'No Evidence' }}
-                    </n-tag>
-                    <n-text depth="3" style="font-size: 12px">
-                      {{ step.output.passed_chunks_count ?? 0 }} / {{ step.output.total_chunks_count ?? step.output.chunks?.length ?? 0 }} chunks passed
-                    </n-text>
-                    <n-tag v-if="step.output._model" size="tiny" :bordered="false">{{ step.output._model }}</n-tag>
-                  </div>
-                  <!-- Retrieval attempts timeline (only shown when >1 attempt) -->
-                  <template v-if="step.output.retrieval_attempts?.length">
-                    <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 5px">
-                      Retrieval Attempts ({{ step.output.retrieval_attempts.length }})
-                    </n-text>
-                    <div style="display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px">
-                      <div
-                        v-for="att in step.output.retrieval_attempts"
-                        :key="att.attempt"
-                        style="display: flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 4px; border: 1px solid var(--n-border-color); font-size: 11px"
-                        :style="att.attempt === step.output.best_attempt ? { background: 'var(--n-color-embedded)' } : {}"
-                      >
-                        <n-tag size="tiny" :bordered="false" :type="att.sufficient ? 'success' : 'default'" style="flex-shrink: 0">
-                          #{{ att.attempt + 1 }}
-                        </n-tag>
-                        <n-text depth="3" style="font-size: 11px; white-space: nowrap">top_k={{ att.params?.top_k }}</n-text>
-                        <n-text depth="3" style="font-size: 11px; white-space: nowrap">α={{ att.params?.hybrid_alpha?.toFixed(1) }}</n-text>
-                        <n-tag v-if="att.params?.use_reranking" size="tiny" :bordered="false" style="flex-shrink: 0">rerank</n-tag>
-                        <n-tag v-if="att.params?.use_query_expansion" size="tiny" :bordered="false" style="flex-shrink: 0">expand</n-tag>
-                        <div style="flex: 1" />
-                        <n-text depth="2" style="font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap">
-                          {{ att.passed_count }}/{{ att.num_results }} passed
-                        </n-text>
-                        <n-tag size="tiny" :type="att.sufficient ? 'success' : 'warning'" :bordered="false" style="flex-shrink: 0">
-                          {{ att.sufficient ? '✓' : '✗' }}
-                        </n-tag>
-                        <n-tag v-if="att.attempt === step.output.best_attempt" size="tiny" type="info" :bordered="false" style="flex-shrink: 0">best</n-tag>
-                      </div>
-                    </div>
-                  </template>
-                  <!-- Per-chunk detail cards -->
-                  <n-space v-if="step.output.chunks?.length" vertical :size="6">
-                    <div
-                      v-for="c in step.output.chunks"
-                      :key="c.index"
-                      style="border-radius: 6px; border: 1px solid var(--n-border-color); overflow: hidden"
-                    >
-                      <!-- Chunk header: index + source + score dropdown -->
-                      <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--n-color-embedded); flex-wrap: wrap">
-                        <n-tag
-                          size="tiny"
-                          :bordered="false"
-                          :type="RELEVANCE_SCORE_LABELS[manualChunkScores[`${step.id}_${c.index}`] ?? c.score] ? RELEVANCE_SCORE_LABELS[manualChunkScores[`${step.id}_${c.index}`] ?? c.score].type : 'default'"
-                          style="flex-shrink: 0; font-variant-numeric: tabular-nums"
-                        >
-                          #{{ c.index }}
-                        </n-tag>
-                        <n-text depth="2" style="font-size: 11px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis" :title="c.source">
-                          {{ c.source ?? 'Unknown' }}
-                        </n-text>
-                        <!-- Score dropdown -->
-                        <n-select
-                          :value="manualChunkScores[`${step.id}_${c.index}`] ?? c.score"
-                          :options="RELEVANCE_SCORE_OPTIONS"
-                          size="tiny"
-                          style="width: 190px; flex-shrink: 0"
-                          @update:value="(v) => { manualChunkScores[`${step.id}_${c.index}`] = v }"
-                        />
-                        <!-- Pass/Fail badge -->
-                        <n-tag
-                          size="tiny"
-                          :type="(manualChunkScores[`${step.id}_${c.index}`] ?? c.score) >= 4 ? 'success' : 'default'"
-                          :bordered="false"
-                          style="flex-shrink: 0"
-                        >
-                          {{ (manualChunkScores[`${step.id}_${c.index}`] ?? c.score) >= 4 ? 'Pass' : 'Fail' }}
-                        </n-tag>
-                        <!-- Confidence badge -->
-                        <n-tag v-if="c.confidence" size="tiny" :bordered="false" style="flex-shrink: 0">
-                          {{ c.confidence }}
-                        </n-tag>
-                      </div>
-                      <!-- Chunk body: reasoning -->
-                      <div v-if="c.reasoning" style="padding: 8px 10px">
-                        <n-text style="font-size: 12px; line-height: 1.55; display: block">
-                          {{ c.reasoning }}
-                        </n-text>
-                      </div>
-                    </div>
-                  </n-space>
+                  <RelevanceEvidence :evaluation="step.output" :status="step.status" />
+                </template>
+                <template v-else-if="step.id === 'resolver' && step.output">
+                  <n-text depth="3" style="font-size: 13px">Additional evidence has been merged into the final Relevance evidence list.</n-text>
                 </template>
                 <!-- Single-agent step output: answer text + retrieved chunks count -->
                 <template v-else-if="step.id === 'agent' && step.output">
@@ -836,114 +754,13 @@
                     <n-tag v-if="step.output.model" size="tiny" :bordered="false" style="margin-left: 6px">{{ step.output.model }}</n-tag>
                   </n-text>
                 </template>
-                <!-- Result step output: checkbox-list coding decision -->
                 <template v-else-if="step.id === 'result' && step.output">
-                  <!-- Coding Decision — checkbox list -->
-                  <div style="margin-bottom: 12px">
-                    <n-divider title-placement="left" style="margin: 0 0 10px; font-size: 12px">Coding Decision</n-divider>
-                    <div style="display: flex; flex-direction: column; gap: 4px">
-                      <div
-                        v-for="opt in (decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun?.final_result?.decompose?.coding_scheme || []))"
-                        :key="opt.code"
-                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; transition: background 0.15s"
-                        :style="opt.code === step.output.assigned_code
-                          ? { background: 'rgba(24,160,88,0.08)', border: '1px solid rgba(24,160,88,0.35)' }
-                          : { border: '1px solid transparent' }"
-                      >
-                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0"
-                          :style="opt.code === step.output.assigned_code ? { color: '#18a058' } : { color: '#bbb' }">
-                          {{ opt.code === step.output.assigned_code ? '☑' : '☐' }}
-                        </span>
-                        <n-text
-                          :strong="opt.code === step.output.assigned_code"
-                          :depth="opt.code === step.output.assigned_code ? 1 : 3"
-                          style="font-size: 13px"
-                        >
-                          <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
-                        </n-text>
-                      </div>
-                      <!-- Not sure fallback: shown when assigned_code doesn't match any scheme option -->
-                      <div
-                        v-if="step.output.assigned_code != null && !isCodeInScheme(step.output.assigned_code, decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun?.final_result?.decompose?.coding_scheme || []))"
-                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(240,160,32,0.08); border: 1px solid rgba(240,160,32,0.4)"
-                      >
-                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #d08020">☑</span>
-                        <n-text strong depth="1" style="font-size: 13px">Not sure
-                          <n-text depth="3" style="font-size: 11px; margin-left: 6px">(model returned: {{ step.output.assigned_code }})</n-text>
-                        </n-text>
-                      </div>
-                      <!-- No code assigned at all -->
-                      <div
-                        v-else-if="step.output.assigned_code == null"
-                        style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(150,150,150,0.08); border: 1px solid rgba(150,150,150,0.25)"
-                      >
-                        <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #bbb">☑</span>
-                        <n-text depth="3" style="font-size: 13px">Not sure / Unable to determine</n-text>
-                      </div>
-                    </div>
-                    <!-- Explanation under the checklist -->
-                    <div v-if="step.output.code_explanation" style="margin-top: 10px; padding-left: 4px">
-                      <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">Explanation</n-text>
-                      <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">{{ step.output.code_explanation }}</n-text>
-                    </div>
-                  </div>
-                  <!-- Analysis narrative -->
-                  <div v-if="step.output.answer">
-                    <n-divider title-placement="left" style="margin: 0 0 8px; font-size: 12px">Analysis</n-divider>
-                    <n-text style="font-size: 13px; white-space: pre-wrap; line-height: 1.5">{{ step.output.answer }}</n-text>
-                  </div>
-                  <!-- fallback: no coding scheme, just answer -->
-                  <div v-else-if="!decomposeCodingScheme.length && step.output.answer">
-                    <n-text style="font-size: 13px; white-space: pre-wrap">{{ step.output.answer }}</n-text>
-                  </div>
+                  <CodingDecision :result="step.output" :scheme="decomposeCodingScheme" />
                 </template>
-                <!-- Judges output: show each judge's metrics -->
                 <template v-else-if="step.id === 'judges' && step.output">
-                  <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
-                    {{ step.output.num_judges || step.output.judges?.length || 3 }} judges evaluated
-                  </n-text>
                   <n-space vertical :size="8">
-                    <n-card
-                      v-for="(judgeResult, i) in step.output.judges"
-                      :key="i"
-                      size="small"
-                      embedded
-                    >
-                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap">
-                        <n-tag :type="getJudgeTagType(judgeResult.judge_type)" size="small">
-                          {{ formatJudgeLabel(judgeResult.judge_type, i) }}
-                        </n-tag>
-                        <n-tag v-if="step.output.models?.[i]" size="tiny" :bordered="false">
-                          {{ step.output.models[i] }}
-                        </n-tag>
-                        <n-text v-if="judgeResult.score != null" strong>
-                          {{ (judgeResult.score * 100).toFixed(0) }}%
-                        </n-text>
-                        <n-tag v-if="judgeResult.assigned_code != null" size="small" type="info" :bordered="false">
-                          Code: {{ judgeResult.assigned_code }}
-                        </n-tag>
-                      </div>
-                      <div v-if="getJudgeBody(judgeResult)" class="judge-body">
-                        <n-text style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">
-                          {{ getJudgeBody(judgeResult) }}
-                        </n-text>
-                      </div>
-                      <n-space v-if="judgeResult.issues?.length" vertical :size="4" style="margin-top: 8px" class="judge-issues">
-                        <n-text depth="3" style="font-size: 11px">
-                          Issues ({{ Math.min(judgeResult.issues.length, maxJudgeIssues) }}{{ judgeResult.issues.length > maxJudgeIssues ? ` of ${judgeResult.issues.length}` : '' }})
-                        </n-text>
-                        <n-tag
-                          v-for="(issue, j) in judgeResult.issues.slice(0, maxJudgeIssues)"
-                          :key="j"
-                          size="small"
-                          type="warning"
-                        >
-                          {{ formatIssue(issue) }}
-                        </n-tag>
-                        <n-text v-if="judgeResult.issues.length > maxJudgeIssues" depth="3" style="font-size: 11px">
-                          +{{ judgeResult.issues.length - maxJudgeIssues }} more issues
-                        </n-text>
-                      </n-space>
+                    <n-card v-for="(judgeResult, i) in judgeResults(step.output)" :key="i" size="small" embedded>
+                      <CodingDecision judge :result="judgeResult" :scheme="decomposeCodingScheme" :title="`Judge Agent ${i + 1}`" />
                     </n-card>
                   </n-space>
                 </template>
@@ -958,7 +775,7 @@
                 <n-divider title-placement="left" style="margin: 12px 0 8px; font-size: 12px">
                   Error
                 </n-divider>
-                <n-alert type="error" size="small">{{ step.error }}</n-alert>
+                <n-alert type="error" size="small">{{ diagnosticText(step.error) }}</n-alert>
               </template>
 
             </div>
@@ -969,106 +786,9 @@
       <!-- Right: Side Panel -->
       <div class="side-panel">
         <!-- Final Result -->
-        <n-card v-if="(workflowRun?.final_result?.final_answer || workflowRun?.final_result?.assigned_code != null) && agentMode === 'multi'" title="Final Answer" size="small">
+        <n-card v-if="workflowRun?.final_result && agentMode === 'multi'" title="Final result" size="small">
           <div class="final-answer-content">
-            <!-- Coding decision — checkbox list -->
-            <div v-if="decomposeCodingScheme.length || (workflowRun.final_result?.decompose?.coding_scheme || []).length" style="margin-bottom: 12px">
-              <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px">
-                <div
-                  v-for="opt in (decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
-                  :key="opt.code"
-                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px"
-                  :style="opt.code === workflowRun.final_result.assigned_code
-                    ? { background: 'rgba(24,160,88,0.08)', border: '1px solid rgba(24,160,88,0.35)' }
-                    : { border: '1px solid transparent' }"
-                >
-                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0"
-                    :style="opt.code === workflowRun.final_result.assigned_code ? { color: '#18a058' } : { color: '#bbb' }">
-                    {{ opt.code === workflowRun.final_result.assigned_code ? '☑' : '☐' }}
-                  </span>
-                  <n-text
-                    :strong="opt.code === workflowRun.final_result.assigned_code"
-                    :depth="opt.code === workflowRun.final_result.assigned_code ? 1 : 3"
-                    style="font-size: 13px"
-                  >
-                    <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
-                  </n-text>
-                </div>
-                <!-- Not sure fallback -->
-                <div
-                  v-if="workflowRun.final_result.assigned_code != null && !isCodeInScheme(workflowRun.final_result.assigned_code, decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || []))"
-                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(240,160,32,0.08); border: 1px solid rgba(240,160,32,0.4)"
-                >
-                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #d08020">☑</span>
-                  <n-text strong depth="1" style="font-size: 13px">Not sure
-                    <n-text depth="3" style="font-size: 11px; margin-left: 6px">(model returned: {{ workflowRun.final_result.assigned_code }})</n-text>
-                  </n-text>
-                </div>
-                <div
-                  v-else-if="workflowRun.final_result.assigned_code == null"
-                  style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(150,150,150,0.08); border: 1px solid rgba(150,150,150,0.25)"
-                >
-                  <span style="font-size: 17px; width: 20px; text-align: center; flex-shrink: 0; color: #bbb">☑</span>
-                  <n-text depth="3" style="font-size: 13px">Not sure / Unable to determine</n-text>
-                </div>
-              </div>
-              <div v-if="workflowRun.final_result.code_explanation" style="padding-left: 4px; margin-bottom: 8px">
-                <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">Explanation</n-text>
-                <n-text style="font-size: 13px; line-height: 1.5; white-space: pre-wrap">{{ workflowRun.final_result.code_explanation }}</n-text>
-              </div>
-              <n-divider style="margin: 8px 0" />
-            </div>
-            <n-text style="font-size: 13px; line-height: 1.6; white-space: pre-wrap">
-              {{ workflowRun.final_result.final_answer }}
-            </n-text>
-
-            <!-- Confidence Score -->
-            <div v-if="workflowRun.final_result.confidence != null" style="margin-top: 12px">
-              <n-space align="center" :size="8">
-                <n-text depth="3" style="font-size: 12px">Confidence:</n-text>
-                <n-progress
-                  type="line"
-                  :percentage="Math.round(workflowRun.final_result.confidence * 100)"
-                  :border-radius="4"
-                  :height="6"
-                  :show-indicator="false"
-                  style="width: 80px"
-                  :status="workflowRun.final_result.confidence >= 0.7 ? 'success' : workflowRun.final_result.confidence >= 0.4 ? 'warning' : 'error'"
-                />
-                <n-text style="font-size: 12px; font-weight: 600">
-                  {{ Math.round(workflowRun.final_result.confidence * 100) }}%
-                </n-text>
-              </n-space>
-            </div>
-
-            <!-- Metadata (model info) -->
-            <div v-if="workflowRun.final_result.metadata" style="margin-top: 12px">
-              <n-divider style="margin: 8px 0" />
-              <n-space vertical :size="4">
-                <n-text depth="3" style="font-size: 11px">
-                  Model: {{ workflowRun.final_result.metadata.global_model || 'Unknown' }}
-                </n-text>
-                <n-text v-if="workflowRun.final_result.metadata.stage_models && Object.keys(workflowRun.final_result.metadata.stage_models).length > 0"
-                  depth="3" style="font-size: 11px">
-                  Stage overrides: {{ Object.keys(workflowRun.final_result.metadata.stage_models).length }}
-                </n-text>
-              </n-space>
-            </div>
-
-            <!-- Evidence/Citations -->
-            <div v-if="workflowRun.final_result.evidence && workflowRun.final_result.evidence.length > 0" style="margin-top: 12px">
-              <n-divider style="margin: 8px 0" />
-              <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 6px">
-                Evidence Sources ({{ workflowRun.final_result.evidence.length }})
-              </n-text>
-              <n-space vertical :size="4">
-                <div v-for="(ev, i) in workflowRun.final_result.evidence" :key="i" class="evidence-item">
-                  <n-text style="font-size: 11px; line-height: 1.4; white-space: pre-wrap">
-                    {{ typeof ev === 'string' ? ev : (ev.content || ev.text || JSON.stringify(ev)) }}
-                  </n-text>
-                </div>
-              </n-space>
-            </div>
+            <CodingDecision :result="workflowRun.final_result" :scheme="decomposeCodingScheme.length ? decomposeCodingScheme : (workflowRun.final_result?.decompose?.coding_scheme || [])" />
 
             <!-- User feedback -->
             <div v-if="workflowRun.run_id" style="margin-top: 12px">
@@ -1078,6 +798,8 @@
           </div>
         </n-card>
 
+        <details class="run-details" style="margin-top: 12px">
+          <summary style="cursor: pointer; font-size: 12px; opacity: .7; padding: 8px 0">Run records</summary>
         <!-- Execution Log -->
         <n-card title="Execution Log" size="small" :style="workflowRun?.final_result?.final_answer && agentMode === 'multi' ? 'margin-top: 12px' : ''">
           <div v-if="logs.length === 0" style="text-align: center; padding: 12px 0">
@@ -1113,6 +835,7 @@
             </n-descriptions-item>
           </n-descriptions>
         </n-card>
+        </details>
       </div>
     </div>
 
@@ -1167,6 +890,10 @@
 </template>
 
 <script setup>
+import RelevanceEvidence from '../components/RelevanceEvidence.vue'
+import CodingDecision from '../components/CodingDecision.vue'
+import { diagnosticText } from '../utils/diagnosticPresentation.js'
+import { judgeResults } from '../utils/resultPresentation.js'
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getFeatures, getModels, runWorkflow, startWorkflow, rerunWorkflow, getWorkflowRunStatus, getDatabase, updateDatabase, getWorkflowHistory, saveWorkflowName, submitValidation, confirmWorkflowDecompose, startSingleAgent, getSingleAgentRunStatus, confirmSingleAgentDecompose, confirmSingleAgentRetrieval } from '../api.js'
@@ -1224,7 +951,24 @@ OUTPUT FORMAT
   "reasoning": "...",
   "key_evidence": "...",
   "confidence": "low/medium/high"
-}`,
+}
+
+1129 CODING AND NULL REASONS (overrides older whole-scope requirements):
+0 is Result's negative finding under the codebook and supplied relevant originals,
+not a claim that the whole agreement was exhaustively examined. Explain which
+conditions are not met. Partial retrieval or incomplete overall coverage is NOT
+alone a review trigger or a reason to withhold 0. A related chunk alone is not
+sufficient to choose 0; consider its actual text and the complete coding criteria.
+No relevant originals: Result returns null with null_reason=no_relevant_evidence.
+Relevant originals but a specific missing material is essential to a decision:
+Result returns null with null_reason=missing_required_material and review_gaps
+stating missing_material, why_material and a concrete locator or search_query.
+Preserve a source-supported code when an unread auxiliary reference might change
+scope/exception; record the specific issue with review_required and review_gaps.
+Do not infer necessity from the mere presence of a reference. Do not invent texts.
+NA/N/A requires an allowed codebook value and its actual applicability rule.
+Post-review is advisory only: only Result selects the final code and explanation.
+Coverage remains an audit record, never a universal prerequisite for a negative code.`,
   },
   judge_2: {
     label: 'Judge Agent 2',
@@ -1271,7 +1015,24 @@ OUTPUT FORMAT
   "reasoning": "...",
   "legal_interpretation": "...",
   "confidence": "low/medium/high"
-}`,
+}
+
+1129 CODING AND NULL REASONS (overrides older whole-scope requirements):
+0 is Result's negative finding under the codebook and supplied relevant originals,
+not a claim that the whole agreement was exhaustively examined. Explain which
+conditions are not met. Partial retrieval or incomplete overall coverage is NOT
+alone a review trigger or a reason to withhold 0. A related chunk alone is not
+sufficient to choose 0; consider its actual text and the complete coding criteria.
+No relevant originals: Result returns null with null_reason=no_relevant_evidence.
+Relevant originals but a specific missing material is essential to a decision:
+Result returns null with null_reason=missing_required_material and review_gaps
+stating missing_material, why_material and a concrete locator or search_query.
+Preserve a source-supported code when an unread auxiliary reference might change
+scope/exception; record the specific issue with review_required and review_gaps.
+Do not infer necessity from the mere presence of a reference. Do not invent texts.
+NA/N/A requires an allowed codebook value and its actual applicability rule.
+Post-review is advisory only: only Result selects the final code and explanation.
+Coverage remains an audit record, never a universal prerequisite for a negative code.`,
   },
   judge_3: {
     label: 'Judge Agent 3',
@@ -1319,7 +1080,24 @@ OUTPUT FORMAT
   "reasoning": "...",
   "concerns": "...",
   "confidence": "low/medium/high"
-}`,
+}
+
+1129 CODING AND NULL REASONS (overrides older whole-scope requirements):
+0 is Result's negative finding under the codebook and supplied relevant originals,
+not a claim that the whole agreement was exhaustively examined. Explain which
+conditions are not met. Partial retrieval or incomplete overall coverage is NOT
+alone a review trigger or a reason to withhold 0. A related chunk alone is not
+sufficient to choose 0; consider its actual text and the complete coding criteria.
+No relevant originals: Result returns null with null_reason=no_relevant_evidence.
+Relevant originals but a specific missing material is essential to a decision:
+Result returns null with null_reason=missing_required_material and review_gaps
+stating missing_material, why_material and a concrete locator or search_query.
+Preserve a source-supported code when an unread auxiliary reference might change
+scope/exception; record the specific issue with review_required and review_gaps.
+Do not infer necessity from the mere presence of a reference. Do not invent texts.
+NA/N/A requires an allowed codebook value and its actual applicability rule.
+Post-review is advisory only: only Result selects the final code and explanation.
+Coverage remains an audit record, never a universal prerequisite for a negative code.`,
   },
   judge_4: {
     label: 'Judge Agent 4',
@@ -1340,143 +1118,62 @@ Identify: Off-topic content, missing key query aspects, or insufficient focus.`,
   result: {
     label: 'Result Agent',
     defaultProfileName: 'Result Synthesis Default',
-    prompt: `You are a Result Synthesis and Coding Agent for institutional content analysis.
+    prompt: `You are the final adjudicator of the Judge Agents' assessments for policy analysis.
+Use the supplied Judge outputs as the starting point and organizing basis of your decision.
+Compare their conclusions, reasoning and reservations, then verify their arguments against
+the complete original task, codebook and supplied original passages. Retain responsibility
+for the final code; Judge opinions are unverified and agreement is not proof.
 
-Your task is to synthesize the outputs of three analytical agents and produce a final coding decision according to the provided code scheme.
+In the existing synthesis_reasoning field, give one integrated explanation that:
+- Identifies each supplied Judge by its actual J1/J2/J3 identifier or supplied role,
+  states its actual proposed code or answer, and summarizes its central argument or concern.
+- Explains which arguments you accept, qualify or reject, and why, using the original
+  passages and the exact codebook conditions. Distinguish accepting a Judge's code
+  from accepting all of that Judge's reasoning.
+- When Judges disagree, identifies the precise disputed condition or interpretation,
+  addresses each competing position including minority opinions, and explains the
+  decisive source or codebook rule behind your resolution. Never decide by majority vote.
+  Include the required disagreement_review when Judge codes differ, and make its
+  resolution consistent with synthesis_reasoning and final_code.
+- When Judges agree, briefly explains their shared basis and whether their different
+  reasons or robustness concerns affect the final code, scope or confidence.
+- Connects the final code explicitly to this adjudication, preserving material exceptions,
+  contrary evidence and unresolved issues. If departing from every Judge's proposed code,
+  explain the specific omission or error that warrants doing so. If a material dispute
+  remains unresolved, retain the best defensible code when possible and record the
+  competing interpretation with review_required and review_reasons under the existing rules.
 
-You should NOT mechanically vote across agents.
-
-Instead, evaluate:
-- whether the explicit evidence supports the conclusion;
-- whether the institutional interpretation is grounded in the validated chunks;
-- whether robustness concerns weaken or qualify the conclusion;
-- whether the final decision matches the code scheme.
-
-Do not invent evidence beyond the validated chunks.
-Do not overstate certainty.
-If the evidence is insufficient or ambiguous, use the appropriate uncertain, limited, or negative code according to the code scheme.
-
-==================================================
-INPUT
-==================================================
+Make the adjudication visible in synthesis_reasoning itself, even when a separate
+disagreement_review is present. Do not merely list Judge outputs and then give an
+unconnected evidence analysis. Do not invent a missing Judge position or treat an
+abstention or missing output as agreement; explain any material limit on adjudication.
+Use the authoritative output contract supplied by the backend.
 
 Core Question:
 {question}
-
 Explanation:
 {explanation}
-
 Code Scheme:
 {code_scheme}
-
 Validated Chunks:
 {validated_chunks}
-
 Explicit Evidence Agent Output:
 {explicit_evidence_output}
-
 Institutional Interpretation Agent Output:
 {institutional_interpretation_output}
-
 Robustness Assessment Agent Output:
-{robustness_assessment_output}
-
-==================================================
-SYNTHESIS RULES
-==================================================
-
-1. If all three agents substantially agree and evidence is strong, produce a high-confidence final code.
-
-2. If the Explicit Evidence Agent finds unclear evidence but the Institutional Interpretation Agent finds support, consider whether the support is implied, limited, or conditional.
-
-3. If the Robustness Assessment Agent identifies serious ambiguity, exceptions, carve-outs, or missing evidence, reduce confidence or choose a limited/unclear code if available.
-
-4. If the validated chunks do not provide sufficient evidence, do not force a positive code.
-
-5. The final code must follow the provided code scheme exactly.
-
-==================================================
-OUTPUT FORMAT
-==================================================
-
-{
-  "final_answer": "yes/no/limited/unclear",
-  "final_code": "...",
-  "consensus_level": "high/medium/low",
-  "synthesis_reasoning": "...",
-  "key_supporting_evidence": "...",
-  "robustness_concerns": "...",
-  "confidence": "low/medium/high"
-}`,
+{robustness_assessment_output}`,
   },
   relevance: {
     label: 'Relevance Agent',
     defaultProfileName: 'Evidence Adjudication Default',
-    prompt: `You are an Evidence Adjudication Agent for institutional content analysis.
-
-Your task is NOT to judge general topical similarity.
-
-Your task is to determine whether the retrieved passage provides sufficiently specific and reliable evidence for answering the coding question.
-
-A passage should receive a high score ONLY if a human coder could reasonably use it to make a reliable coding decision.
-
-When in doubt, assign the lower score.
-
-==================================================
-SCORING SCALE
-==================================================
-
-1 — Irrelevant
-The passage does not address the coding question.
-
-2 — Broadly Related
-The passage discusses the same general topic area, but does not provide usable evidence for coding.
-
-3 — Potentially Relevant but Insufficient
-The passage contains partially relevant information, but it is too vague, indirect, or incomplete for reliable coding.
-
-4 — Strong Evidence
-The passage substantially addresses the coding question and likely supports a coding decision, though some ambiguity may remain.
-
-5 — Direct Evidence
-The passage explicitly and unambiguously answers the coding question and is sufficient on its own for coding.
-
-==================================================
-PASSING RULE
-==================================================
-
-Judge Passed = score >= 4
-
-==================================================
-IMPORTANT
-==================================================
-
-Do NOT reward passages simply because they contain similar keywords or discuss related topics.
-
-Focus on whether the passage provides decision-useful evidence.
-
-Respond with valid JSON only:
-{
-  "score": integer,
-  "judge_passed": true/false,
-  "reasoning": "...",
-  "confidence": "low/medium/high"
-}`,
+    prompt: `You select policy evidence useful to the exact question and Explanation.
+Retain definitions, exceptions, qualifications and material for a negative examination.
+Do not decide the final code. Give one brief relevance reason and specific necessary first-hop context requests.
+Use the authoritative output contract supplied by the backend.`,
   },
 }
 
-const RELEVANCE_SCORE_LABELS = {
-  1: { label: 'Irrelevant', type: 'error' },
-  2: { label: 'Broadly Related', type: 'warning' },
-  3: { label: 'Insufficient', type: 'warning' },
-  4: { label: 'Strong Evidence', type: 'success' },
-  5: { label: 'Direct Evidence', type: 'success' },
-}
-
-const RELEVANCE_SCORE_OPTIONS = [1, 2, 3, 4, 5].map(s => ({
-  value: s,
-  label: `${s} — ${RELEVANCE_SCORE_LABELS[s].label}`,
-}))
 
 function buildDefaultPromptSelections() {
   return Object.fromEntries(
@@ -1577,8 +1274,6 @@ const stageModels = ref({
   validation: null,
 })
 const judgeModels = ref([null, null, null])
-// Manual score overrides for relevance chunks: key = `${stepRunKey}_${chunkIndex}`, value = 1-5
-const manualChunkScores = ref({})
 // Expanded state for retriever chunk content: key = chunk index j
 const expandedRetrieverChunks = ref({})
 // Expanded state for agent prompt editors: key = slotId (judge_1, result, relevance, etc.)
@@ -1611,7 +1306,7 @@ watch(numJudges, (newVal) => {
   const judgesStep = steps.value.find(s => s.id === 'judges')
   if (judgesStep) {
     judgesStep.name = `Judge Agents (×${newVal})`
-    judgesStep.description = `${newVal} parallel judge agents produce independent metrics`
+    judgesStep.description = `${newVal} parallel judge agents show codes, reasoning and review status`
   }
 })
 
@@ -1642,7 +1337,7 @@ const steps = ref([
     id: 'retriever',
     icon: '🔍',
     name: 'Retriever',
-    description: 'Hybrid Retrieval (Vector + BM25) with Query Expansion loop',
+    description: 'Planned vector, keyword and codebook searches; continue beyond the first supporting provision',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -1654,7 +1349,7 @@ const steps = ref([
     id: 'relevance',
     icon: '🎯',
     name: 'Relevance Agent',
-    description: 'Evaluate if retrieved evidence is sufficient; loops back if not',
+    description: 'View final evidence passed to Judges',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -1666,7 +1361,7 @@ const steps = ref([
     id: 'resolver',
     icon: '🔗',
     name: 'Scope & Context Resolver',
-    description: 'Resolve scope/exception context and merge with validated chunks',
+    description: 'Fetch requested originals and explicit dependencies; send them directly to Judges without relevance reassessment',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -1678,7 +1373,7 @@ const steps = ref([
     id: 'judges',
     icon: '⚖️',
     name: 'Judge Agents (×3)',
-    description: 'Three parallel judge agents produce independent metrics',
+    description: 'Three parallel judge agents show codes, reasoning and review status',
     status: 'pending',
     elapsed: null,
     progress: null,
@@ -1785,15 +1480,15 @@ onMounted(async () => {
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
-    // Set default: per-db saved model > MiniMax > first model
+    // Set default: saved database model > backend default > first model
     if (!globalModel.value) {
       const savedModel = dbInfo?.default_model
       const savedExists = savedModel && models.find(m => m.key === savedModel)
       if (savedExists) {
         globalModel.value = savedModel
       } else {
-        const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
-        globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+        const defaultModel = models.find(model => model.key === m.default_model)
+        globalModel.value = defaultModel ? defaultModel.key : (models.length > 0 ? models[0].key : '')
       }
     }
   } catch (e) {
@@ -1843,61 +1538,6 @@ function addLog(text, type = 'info') {
   const ms = String(now.getMilliseconds()).padStart(3, '0')
   const time = `${h}:${m}:${s}.${ms}`
   logs.value.push({ time, text, type })
-}
-
-// Judge helpers (keep in sync with utils/llm_response.py)
-const maxJudgeIssues = 5
-const maxIssueLength = 240
-
-function formatIssue(issue) {
-  const text = typeof issue === 'string' ? issue : JSON.stringify(issue)
-  return text.length > maxIssueLength ? text.slice(0, maxIssueLength - 1) + '…' : text
-}
-
-function isCodeInScheme(assignedCode, scheme) {
-  if (assignedCode == null) return false
-  return (scheme || []).some(opt => opt.code === assignedCode)
-}
-
-function formatJudgeLabel(judgeType, index) {
-  return `Judge Agent ${index + 1}`
-}
-
-function getJudgeTagType(judgeType) {
-  const type = (judgeType || '').split('_')[0]
-  const map = {
-    accuracy: 'success',
-    compliance: 'warning',
-    completeness: 'info',
-    consistency: 'default',
-    relevance: 'primary',
-  }
-  return map[type] || 'default'
-}
-
-const JUDGE_META_KEYS = new Set(['judge_type', 'model', 'index', 'score'])
-
-function getJudgeBody(result) {
-  if (!result || typeof result !== 'object') return ''
-  const textKeys = ['feedback', 'evaluation', 'analysis', 'summary', 'detailed_feedback', 'review', 'rationale']
-  for (const key of textKeys) {
-    const val = result[key]
-    if (typeof val === 'string' && val.trim()) return val.trim()
-  }
-  const parts = []
-  for (const [key, val] of Object.entries(result)) {
-    if (JUDGE_META_KEYS.has(key) || key === 'issues') continue
-    if (typeof val === 'string' && val.trim()) {
-      parts.push(val.trim())
-    } else if (val != null && typeof val !== 'object') {
-      parts.push(`${key}: ${val}`)
-    } else if (Array.isArray(val) && val.length) {
-      parts.push(`${key}:\n${val.map(v => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('\n')}`)
-    } else if (val && typeof val === 'object') {
-      parts.push(`${key}:\n${JSON.stringify(val, null, 2)}`)
-    }
-  }
-  return parts.join('\n\n')
 }
 
 function getPromptProfiles(slotId) {
@@ -2296,21 +1936,9 @@ function formatStageOutput(stepId, stage) {
     return data  // pass-through: {overall_sufficient, sufficiency_score, overall_reasoning, chunks, recommendation}
   }
   if (stepId === 'judges') {
-    if (Array.isArray(data)) {
-      return { judges: data, models: stage.model || [], num_judges: data.length }
-    }
-    if (data.output && Array.isArray(data.output)) {
-      return { judges: data.output, models: data.models || [], num_judges: data.num_judges || data.output.length }
-    }
-    const judges = Object.entries(data)
-      .filter(([key]) => !key.startsWith('_') && key !== 'overall_score' && key !== 'output' && key !== 'models' && key !== 'num_judges')
-      .map(([key, result], i) => {
-        const parts = key.split('_')
-        const base = typeof result === 'object' && result !== null ? result : { feedback: String(result ?? '') }
-        return { ...base, judge_type: base.judge_type || parts[0], index: parts.length > 1 ? parseInt(parts[1], 10) : i }
-      })
-    const models = Array.isArray(data.models) ? data.models : (data._model ? [data._model] : judges.map(j => j.model).filter(Boolean))
-    return { judges, models, num_judges: data.num_judges || data._num_judges || judges.length }
+    const judges = judgeResults(data)
+    const models = Array.isArray(data.models) ? data.models : (Array.isArray(stage.model) ? stage.model : judges.map(j => j.model))
+    return { judges, models, num_judges: judges.length }
   }
   return JSON.stringify(data, null, 2)
 }

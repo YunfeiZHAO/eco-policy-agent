@@ -1,0 +1,38 @@
+{
+  "health": {
+    "status": "ok",
+    "demo_version": "1207",
+    "evidence_version": "1127-evidence-v2-contextual-structure",
+    "source_root": "1207version"
+  },
+  "checks": [
+    {
+      "page": "databases",
+      "visible_ui_english": true
+    },
+    {
+      "page": "settings",
+      "visible_ui_english": true
+    },
+    {
+      "page": "how-to-use",
+      "visible_ui_english": true
+    },
+    {
+      "page": "history-expanded",
+      "visible_ui_english": true
+    },
+    {
+      "page": "workflow-initial",
+      "visible_ui_english": true
+    },
+    {
+      "page": "workflow-replay",
+      "visible_ui_english": true
+    }
+  ],
+  "page_errors": [],
+  "api_requests_intercepted": 11,
+  "live_model_calls": 0,
+  "live_data_writes": 0
+}

@@ -1,196 +1,50 @@
-# ECO - Policy RAG with Multi-Agent Workforce
+# DCA 1207version
 
-A policy document analysis system with two execution modes: **ChatAgent Pipeline** (fixed 6-stage workflow) and **Workforce** (big task auto-decomposition).
+DCA is a workflow for coding policy documents with source evidence and multiple Judge agents. This version provides an English interface and translates fixed program diagnostics when they are displayed.
 
-## Features
+The workflow retains the 1201 behavior: Judges provide coding opinions, reasoning, citations, and specific uncertainties; Result owns the final code and reasoning; post-review checks provide a separate review status. The 1207 changes leave workflow logic, model prompts, retrieval, coding, and review rules unchanged. Source quotations, free-form model responses, saved records, and exports retain their original content.
 
-### Two Execution Modes
+## Setup
 
-| Mode | Architecture | Speed | Use Case |
-|------|--------------|-------|----------|
-| **Workflow** | Fixed 6-stage pipeline | ~5-6s | Fast, deterministic policy QA |
-| **Workforce** | Big task auto-decomposition | ~2-3min | Exploratory analysis |
-
-### Model Configuration
-
-- **Provider registry** — preset providers (OpenAI, MiniMax, MiMo, Google, Zhipu, DeepSeek, Qwen) with per-provider API keys and base URLs
-- **Global model** — default for all pipeline stages; auto-detects the first configured provider if unset
-- **Per-stage overrides** — assign a different model to Retriever, Relevance, Resolver, Result, or Validation
-- **Per-judge overrides** — 1–5 parallel judges, each with its own model (or inherit global)
-- **Per-database default** — saved model preference per policy database (persisted in `data/databases/`)
-
-### Workflow UI
-
-- Live step-by-step progress with configurable poll interval
-- **Final Answer** panel — validated answer surfaced after the pipeline completes
-- **Per-judge cards** — score, rationale, and issues for each judge agent
-- Structured judge output parsing (JSON and free-text) via `llm_response` utilities
-
-### Supported LLM Providers
-
-| Provider | API key env | Notes |
-|----------|-------------|-------|
-| **OpenAI** | `OPENAI_API_KEY` | GPT-4o, o1, o3-mini, etc. |
-| **MiniMax** | `MINIMAX_API_KEY` | OpenAI-compatible endpoint (`MINIMAX_BASE_URL`, default `https://api.minimax.io/v1`) |
-| **MiMo** (Xiaomi) | `MIMO_API_KEY` | OpenAI-compatible (`MIMO_BASE_URL`, default `https://api.xiaomimimo.com/v1`) |
-| **Google** | `GOOGLE_API_KEY` | Gemini 1.5 / 2.0 |
-| **Zhipu** | `ZHIPU_API_KEY` | GLM-4 family |
-| **DeepSeek** | `DEEPSEEK_API_KEY` | R1, Chat, Coder |
-| **Qwen** | `QWEN_API_KEY` | DashScope compatible mode |
-
-Provider presets are stored in `data/providers.json`. Enable or disable providers via `PUT /api/providers/{name}`.
-
-## Quick Start
+Use Python 3.12 or newer and Node.js/npm. From the repository root:
 
 ```bash
-# Setup
-make setup
-
-# Run backend + frontend (honcho)
-make run
-
-# Or run separately
-make backend   # http://localhost:8000
-make frontend  # http://localhost:5173
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+npm --prefix frontend ci
+cp .env.example .env
 ```
 
-Copy `.env.example` to `.env` and set at least one provider API key.
+Set at least one model provider API key in your local `.env`.
 
-### Environment Variables
+## Start version 1207
+
+On macOS, double-click **打开1207测试.command**, or run:
 
 ```bash
-# MiniMax (checked first when auto-detecting)
-MINIMAX_API_KEY=your-key
-MINIMAX_BASE_URL=https://api.minimax.io/v1
-
-# MiMo (Xiaomi)
-MIMO_API_KEY=your-key
-MIMO_BASE_URL=https://api.xiaomimimo.com/v1
-
-# OpenAI
-OPENAI_API_KEY=your-key
-
-# Google Gemini
-GOOGLE_API_KEY=your-key
-
-# Zhipu GLM
-ZHIPU_API_KEY=your-key
-
-# DeepSeek
-DEEPSEEK_API_KEY=your-key
-DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
-
-# Qwen
-QWEN_API_KEY=your-key
-QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+./start_1207_demo.command
 ```
 
-See `.env.example` for backend/frontend host, CORS, and ChromaDB settings.
+The launchers use the repository's `.venv`. Set `POLICY_DEMO_PYTHON` to use an existing Python environment. Keep the startup terminal open while using the application.
 
-## Docker
+- Frontend: <http://127.0.0.1:5207/>
+- Backend health: <http://127.0.0.1:8207/health>, reporting `demo_version: "1207"`.
+
+Create a database in the interface and import your own documents. Local API keys, databases, run histories, research PDFs, dependency installations, and caches are excluded from this source release.
+
+See [README_1207.txt](README_1207.txt) for the UI change scope, [README_1201.txt](README_1201.txt) for Judge opinion handling, and [README_1129.txt](README_1129.txt) for Result/post-review and 0/null behavior. Older launchers and reports are retained as version history; use the 1207 launcher above.
+
+## Validation
 
 ```bash
-# Build and run (serves API on port 8000)
-make docker-build
-make docker-run
-
-# Stop and remove container
-make docker-stop
+./start_1207_demo.command --check
+npm --prefix frontend test -- --reporter=dot
+npm --prefix frontend run build
 ```
 
-Mount `data/` for persistent databases and indexes. Pass secrets via `--env-file .env`.
+The local 1207 snapshot passed 67 frontend tests across six test files, the production build, and six browser scenarios. Checks verify that English diagnostics do not mutate saved decisions, source quotations, or original model records. The browser check uses intercepted test data and makes no live model calls. Reports and screenshots are in `validation_1207/`.
 
-## Architecture
+The unchanged 1201 backend previously passed 83 targeted tests covering Judge opinions, Result/post-review behavior, input isolation, and compact inputs. This is not a claim that the complete historical backend test suite was run.
 
-### Workflow Mode (ChatAgent Pipeline)
-
-```
-Retriever → Relevance → Resolver → Judges (×N) → Result → Validation → Final Answer
-```
-
-Fixed 6-stage pipeline with explicit context passing. Judges run in parallel; each returns a normalized score, body, and issues list.
-
-### Workforce Mode (Big Task)
-
-```
-Big Task + Context → Coordinator → Workers (Analyst/Reviewer/Writer) → Result
-```
-
-All context provided upfront; the Workforce coordinator handles decomposition.
-
-## API Endpoints
-
-### Workflow
-
-| Endpoint | Description |
-|----------|-------------|
-| `POST /api/databases/{id}/workflow/start` | Start pipeline in background; returns `run_id` for polling |
-| `POST /api/databases/{id}/workflow/run` | Run pipeline synchronously |
-| `GET /api/databases/{id}/workflow/run/{run_id}/status` | Poll step status and final result |
-| `GET /api/databases/{id}/workflow/run/{run_id}/step/{n}/info` | Step detail |
-
-### Workforce
-
-| Endpoint | Description |
-|----------|-------------|
-| `POST /api/databases/{id}/workforce/run` | Run Workforce mode |
-
-### System & providers
-
-| Endpoint | Description |
-|----------|-------------|
-| `GET /api/models` | Available models grouped by provider + auto-detected default |
-| `GET /api/providers` | List providers and configuration status |
-| `GET /api/providers/{name}` | Provider details |
-| `PUT /api/providers/{name}` | Enable/disable provider |
-| `GET /api/config` | Embedding models, chunking strategies, LLM models |
-| `PATCH /api/databases/{id}` | Update `default_model`, `description` |
-
-## Project Structure
-
-```
-├── frontend/                          Vue.js UI
-│   ├── src/views/
-│   │   ├── Home.vue                   Database list + mode selection
-│   │   ├── Workflow.vue               ChatAgent Pipeline UI (judges, Final Answer)
-│   │   ├── Workforce.vue              Workforce mode UI
-│   │   └── ...
-├── src/schema_to_workforce/
-│   ├── agents/
-│   │   ├── multi_agent.py             ChatAgent Pipeline (6-stage)
-│   │   └── workforce_pipeline.py      Workforce mode (big task)
-│   ├── backend/
-│   │   ├── app.py                     FastAPI app, provider/model APIs
-│   │   ├── routes/workflow.py         Pipeline API (sync + async)
-│   │   ├── routes/workforce.py        Workforce API
-│   │   └── deps.py                    Shared dependencies
-│   ├── utils/
-│   │   ├── provider_registry.py       Multi-provider presets & registry
-│   │   ├── model_utils.py             Model creation & platform detection
-│   │   └── llm_response.py            Judge output parsing & normalization
-│   └── rag/                           RAG engine
-├── data/
-│   ├── providers.json                 Provider registry (auto-created)
-│   └── databases/                     Per-database configs & indexes
-```
-
-## CLI
-
-```bash
-# Index PDFs
-uv run schema-to-workforce index --input data/raw/*.pdf
-
-# Query
-uv run schema-to-workforce query "What are the data protection provisions?"
-
-# Interactive
-uv run schema-to-workforce interactive
-```
-
-## Tests
-
-```bash
-make test
-# or
-uv run pytest tests/ -v
-```
+`VERSION_1207_MANIFEST.json` records the local version snapshot. GitHub packaging additionally provides this setup guide, a portable launcher environment path, and verification summaries with machine-local paths omitted; `validation_1207/github_upload_20261208.json` records those differences.

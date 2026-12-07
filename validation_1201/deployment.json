@@ -1,0 +1,10 @@
+{
+  "installed_at": "2026-12-01T12:02:31.289096+00:00",
+  "target": "/Users/wangyin/Documents/Research/agent_for_policy/1201version",
+  "release_files_verified": 17,
+  "source_1129_unchanged": true,
+  "prompts_unchanged": true,
+  "backend_tests_passed": 120,
+  "frontend_tests_passed": 63,
+  "frontend_build": "passed"
+}

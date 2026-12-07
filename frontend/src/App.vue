@@ -12,7 +12,7 @@
         <div class="sider-divider-top">
           <n-text strong style="font-size: 20px">📄 Eco Workforce</n-text>
           <br />
-          <n-text depth="3" style="font-size: 12px">Policy RAG</n-text>
+          <n-text depth="3" style="font-size: 12px">Policy RAG · 1207 version</n-text>
         </div>
 
         <n-menu

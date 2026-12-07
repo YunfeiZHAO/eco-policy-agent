@@ -1,0 +1,95 @@
+// Translate fixed program diagnostics at render time. Stored results, model
+// responses, source quotations, prompts, and workflow inputs are not modified.
+const messages = {
+  '片段文字未能完整对应候选全文，保留片段并标记，避免误删材料。': 'The fragment could not be fully matched to the candidate full text. It is retained and flagged to avoid deleting source material.',
+  '同一条文存在不同的全文记录，不猜测替换。': 'Different full-text records exist for the same provision; no replacement is inferred.',
+  '未取得可解析的JSON对象，保留原始回复和已提供原文，不重答。': 'No parseable JSON object was obtained. The original response and supplied source text are retained without requesting another response.',
+  '输出遗漏或留空字段：': 'Missing or empty output field: ',
+  '该段原文的适用范围解释未提供。': 'No explanation of the applicability scope was provided for this source text.',
+  '补取请求缺少理由，保留目标信息交给下游；程序不编造补取理由。': 'The retrieval request lacks a reason. Its target is retained for downstream processing; the program does not invent a reason.',
+  '相关性回复中的旧版scope_check不是对象。': 'The legacy scope_check in the relevance response is not an object.',
+  '相关性回复所选的原文编号不在本次提供的来源中。': 'The source ID selected in the relevance response is not among the supplied sources.',
+  '相关性回复所述章节位置与原文metadata不一致。': 'The section location in the relevance response does not match the source metadata.',
+  '相关性回复的引文与所选原文不匹配。': 'The quotation in the relevance response does not match the selected source text.',
+  '相关性回复中的引用不是对象。': 'A reference in the relevance response is not an object.',
+  '相关性回复所述引用目标与原文metadata不一致。': 'The reference target in the relevance response does not match the source metadata.',
+  '引用必须是含 chunk_id 和 role 的对象。': 'A citation must be an object containing chunk_id and role.',
+  '引用编号不在已提供原文中。': 'The citation ID is not among the supplied source texts.',
+  '必须由模型说明引用角色 support 或 context。': 'The model must identify the citation role as support or context.',
+  '引用文字与原文不匹配；选择原文编号即可，不要改写引文。': 'The quotation does not match the source text. Select the source ID without rewriting the quotation.',
+  '按具体请求补取，保留完整原文及关联，由 Judge 综合判断。': 'Retrieved for a specific request; the full source text and relationships are retained for the Judges to assess.',
+  '检索取得既有候选所属Article的全文；直接替换子片段交给Judge，不再次筛选。': 'The full Article for an existing candidate was retrieved. It replaces the fragments and goes directly to Judges without another screening pass.',
+  '该子chunk的文字已包含在完整Article中；向下仅交付全文，子chunk保留在审计。': 'This fragment is contained in the full Article. Only the full text is passed downstream; the fragment remains in the audit record.',
+  '仅提供大结构metadata及目录；其自身正文未读取，不能据标题推断规则。': 'Only container metadata and the outline are available. The body was not read; rules cannot be inferred from the heading.',
+  '缺少位置与适用范围判断。': 'Location and applicability-scope assessment is missing.',
+  '所述章节位置与原文 metadata 不一致。': 'The stated section location does not match the source metadata.',
+  '缺少明确的范围判断状态。': 'An explicit scope-assessment status is missing.',
+  '没有解释所在位置如何影响本题判断。': 'No explanation was provided for how the location affects this question.',
+  '当前范围尚不能支持本题。': 'The current scope does not yet support this question.',
+  '引用选择不在该段原文的已知引用中。': 'The selected reference is not among the known references in this source text.',
+  '非必要引用需说明为何不影响答案，并提供同段中独立成立的连续原文 independent_quote。': 'A nonessential reference requires an explanation of why it does not affect the answer and an independently sufficient, continuous independent_quote from the same passage.',
+  '引用不是连续原文；请设置 basis_use_source_text: true，由程序复制本条原文作为依据，不要加省略号或改写空格。': 'The quotation is not continuous source text. Set basis_use_source_text: true to copy the provision as evidence without adding ellipses or changing whitespace.',
+  '模型需说明此引用是 support 还是 context。': 'The model must state whether this citation is support or context.',
+  '旧目录无法唯一对应新结构，不用旧节点编号补取。': 'The old outline cannot be uniquely matched to the new structure; old node IDs are not used for additional retrieval.',
+  '跨Article或章节的chunk，保留原文': 'The chunk spans Articles or sections; the original text is retained',
+  '无法确定所属 Article': 'The containing Article could not be determined',
+  '保留原chunk；无法唯一定位Article或跨结构，不扩取全文。': 'The original chunk is retained. The Article cannot be uniquely located or the chunk crosses structures, so full-text expansion is not performed.',
+  'Chapter/Section等仅提供metadata；自身引言正文未读取，不能据此推断适用范围。': 'Chapters and sections provide metadata only. Their introductory text was not read, so applicability cannot be inferred from it.',
+  '原文引用未通过核对：': 'Source quotation failed validation: ',
+  '（缺少引用，或引用不是该段连续原文）。': ' (the quotation is missing or is not continuous text from that passage).',
+  '证据不足，待人工复核': 'Insufficient evidence; human review pending',
+  'Judge编码不一致，汇总模块尚未提供完整、可核对的分歧说明。': 'Judge codes differ, and the aggregation stage has not provided a complete, verifiable explanation of the disagreement.',
+  'Result 未返回编码字段，无法完成输出核验。': 'Result returned no code field; output verification cannot be completed.',
+  'Result 未提供可核对的原始理由。': 'Result did not provide verifiable original reasoning.',
+  'Result 的编码不属于本题允许选项；保留原始输出供审核。': 'The Result code is not an allowed option for this question; the original output is retained for review.',
+  'Result 的两个编码字段不一致；保留原始 final_code，不由检查器选择编码。': 'The two Result code fields disagree. The original final_code is retained; the checker does not choose a code.',
+  'Result 引用的编号不在实际提供的原文中。': 'The source ID cited by Result is not among the source texts actually supplied.',
+  'Result 选择的来源没有正文。': 'The source selected by Result contains no body text.',
+  'Result 的引文与对应原文不匹配。': 'The Result quotation does not match the corresponding source text.',
+  'Result 将标题或目录作为实质条款的支持证据。': 'Result used a heading or outline as evidence of a substantive provision.',
+  'Result 引用字段不是数组，无法完整核对。': 'The Result citations field is not an array; a complete check is not possible.',
+  'Result 的引用项格式异常。': 'A Result citation entry has an invalid format.',
+  'Result 未说明引用是支持证据还是背景材料。': 'Result did not state whether the citation is supporting evidence or context.',
+  'Result 已给出编码，但没有选择可核对的原文来源。': 'Result assigned a code without selecting a verifiable source text.',
+  'Result 声明的引用目标与源文定位记录不一致。': 'The reference target declared by Result does not match the source-location record.',
+  'Result 未明确说明未编码原因：未找到相关证据或待补充关键材料。': 'Result did not specify why no code was assigned: no relevant evidence or required material pending.',
+  'Result 声称没有相关证据，但已提供通过 Relevance 的原文。': 'Result reported no relevant evidence even though source text approved by Relevance was supplied.',
+  'Result 声称已定位关键材料缺口，但没有提供相关原文；需核对未编码原因。': 'Result reported a specific material gap, but no relevant source text was supplied; the reason for assigning no code requires review.',
+  '待补充材料的 Result 缺少具体材料、影响和补充位置。': 'The Result awaiting material lacks details of the missing material, its impact, and where to obtain it.',
+  '没有通过 Relevance 的原文，Result 却给出了编码。': 'Result assigned a code without source text approved by Relevance.',
+  'Result 的材料缺口记录格式异常。': 'The Result material-gap record has an invalid format.',
+  '材料缺口遗漏具体材料、影响解释或可定位的补充目标。': 'A material gap lacks specific material, an explanation of its impact, or a locatable retrieval target.',
+  'Result 标记需要审核，但没有提供具体原因。': 'Result requested review without providing a specific reason.',
+  '本次存在检索调用失败，可能影响材料获取。': 'A retrieval call failed during this run, which may affect access to material.',
+  '源文件读取或解析失败，可能影响材料获取。': 'Source-file reading or parsing failed, which may affect access to material.',
+  '文件存在疑似未成功提取的页面，需要核对源文件。': 'Some pages may not have been extracted successfully; the source file requires review.',
+  '逻辑复核未返回有效对象。': 'The logic review did not return a valid object.',
+  '逻辑复核的状态或具体说明缺失。': 'The logic-review status or specific explanation is missing.',
+  '逻辑复核未完成。': 'The logic review is incomplete.',
+  '程序检查及编码逻辑复核通过。': 'Program checks and coding-logic review passed.',
+  '固定核验未完成：': 'Fixed verification is incomplete: ',
+  '逻辑复核未完成：': 'The logic review is incomplete: ',
+  '后置核验未返回有效的审查状态。': 'Post-review did not return a valid review status.',
+  '筛选状态缺失或无效；保留候选。': 'The screening status is missing or invalid; the candidate is retained.',
+  '需要补取但没有具体目标；保留原文和缺口，不编造请求。': 'Additional retrieval is needed but no specific target was provided. Source text and gaps are retained without inventing a request.',
+  '旧版相关性评分不是1至5的整数；保留候选。': 'The legacy relevance score is not an integer from 1 to 5; the candidate is retained.',
+  '相关候选交给 Judge；补取和证据组校验结果作为审查信息，不作为整题阻断条件。': 'Relevant candidates go to Judges. Retrieval and evidence-group validation results are review information, not grounds for blocking the entire question.',
+  '已明确判断与本题无关。': 'Explicitly assessed as irrelevant to this question.',
+  'Result 调用或输出处理异常：': 'Result call or output-processing error: ',
+  '疑似标题但证据不足，保留原文并禁止自动全文替换。': 'A possible heading lacks sufficient evidence. The original text is retained and automatic full-text replacement is disabled.',
+}
+
+const entries = Object.entries(messages).sort(([a], [b]) => b.length - a.length)
+
+export function diagnosticText(value) {
+  if (typeof value !== 'string') return value
+  let text = value
+    .replace(/范围检查 ([^：\n]*)：/g, 'Scope check $1: ')
+    .replace(/第 (\d+) 条引用：/g, 'Citation $1: ')
+    .replace(/指代 (.*?) 尚未定位到唯一章节或条文；请先核对标题和编号，若来源确实缺失再补取原文。/g,
+      'Reference $1 has not been resolved to a unique section or provision. Check the heading and number first, then retrieve source text if it is missing.')
+    .replace(/未解释 (.*?) 指向的范围。/g, 'The scope addressed by $1 was not explained.')
+    .replace(/Judge编码存在尚未解决的分歧（([^）]*)）：/g, 'Judge coding disagreement remains unresolved ($1): ')
+  for (const [original, english] of entries) text = text.replaceAll(original, english)
+  return text === value ? value : text.replaceAll('；', '; ').replaceAll('、', ', ')
+}

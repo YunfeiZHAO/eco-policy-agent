@@ -186,85 +186,29 @@
                 <div class="stage-connector" />
               </template>
 
-              <!-- Relevance stage -->
               <template v-if="record.workflow_output.stages?.relevance">
                 <div class="replay-stage">
                   <div class="replay-stage-header">
                     <span class="stage-icon">🎯</span>
                     <n-text strong style="font-size: 13px">Relevance Agent</n-text>
-                    <template v-if="record.workflow_output.stages.relevance.output">
-                      <n-tag
-                        :type="record.workflow_output.stages.relevance.output.overall_sufficient ? 'success' : 'warning'"
-                        size="small" :bordered="false" style="margin-left: 8px"
-                      >
-                        {{ record.workflow_output.stages.relevance.output.overall_sufficient ? 'Evidence Found' : 'No Evidence' }}
-                      </n-tag>
-                      <n-text depth="3" style="font-size: 11px; margin-left: 6px">
-                        {{ record.workflow_output.stages.relevance.output.passed_chunks_count ?? 0 }}
-                        /
-                        {{ record.workflow_output.stages.relevance.output.total_chunks_count ?? record.workflow_output.stages.relevance.output.chunks?.length ?? 0 }}
-                        passed
-                      </n-text>
-                    </template>
-                    <n-tag type="success" size="small" :bordered="false" style="margin-left: auto">Done</n-tag>
                   </div>
-                  <!-- Per-chunk score summary -->
-                  <div v-if="record.workflow_output.stages.relevance.output?.chunks?.length" class="replay-stage-body">
-                    <n-space :size="4" style="flex-wrap: wrap">
-                      <n-tag
-                        v-for="c in record.workflow_output.stages.relevance.output.chunks"
-                        :key="c.index"
-                        size="small"
-                        :type="c.score >= 4 ? 'success' : c.score >= 3 ? 'warning' : 'error'"
-                        :bordered="false"
-                      >
-                        #{{ c.index }} · {{ c.score }}/5
-                      </n-tag>
-                    </n-space>
+                  <div class="replay-stage-body">
+                    <RelevanceEvidence :evaluation="record.workflow_output.stages.relevance.output" :status="record.workflow_output.stages.relevance.status || 'done'" />
                   </div>
                 </div>
                 <div class="stage-connector" />
               </template>
 
-              <!-- Resolver stage -->
-              <template v-if="record.workflow_output.stages?.resolver">
-                <div class="replay-stage">
-                  <div class="replay-stage-header">
-                    <span class="stage-icon">🔗</span>
-                    <n-text strong style="font-size: 13px">Scope & Context Resolver</n-text>
-                    <n-tag type="success" size="small" :bordered="false" style="margin-left: auto">Done</n-tag>
-                  </div>
-                </div>
-                <div class="stage-connector" />
-              </template>
-
-              <!-- Judges stage -->
               <template v-if="record.workflow_output.stages?.judges">
                 <div class="replay-stage">
                   <div class="replay-stage-header">
                     <span class="stage-icon">⚖️</span>
                     <n-text strong style="font-size: 13px">Judge Agents</n-text>
-                    <n-text v-if="record.workflow_output.stages.judges.output?.judges?.length" depth="3" style="font-size: 12px; margin-left: 8px">
-                      ×{{ record.workflow_output.stages.judges.output.judges.length }}
-                    </n-text>
-                    <n-tag type="success" size="small" :bordered="false" style="margin-left: auto">Done</n-tag>
                   </div>
-                  <div v-if="record.workflow_output.stages.judges.output?.judges?.length" class="replay-stage-body">
-                    <n-space vertical :size="6">
-                      <n-card
-                        v-for="(j, ji) in record.workflow_output.stages.judges.output.judges"
-                        :key="ji"
-                        size="small"
-                        embedded
-                      >
-                        <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap">
-                          <n-tag size="small" :bordered="false">Judge Agent {{ ji + 1 }}</n-tag>
-                          <n-text v-if="j.score != null" strong>{{ (j.score * 100).toFixed(0) }}%</n-text>
-                          <n-tag v-if="j.assigned_code != null" size="small" type="info" :bordered="false">
-                            Code: {{ j.assigned_code }}
-                          </n-tag>
-                        </div>
-                        <n-text v-if="getJudgeBody(j)" style="font-size: 12px; line-height: 1.4; white-space: pre-wrap">{{ getJudgeBody(j) }}</n-text>
+                  <div class="replay-stage-body">
+                    <n-space vertical :size="8">
+                      <n-card v-for="(judge, index) in judgeResults(record.workflow_output.stages.judges.output)" :key="index" size="small" embedded>
+                        <CodingDecision judge :result="judge" :scheme="getDecomposeOutput(record.workflow_output)?.coding_scheme || []" :title="`Judge Agent ${index + 1}`" />
                       </n-card>
                     </n-space>
                   </div>
@@ -272,51 +216,14 @@
                 <div class="stage-connector" />
               </template>
 
-              <!-- Result stage -->
               <template v-if="record.workflow_output.stages?.result">
                 <div class="replay-stage">
                   <div class="replay-stage-header">
                     <span class="stage-icon">📊</span>
-                    <n-text strong style="font-size: 13px">Result Agent</n-text>
-                    <n-tag v-if="record.workflow_output.assigned_code != null" size="small" type="info" style="margin-left: 8px">
-                      {{ record.workflow_output.assigned_code }}
-                    </n-tag>
-                    <n-tag type="success" size="small" :bordered="false" style="margin-left: auto">Done</n-tag>
+                    <n-text strong style="font-size: 13px">Final result</n-text>
                   </div>
-                  <div v-if="record.workflow_output.stages.result.output" class="replay-stage-body">
-                    <!-- Coding decision -->
-                    <div v-if="getDecomposeOutput(record.workflow_output)?.coding_scheme?.length" style="margin-bottom: 10px">
-                      <div style="display: flex; flex-direction: column; gap: 3px">
-                        <div
-                          v-for="opt in getDecomposeOutput(record.workflow_output).coding_scheme"
-                          :key="opt.code"
-                          style="display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 5px"
-                          :style="opt.code === record.workflow_output.stages.result.output.assigned_code
-                            ? { background: 'rgba(24,160,88,0.08)', border: '1px solid rgba(24,160,88,0.35)' }
-                            : { border: '1px solid transparent' }"
-                        >
-                          <span style="font-size: 16px; width: 18px; text-align: center; flex-shrink: 0"
-                            :style="opt.code === record.workflow_output.stages.result.output.assigned_code ? { color: '#18a058' } : { color: '#bbb' }">
-                            {{ opt.code === record.workflow_output.stages.result.output.assigned_code ? '☑' : '☐' }}
-                          </span>
-                          <n-text
-                            :strong="opt.code === record.workflow_output.stages.result.output.assigned_code"
-                            :depth="opt.code === record.workflow_output.stages.result.output.assigned_code ? 1 : 3"
-                            style="font-size: 13px"
-                          >
-                            <span style="font-family: monospace; margin-right: 4px">{{ opt.code }}</span>{{ opt.label }}
-                          </n-text>
-                        </div>
-                      </div>
-                    </div>
-                    <div v-if="record.workflow_output.stages.result.output.code_explanation" style="margin-bottom: 8px">
-                      <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 3px">Explanation</n-text>
-                      <n-text style="font-size: 12px; line-height: 1.5; white-space: pre-wrap">{{ record.workflow_output.stages.result.output.code_explanation }}</n-text>
-                    </div>
-                    <div v-if="record.workflow_output.stages.result.output.answer">
-                      <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 3px">Analysis</n-text>
-                      <n-text style="font-size: 13px; white-space: pre-wrap; line-height: 1.5">{{ record.workflow_output.stages.result.output.answer }}</n-text>
-                    </div>
+                  <div class="replay-stage-body">
+                    <CodingDecision :result="{ ...record.workflow_output.stages.result.output, ...record.workflow_output }" :scheme="getDecomposeOutput(record.workflow_output)?.coding_scheme || []" />
                   </div>
                 </div>
                 <div class="stage-connector" />
@@ -345,7 +252,7 @@
           </template>
 
           <!-- Final answer (all record types) -->
-          <div v-if="record.llm_response" style="margin-bottom: 12px">
+          <div v-if="record.llm_response && !record.workflow_output?.stages?.result" style="margin-bottom: 12px">
             <n-text depth="3" style="font-size: 11px; display: block; margin-bottom: 4px">Answer</n-text>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div v-html="renderMarkdown(record.llm_response)" class="answer-text" />
@@ -377,6 +284,9 @@
 </template>
 
 <script setup>
+import RelevanceEvidence from '../components/RelevanceEvidence.vue'
+import CodingDecision from '../components/CodingDecision.vue'
+import { judgeResults } from '../utils/resultPresentation.js'
 import { ref, computed, onMounted } from 'vue'
 import { marked } from 'marked'
 import { getHistory, importHistory } from '../api.js'
@@ -548,26 +458,6 @@ function getDecomposeOutput(workflowOutput) {
   )
 }
 
-const JUDGE_META_KEYS = new Set(['judge_type', 'model', 'index', 'score'])
-
-function getJudgeBody(result) {
-  if (!result || typeof result !== 'object') return ''
-  const textKeys = ['feedback', 'evaluation', 'analysis', 'summary', 'detailed_feedback', 'review', 'rationale', 'reasoning', 'legal_interpretation', 'concerns', 'synthesis_reasoning']
-  for (const key of textKeys) {
-    const val = result[key]
-    if (typeof val === 'string' && val.trim()) return val.trim()
-  }
-  const parts = []
-  for (const [key, val] of Object.entries(result)) {
-    if (JUDGE_META_KEYS.has(key) || key === 'issues') continue
-    if (typeof val === 'string' && val.trim()) {
-      parts.push(val.trim())
-    } else if (val != null && typeof val !== 'object') {
-      parts.push(`${key}: ${val}`)
-    }
-  }
-  return parts.slice(0, 3).join('\n\n')
-}
 </script>
 
 <style scoped>

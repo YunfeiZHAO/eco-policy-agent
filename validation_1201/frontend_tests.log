@@ -1,0 +1,14 @@
+
+> schema-to-workforce-ui@0.1.0 test
+> vitest run --configLoader native --reporter=dot
+
+
+ RUN  v3.2.4 /private/tmp/policy1201.bv96wF/1201version/frontend
+
+·······························································
+
+ Test Files  5 passed (5)
+      Tests  63 passed (63)
+   Start at  12:52:43
+   Duration  3.71s (transform 967ms, setup 0ms, collect 4.03s, tests 1.22s, environment 3.25s, prepare 410ms)
+

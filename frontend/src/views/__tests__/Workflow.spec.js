@@ -28,6 +28,7 @@ vi.mock('../../api.js', () => ({
     elapsed_seconds: 11.0,
     success: true,
   }),
+  getWorkflowHistory: vi.fn().mockResolvedValue([]),
   getFeatures: vi.fn().mockResolvedValue({ enhanced: false }),
   setFeatures: vi.fn(),
   getModels: vi.fn().mockResolvedValue({
@@ -98,10 +99,10 @@ describe('Workflow.vue', () => {
     expect(wrapper.html()).toContain('Run Pipeline')
   })
 
-  it('has all 6 pipeline steps', () => {
+  it('has all 7 pipeline steps', () => {
     // Check that the pipeline steps are defined in the component
     const vm = wrapper.vm
-    expect(vm.steps).toHaveLength(6)
+    expect(vm.steps).toHaveLength(7)
   })
 
   it('has correct pipeline step names matching the workflow diagram', () => {
@@ -121,8 +122,8 @@ describe('Workflow.vue', () => {
     const retriever = vm.steps.find((s) => s.id === 'retriever')
 
     expect(retriever.name).toBe('Retriever')
-    expect(retriever.description).toContain('Hybrid Retrieval')
-    expect(retriever.description).toContain('Query Expansion')
+    expect(retriever.description).toContain('Planned vector, keyword and codebook searches')
+    expect(retriever.description).toContain('continue beyond the first supporting provision')
   })
 
   it('Judge Agents step indicates 3 parallel agents', () => {
