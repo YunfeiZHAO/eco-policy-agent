@@ -45,11 +45,20 @@ class EmbeddingModel(Embeddings):
 
         # Embeddings are L2-normalised so cosine similarity == dot product
         HuggingFaceEmbeddings = _get_huggingface_embeddings()
-        self._hf = HuggingFaceEmbeddings(
-            model_name=model_name,
-            model_kwargs=model_kwargs,
-            encode_kwargs={"normalize_embeddings": True},
-        )
+        # Cached models must work even when Hugging Face is unreachable. Only
+        # attempt a download if the required local files are actually missing.
+        try:
+            self._hf = HuggingFaceEmbeddings(
+                model_name=model_name,
+                model_kwargs={**model_kwargs, "local_files_only": True},
+                encode_kwargs={"normalize_embeddings": True},
+            )
+        except OSError:
+            self._hf = HuggingFaceEmbeddings(
+                model_name=model_name,
+                model_kwargs=model_kwargs,
+                encode_kwargs={"normalize_embeddings": True},
+            )
         self._st_client = getattr(self._hf, "client", None) or getattr(self._hf, "_client", None)
         get_dim = getattr(self._st_client, "get_embedding_dimension", None) or self._st_client.get_sentence_embedding_dimension
         self.embedding_dim: int = get_dim()

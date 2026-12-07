@@ -1,0 +1,93 @@
+[
+  {
+    "id": "1.1.1",
+    "question": "Does the agreement contain provisions on e-commerce/digital trade?",
+    "explanation": "Electronic commerce or e-commerce is defined at the WTO as the ‘production, distribution, marketing, sale or delivery of goods and services by electronic means’. Following Monteiro and Teh,8 keywords that can be used to identify e-commerce provisions are: computerised, cyber, digital, electronic, electronic commerce, e-commerce, e-government, information and communication, information and communications technology (ITC), internet, online, paperless and telecommunication.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "provisions on e-commerce/digital trade or selected chapters"}]
+  },
+  {
+    "id": "1.2.1",
+    "question": "Does the agreement provide for national treatment (NT) in e-commerce/digital trade?",
+    "explanation": "Coded if there is a specific clause on NT for digital products or in the context of ecommerce provisions, either as a standalone provision or as part of a provision on the non-discriminatory treatment of digital products. NT means that Parties should give treatment no less favourable to other Parties than they accord to domestic producers/service suppliers. NT for services (as found in the trade in services chapter) or for investment (as found in the investment chapter) is not relevant for this question.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "1.7.1",
+    "question": "Does the agreement include provisions on consumer protection?",
+    "explanation": "This typically includes provisions for the protection of consumers using e-commerce, or consumer confidence in e-commerce, prevention of deceptive and fraudulent practices, and cooperation activities, or recognising the importance of cooperation between the respective national consumer protection agencies. The main objective of this provision is to offer redress to consumers online.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "2.1.1",
+    "question": "Does the agreement include provisions on data protection?",
+    "explanation": "These provisions typically consist of protection of personal data/personal information or data privacy of any kind.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "2.2.1",
+    "variable": "data_free_flow_prov",
+    "question": "Does the e-commerce/digital trade chapter include a provision on the free movement of data?",
+    "explanation": "These provisions have different denominations ‘Cross-Border Transfer of Information by Electronic Means’, ‘Cross-Border Information Flows’ and allow the cross-border transfer of information by electronic means, including personal information, when this activity is for the conduct of the business of a covered person. They could also consider to ‘maintain cross-border flows of information as an essential element in fostering a vibrant environment for electronic commerce’; or recognise ‘the importance of the free flow of information in facilitating trade, and acknowledging the importance of protecting personal information, the Parties shall endeavor to refrain from imposing or maintaining unnecessary barriers to electronic information flows across borders’. These provisions could also recognise that each Party may have its own regulatory requirements concerning this transfer of information, and allow exceptions to achieve a legitimate public policy objective, provided that the measure does not impose restrictions greater than are required to achieve the objective, and are not applied in a manner which would constitute a means of arbitrary or unjustifiable discrimination or a disguised trade restriction.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "1.3.5",
+    "question": "Does the agreement include provisions that reconcile e-commerce/digital trade with intellectual property (IP)?",
+    "explanation": "It could include commitments ‘not to impair’ IP rights, or the ‘importance of protecting’ IP rights, among others. It should explicitly mention e-commerce, general statements on effective protection of IP rights are coded 0.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "1.4.1.1",
+    "question": "Does the provision prohibiting the imposition of customs duties on electronic transmissions clarify that the ‘content’ of electronic transmissions is covered?",
+    "explanation": "Coded only if ‘content’ is explicitly mentioned.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes"}]
+  },
+  {
+    "id": "1.4.1.2",
+    "question": "Does the provision prohibiting the imposition of customs duties on electronic transmissions mention the non-imposition of ‘fees or other charges’ in addition to customs duties?",
+    "explanation": "Coded only if customs-related ‘fees or other charges’ are explicitly mentioned. Typically, this will follow the language of Article 16.3.1 1 of CETA: 'A Party shall not impose a customs duty, fee, or charge on a delivery transmitted by electronic means'.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes"}]
+  },
+  {
+    "id": "1.9.1",
+    "question": "Does the agreement prohibit the inclusion of requirements on the transfer of, or access to, source code of software owned by a person, as a condition for the import, distribution, sale or use of such software?",
+    "explanation": "Provisions on source code access are meant to secure that no access to proprietary code is granted as a condition for doing business in the country. Such provisions can state that ‘[n]o Party shall require the transfer of, or access to, source code of software owned by a person of another Party, as a condition for the import, distribution, sale or use of such software, or of products containing such software, in its territory’. (e.g., CPTPP Article 14.17).",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "2.2.3",
+    "question": "Does the e-commerce/digital trade chapter contain a provision banning or limiting data localisation requirements?",
+    "explanation": "This provision can be aimed at limiting or prohibiting the use of data localisation requirements. The provision should be specific (i.e., for all types of data flows) and not a commitment that could cover such a barrier only in the case of trade in services or investment.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "1.9.2",
+    "question": "Does the provision on source code make a separate reference to an algorithm?",
+    "explanation": "The provisions on source code increasingly include algorithms, which makes them clearer and potentially expands their scope. An algorithm means a defined sequence of steps, taken to solve a problem or obtain a result. To code 1 under this provision, there should be an express reference to transfer of, or access to an algorithm under the provision on source code.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "2.2.1.1",
+    "question": "Is the provision on the free movement of data subject to exceptions?",
+    "explanation": "This provision codes whether the treaty recognises the importance of ensuring compliance with measures to protect public policy objectives, including data protection and/or national security objectives. Also coded is the application mutatis mutandis’ of Articles XX and XXI of the GATT and Articles XIV and XIV bis of the GATS. An example of this provision is Article 12.15 of RCEP.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes"}]
+  },
+  {
+    "id": "2.1.6",
+    "question": "Does the agreement include provisions on data protection as a least restrictive measure?",
+    "explanation": "The treaty recognises the importance of ensuring compliance with measures to protect personal information and ensuring that any restrictions on the cross-border flows of personal information are necessary and proportionate to the risks presented. Also coded is the application ‘mutatis mutandis’ of Article XX GATT and Article XIV GATS.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  },
+  {
+    "id": "4.1",
+    "question": "Does the agreement make general exceptions explicitly applicable to e-commerce/digital trade?",
+    "explanation": "Coded here if these provisions are found inside or outside the e-commerce/digital trade chapter (e.g., chapter on exceptions and general provisions). The key aspect is the explicit reference to e-commerce/digital trade and data or the specific chapter where they are regulated. Also coded is the application ‘mutatis mutandis’ of Article XX of GATT 1994 and/or Article XIV of GATS either in the e-commerce/digital trade chapter or if the general exceptions provision specifically mentions its applicability to the e-commerce/digital trade chapter.",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes"}]
+  },
+  {
+    "id": "5.7",
+    "question": "Does the agreement include limitations and exceptions to copyright and related rights?",
+    "explanation": "This can be a provision that goes beyond the language of TRIPS and the 1996 WIPO Internet Treaties or reiterates that language. For example: ‘[e]ach Party shall confine limitations or exceptions to exclusive rights to certain special cases which do not conflict with a normal exploitation of the work and do not unreasonably prejudice the legitimate interests of the right holders’ (JordanUS FTA Article 4.16).",
+    "coding_scheme": [{"code": "0", "label": "no"}, {"code": "1", "label": "yes (soft)"}, {"code": "2", "label": "yes (hard)"}]
+  }
+]

@@ -70,7 +70,7 @@ const architecture = [
   },
   {
     title: '3. Relevance Agent',
-    description: 'Evaluates each retrieved chunk for relevance and sufficiency, identifies key points, and can recommend more retrieval when evidence is weak.',
+    description: 'Screens each new retrieval candidate once and requests missing originals. A fixed search plan continues beyond the first supporting provision. Supplements go directly to Judges for joint assessment.',
   },
   {
     title: '4. Judge Agents',

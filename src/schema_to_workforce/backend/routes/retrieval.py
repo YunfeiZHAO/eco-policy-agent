@@ -15,7 +15,10 @@ router = APIRouter(prefix="/api/databases/{db_id}", tags=["retrieval"])
 
 def _get_result_score(r: dict) -> float:
     """Get the best available score from a result dict."""
-    return r.get("combined_score", r.get("rerank_score", r.get("score", 0)))
+    return r.get(
+        "final_score",
+        r.get("combined_score", r.get("rerank_score", r.get("score", 0))),
+    )
 
 
 # ── Core retrieval ────────────────────────────────────────────────────────────

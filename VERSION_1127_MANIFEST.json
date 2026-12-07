@@ -1,0 +1,31 @@
+{
+  "version": "1127",
+  "base_version": "1024",
+  "files": {
+    "README.md": "7001ad81b06f446b996bc5bcf5b450802f82b9327cf555ab554e6a38b6d5a191",
+    "frontend/vite.config.js": "23218366f5683f970aecfaca26c932c0105e9f2978b6009781e7941f5362c45d",
+    "frontend/src/App.vue": "c574bac2c645bf1f9c35b80419f4498ef144785a44462278b00ab60db248d110",
+    "frontend/src/components/EvidenceAudit.vue": "246c9ea26db87744c8e1cf42dcd495961c3661ac98463f6170cc2ed4c53ae203",
+    "frontend/src/components/RetrievalProgress.vue": "f8b5c3aace7d48c8f6ba08e2263be8090d2bf80f052ef957a8efb4f436ae9f30",
+    "frontend/src/components/__tests__/EvidenceAudit.spec.js": "c2ca5baf43501889c55545e5f47f47aca4135fccee95909fd83d1c89660c0feb",
+    "frontend/src/components/__tests__/RetrievalProgress.spec.js": "5672e4e34b82bf97c832bf8ade4c1ec0aaba5cecebcc725f96dd1153eb162d23",
+    "tests/test_numbered_chapters.py": "0b2b00aa47c451c4c78afbb57e820ee15b14942ab8f257e7d40c7af772aa8df8",
+    "tests/test_1022_retrieval.py": "8083ed2e4afe3cab0bb80ba604e75f28fbd0add8676342d1407c7aab2527fcb0",
+    "tests/test_1014_qwen.py": "84ba9e672bc1aef5f133180be914a9a251eb2ad5948d0578494affadc89f6bb1",
+    "tests/test_1022_first_hop.py": "04a555a5cba6b3acd8c90627e9deb2ae7ad3871c567a93f9ecd1a4ef9e8ed465",
+    "tests/test_1022_article_handoff.py": "fbad5739e2d7e51b33beb5ab21b12da674ef0765a2e345d9672aedc484c7b579",
+    "src/schema_to_workforce/agents/multi_agent_workflow.py": "ce1844d7de44387c19e32e00d0d15132b6f781e2d55902a1b52b64ecd8bc14c5",
+    "src/schema_to_workforce/agents/agents.py": "016a7ffdf810f9b64e6b16f0188b22f28df0d0e0bf58299a5459926c819f4684",
+    "src/schema_to_workforce/utils/treaty_structure.py": "79d02b41c18aa97472d7757e128c0cb201b6f9eca6ea545fcdc20c8ab66c337b",
+    "src/schema_to_workforce/rag/coverage_retrieval.py": "9253dca3bcf8ae4c1d4521e4a596e4854c751c1f0ff4b9792961de7f53bd2df6",
+    "src/schema_to_workforce/rag/evidence_context.py": "563e5881a5655fcdd584aace306c139e9985b90cb2b6f049228ddf28ada9877d",
+    "src/schema_to_workforce/rag/judge_inputs.py": "42f223cf190fcf871427febaf68e225e291bd2317275d321c8bdf0e081436c13",
+    "src/schema_to_workforce/rag/evidence_scope.py": "d74db40b4f56035795e4d067bf91aeff4c4d23333f9d10649c6eb7482a571398",
+    "src/schema_to_workforce/rag/compact_requirements.py": "8f640c7fd9e5930e992597a64abefb9da0e7990f8dba171936f7a1f316854499",
+    "src/schema_to_workforce/rag/article_handoff.py": "c4f7430c32a6c0ac48c04726c3618e1adbcb2099c4761818993d43c3a7ac5705",
+    "start_1127_demo.command": "f3cf8e7e0575a675c5426e7a09c0c42c6f9db09f4bc198cd6aefd6c1738d40c6",
+    "README_1127.txt": "f58701a1a1397f2f6d74894ed135b274651e1c2f3c3333a3b88484ecade57bcf",
+    "install_to_requested_path.command": "12298977b4d628dc5e974aa6e73f570361c2beea3baa3674b8bf9cef3673af79",
+    "tests/test_1127_workflow.py": "72c4cf3f6e9e727e49392cea8aec0e723c356cca8872d264d647a60afab495b9"
+  }
+}

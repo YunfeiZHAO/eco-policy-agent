@@ -1,0 +1,47 @@
+{
+  "source": "/Users/wangyin/Documents/Research/agent_for_policy/1129version",
+  "target": "/Users/wangyin/Documents/Research/agent_for_policy/1201version",
+  "checks": {
+    "CodingOption_unchanged": true,
+    "DecomposeResult_unchanged": true,
+    "DecomposeAgent_unchanged": true,
+    "RelevanceAgent_unchanged": true,
+    "ScopeContextResolver_unchanged": true,
+    "ResultAgent_unchanged": true,
+    "JudgeAgent.__init___unchanged": true,
+    "JudgeAgent._request_unchanged": true,
+    "JUDGE_PROMPTS_unchanged": true,
+    "JUDGE_JSON_SCHEMA_unchanged": true,
+    "agent_module_constants_unchanged": true,
+    "all_frontend_prompt_definitions_unchanged": true,
+    "src/schema_to_workforce/rag/coding_basis.py_unchanged": true,
+    "src/schema_to_workforce/rag/coding_decision.py_unchanged": true,
+    "src/schema_to_workforce/rag/result_inputs.py_unchanged": true,
+    "frontend/src/utils/resultPresentation.js_unchanged": true,
+    "copied_inputs_and_history_unchanged": true,
+    "no_removed_files": true
+  },
+  "changed_existing_files": [
+    "frontend/src/App.vue",
+    "frontend/src/components/CodingDecision.vue",
+    "frontend/src/views/History.vue",
+    "frontend/src/views/Workflow.vue",
+    "src/schema_to_workforce/agents/agents.py",
+    "src/schema_to_workforce/agents/multi_agent_workflow.py",
+    "src/schema_to_workforce/backend/app.py",
+    "src/schema_to_workforce/rag/prompt_payloads.py",
+    "tests/test_1022_result_only_basis.py",
+    "tests/test_compact_inputs.py"
+  ],
+  "added_files": [
+    "README_1201.txt",
+    "frontend/src/components/__tests__/JudgeOpinion.spec.js",
+    "frontend/src/utils/judgePresentation.js",
+    "src/schema_to_workforce/rag/judge_opinion.py",
+    "start_1201_demo.command",
+    "tests/test_1201_judge_opinion.py",
+    "打开1201测试.command"
+  ],
+  "removed_files": [],
+  "unchanged_file_count": 2150
+}

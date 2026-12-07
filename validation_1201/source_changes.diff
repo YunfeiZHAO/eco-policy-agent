@@ -1,0 +1,218 @@
+--- 1129/frontend/src/App.vue
++++ 1201/frontend/src/App.vue
+@@ -12,7 +12,7 @@
+         <div class="sider-divider-top">
+           <n-text strong style="font-size: 20px">📄 Eco Workforce</n-text>
+           <br />
+-          <n-text depth="3" style="font-size: 12px">Policy RAG · 1129 version</n-text>
++          <n-text depth="3" style="font-size: 12px">Policy RAG · 1201 version</n-text>
+         </div>
+ 
+         <n-menu
+
+--- 1129/frontend/src/components/CodingDecision.vue
++++ 1201/frontend/src/components/CodingDecision.vue
+@@ -3,7 +3,7 @@
+     <p v-if="title" class="decision-title">{{ title }}</p>
+     <div class="decision-header">
+       <strong class="decision-code">{{ code === null ? nullLabel : `编码 ${code}` }}<span v-if="label"> · {{ label }}</span></strong>
+-      <span class="review-state" :class="review">{{ reviewLabel }}</span>
++      <span v-if="!judge" class="review-state" :class="review">{{ reviewLabel }}</span>
+     </div>
+     <div class="decision-reason">
+       <span class="reason-label">理由</span>
+@@ -12,7 +12,20 @@
+         {{ expanded ? '收起理由' : '展开完整理由' }}
+       </button>
+     </div>
+-    <div v-if="materials.length" class="decision-reason material-details">
++    <div v-if="judge" class="decision-reason judge-references">
++      <span class="reason-label">引用</span>
++      <p v-if="!references.length">未提供引用。</p>
++      <div v-for="(reference, index) in references" :key="index">
++        <p v-if="reference.label"><strong>{{ reference.label }}</strong></p>
++        <p v-if="reference.text">{{ reference.text }}</p>
++      </div>
++    </div>
++    <div v-if="judge" class="decision-reason judge-uncertainties">
++      <span class="reason-label">具体不确定点</span>
++      <p v-if="!uncertainties.length">未提供具体不确定点。</p>
++      <p v-for="(uncertainty, index) in uncertainties" :key="index">{{ uncertainty }}</p>
++    </div>
++    <div v-if="!judge && materials.length" class="decision-reason material-details">
+       <span class="reason-label">待补充材料</span>
+       <div v-for="(material, index) in materials" :key="index">
+         <p><strong>{{ material.missing_material }}</strong></p>
+@@ -20,7 +33,7 @@
+         <p v-if="material.locator || material.search_query || material.target_node_id || material.scope_id">补充位置：{{ material.locator || material.search_query || material.target_node_id || material.scope_id }}</p>
+       </div>
+     </div>
+-    <div v-if="messages.length" class="decision-reason review-details">
++    <div v-if="!judge && messages.length" class="decision-reason review-details">
+       <span class="reason-label">审查意见（不改变 Result 编码）</span>
+       <p v-for="(message, index) in messages" :key="index">{{ message }}</p>
+     </div>
+@@ -30,8 +43,11 @@
+ <script setup>
+ import { computed, ref, watch } from 'vue'
+ import { decisionCode, decisionReason, reviewState, nullDecisionLabel, reviewMessages, requiredMaterials } from '../utils/resultPresentation.js'
++import { judgeUncertainties, judgeReferences } from '../utils/judgePresentation.js'
+ 
+-const props = defineProps({ result: { type: Object, default: () => ({}) }, scheme: { type: Array, default: () => [] }, title: String })
++const props = defineProps({ result: { type: Object, default: () => ({}) }, scheme: { type: Array, default: () => [] }, title: String, judge: Boolean })
++const uncertainties = computed(() => props.judge ? judgeUncertainties(props.result) : [])
++const references = computed(() => props.judge ? judgeReferences(props.result) : [])
+ const code = computed(() => decisionCode(props.result))
+ const nullLabel = computed(() => nullDecisionLabel(props.result))
+ const messages = computed(() => reviewMessages(props.result))
+
+--- 1129/frontend/src/views/History.vue
++++ 1201/frontend/src/views/History.vue
+@@ -208,7 +208,7 @@
+                   <div class="replay-stage-body">
+                     <n-space vertical :size="8">
+                       <n-card v-for="(judge, index) in judgeResults(record.workflow_output.stages.judges.output)" :key="index" size="small" embedded>
+-                        <CodingDecision :result="judge" :scheme="getDecomposeOutput(record.workflow_output)?.coding_scheme || []" :title="`Judge Agent ${index + 1}`" />
++                        <CodingDecision judge :result="judge" :scheme="getDecomposeOutput(record.workflow_output)?.coding_scheme || []" :title="`Judge Agent ${index + 1}`" />
+                       </n-card>
+                     </n-space>
+                   </div>
+
+--- 1129/frontend/src/views/Workflow.vue
++++ 1201/frontend/src/views/Workflow.vue
+@@ -760,7 +760,7 @@
+                 <template v-else-if="step.id === 'judges' && step.output">
+                   <n-space vertical :size="8">
+                     <n-card v-for="(judgeResult, i) in judgeResults(step.output)" :key="i" size="small" embedded>
+-                      <CodingDecision :result="judgeResult" :scheme="decomposeCodingScheme" :title="`Judge Agent ${i + 1}`" />
++                      <CodingDecision judge :result="judgeResult" :scheme="decomposeCodingScheme" :title="`Judge Agent ${i + 1}`" />
+                     </n-card>
+                   </n-space>
+                 </template>
+
+--- 1129/src/schema_to_workforce/agents/agents.py
++++ 1201/src/schema_to_workforce/agents/agents.py
+@@ -35,6 +35,7 @@
+ from schema_to_workforce.rag.judge_inputs import format_judge_evidence, judge_handoff_facts, judge_coverage
+ from schema_to_workforce.rag.result_validation import validate_result_delivery
+ from schema_to_workforce.rag.delivery_gaps import DELIVERY_POLICY, OUTPUT_RULES, output_gaps
++from schema_to_workforce.rag.judge_opinion import judge_opinion
+ from schema_to_workforce.rag.coding_decision import DECISION_RULES, DECISION_VERSION, coverage_prompt, current_coding_prompt
+ from schema_to_workforce.rag.judge_disagreement import (
+     DISAGREEMENT_RULES, assess_judge_disagreement, judge_code_summary,
+@@ -1245,8 +1246,6 @@
+             result["delivery_gaps"] = output_gaps("judge", parsed, ("scope_checks",), scope_errors)
+             result["provided_chunk_ids"] = [chunk_id(c) for c in context.get("chunks", [])]
+             result["output_delivery_policy"] = DELIVERY_POLICY
+-            if scope_errors:
+-                result.update(review_required=True, review_kind="citation_validation", review_reasons=scope_errors)
+             result["raw_model_output"] = raw
+             result["initial_raw_model_output"] = initial_raw
+             result["judge_delivery_attempts"] = judge_attempts
+@@ -1275,12 +1274,9 @@
+ 
+     @staticmethod
+     def _deliver_opinion(result):
+-        """Forward the Judge's view and local delivery checks, without another LLM.
+-
+-        Only Result performs independent basis verification. Model-written
+-        verification flags cannot masquerade as an executed program check.
+-        """
+-        result.pop("basis_validation", None)
++        """Deliver a Judge opinion; only post-review decides human review status."""
++        result = judge_opinion(result)
++        # Preserve existing execution provenance, not a human-review decision.
+         result.update(code_validated=False, code_withheld=False,
+                       basis_verification="not_run", basis_verification_policy=VERIFICATION_POLICY)
+         if decision_code(result) is None:
+
+--- 1129/src/schema_to_workforce/agents/multi_agent_workflow.py
++++ 1201/src/schema_to_workforce/agents/multi_agent_workflow.py
+@@ -473,6 +473,8 @@
+                 judge_results = judges_stage.get("output", [])
+                 if not isinstance(judge_results, list):
+                     judge_results = []
++                from schema_to_workforce.rag.judge_opinion import judge_opinion
++                judge_results = [judge_opinion(item) for item in judge_results if isinstance(item, dict)]
+                 judges_elapsed = float(judges_stage.get("elapsed_seconds", 0.0))
+                 judge_models_cached = judges_stage.get("model", [])
+                 results["stages"]["judges"] = {
+@@ -507,8 +509,8 @@
+                         # A failed individual packet must not discard other
+                         # judges' real judgments or prevent Result from reading
+                         # the complete candidate set through its staged path.
+-                        result = {"assigned_code": None, "review_required": True, "review_kind": "input_budget",
+-                            "review_reasons": [str(exc)], "scope_checks": [], "scope_validation": "failed",
++                        result = {"assigned_code": None, "uncertainties": [str(exc)],
++                            "scope_checks": [], "scope_validation": "failed",
+                             "scope_validation_errors": [str(exc)], "assessed_chunk_ids": [], "raw_model_output": ""}
+                     return {
+                         **result,
+
+--- 1129/src/schema_to_workforce/backend/app.py
++++ 1201/src/schema_to_workforce/backend/app.py
+@@ -254,7 +254,7 @@
+ @app.get("/health", tags=["system"])
+ def health():
+     from schema_to_workforce.rag.evidence_context import EVIDENCE_VERSION
+-    return {"status": "ok", "demo_version": "1129",
++    return {"status": "ok", "demo_version": "1201",
+             "evidence_version": EVIDENCE_VERSION,
+             "source_root": str(Path(__file__).resolve().parents[3])}
+ 
+
+--- 1129/src/schema_to_workforce/rag/prompt_payloads.py
++++ 1201/src/schema_to_workforce/rag/prompt_payloads.py
+@@ -7,6 +7,7 @@
+ import json
+ 
+ from schema_to_workforce.rag.evidence_context import chunk_id
++from schema_to_workforce.rag.judge_opinion import judge_opinion
+ from schema_to_workforce.utils.context_budget import ContextBudgetExceeded
+ 
+ JUDGE_FIELDS = {
+@@ -18,7 +19,7 @@
+     "review_reasons", "review_kind", "batch_assessments", "assessed_chunk_ids", "findings",
+     "selected_chunk_ids", "required_chunk_ids", "unresolved_issues", "code_explanation",
+     "basis_validation", "code_withheld", "analysis", "evaluation", "summary", "detailed_feedback", "review", "rationale", "assessment",
+-    "delivery_gaps", "provided_chunk_ids", "unparsed_reply", "unverified_citations",
++    "delivery_gaps", "provided_chunk_ids", "unparsed_reply", "unverified_citations", "uncertainties",
+ }
+ AUDIT_FIELDS = {"raw_model_output", "initial_raw_model_output", "evidence_bindings",
+                 "binding_version", "quote_origin", "basis_origin", "result_delivery_attempts",
+@@ -60,6 +61,7 @@
+ def judge_handoff(result, chunks, known_chunks=None):
+     if not isinstance(result, dict):
+         return result
++    result = judge_opinion(result)
+     return compact_evidence_payload({key: value for key, value in result.items() if key in JUDGE_FIELDS}, chunks, known_chunks)
+ 
+ 
+
+--- 1129/tests/test_1022_result_only_basis.py
++++ 1201/tests/test_1022_result_only_basis.py
+@@ -76,7 +76,8 @@
+     output = JudgeAgent("accuracy", "fixture").evaluate(task.question, {"chunks": chunks}, {}, task)
+     assert len(calls) == 1 and output["assigned_code"] == "2"
+     assert output["scope_validation"] == "failed" and output["delivery_gaps"]
+-    assert output["review_required"] and output["basis_verification"] == "not_run"
++    assert "review_required" not in output and output["basis_verification"] == "not_run"
++    assert output["scope_validation_errors"] and output["delivery_gaps"]
+ 
+ 
+ def test_unparsed_judge_reply_is_preserved_without_a_verifier_call(monkeypatch):
+
+--- 1129/tests/test_compact_inputs.py
++++ 1201/tests/test_compact_inputs.py
+@@ -128,8 +128,10 @@
+     assert "raw_model_output" not in packet and "evidence_bindings" not in packet
+     assert packet["scope_checks"][0]["basis_use_source_text"] is True
+     assert "basis_quote" not in packet["scope_checks"][0]
+-    for key in ("assigned_code", "review_required", "review_reasons", "review_gaps"):
++    for key in ("assigned_code", "review_gaps"):
+         assert packet[key] == result[key]
++    assert "review_required" not in packet and "review_reasons" not in packet
++    assert packet["uncertainties"] == result["review_reasons"]
+     wrong = {"chunk_id": chunks[0]["id"], "basis_quote": "Fabricated source text", "basis_origin": "original_chunk"}
+     assert compact_evidence_payload(wrong, chunks)["basis_quote"] == "Fabricated source text"
+     assert compact_evidence_payload({"chunk_id": []}, chunks) == {"chunk_id": []}
