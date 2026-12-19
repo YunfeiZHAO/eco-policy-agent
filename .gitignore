@@ -185,3 +185,19 @@ SETUP_*.md
 docs/ZHIPU_SETUP.md
 examples/
 local/
+# Keep the test suite tracked despite the scratch-script rule above
+!tests/test_*.py
+
+# Local secrets, research inputs and generated runs
+.env.*
+!.env.example
+runs/
+context_files/
+agreement/
+测试/
+*.gsheet
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.pem
+*.key
