@@ -4,7 +4,6 @@ from schema_to_workforce.agents.agents import (
     JudgeAgent,
     RelevanceAgent,
     ResultAgent,
-    ScopeContextResolver,
 )
 from schema_to_workforce.agents.single_agent_workflow import PolicyDocumentAgent
 
@@ -13,5 +12,4 @@ __all__ = [
     "PolicyDocumentAgent",
     "RelevanceAgent",
     "ResultAgent",
-    "ScopeContextResolver",
 ]
