@@ -18,6 +18,8 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
 
+QWEN_DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+
 
 # ── Preset Providers (CamelAI-compatible + Custom) ────────────────────────────
 #
@@ -134,8 +136,8 @@ PRESET_PROVIDERS: list[dict[str, Any]] = [
         "api_key_env": "DEEPSEEK_API_KEY",
         "base_url_env": "DEEPSEEK_BASE_URL",
         "models": {
-            "deepseek-chat": "DeepSeek Chat",
-            "deepseek-reasoner": "DeepSeek Reasoner",
+            "deepseek-chat": "DeepSeek-V3",
+            "deepseek-reasoner": "DeepSeek-R1 Reasoner",
         },
     },
     {
@@ -145,6 +147,7 @@ PRESET_PROVIDERS: list[dict[str, Any]] = [
         "api_key_env": "QWEN_API_KEY",
         "base_url_env": "QWEN_BASE_URL",
         "models": {
+            "qwen3.6-27b": "Qwen3.6 27B",
             "qwen3-coder-plus": "Qwen3 Coder Plus",
             "qwq-plus": "QwQ Plus",
             "qwen-max": "Qwen Max",
@@ -177,7 +180,10 @@ class ProviderConfig:
         return os.getenv(self.api_key_env)
 
     def get_base_url(self) -> str | None:
-        return os.getenv(self.base_url_env) if self.base_url_env else None
+        configured = os.getenv(self.base_url_env) if self.base_url_env else None
+        if self.name == "qwen":
+            return configured or QWEN_DEFAULT_BASE_URL
+        return configured
 
     def is_configured(self) -> bool:
         return bool(self.get_api_key())

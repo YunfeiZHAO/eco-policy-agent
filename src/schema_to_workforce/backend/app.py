@@ -42,6 +42,7 @@ from schema_to_workforce.backend.routes import (
 )
 from schema_to_workforce.backend.schemas import CHUNKING_STRATEGIES, EMBEDDING_MODELS
 from schema_to_workforce.rag.database_manager import DatabaseManager
+from schema_to_workforce.utils.provider_registry import QWEN_DEFAULT_BASE_URL
 
 load_dotenv()
 
@@ -95,7 +96,10 @@ _KEY_ENV_MAP = {
     "google_api_key": "GOOGLE_API_KEY",
     "zhipu_api_key": "ZHIPU_API_KEY",
     "minimax_api_key": "MINIMAX_API_KEY",
+    "deepseek_api_key": "DEEPSEEK_API_KEY",
+    "qwen_api_key": "QWEN_API_KEY",
 }
+_CONFIG_ENV_MAP = {"qwen_base_url": "QWEN_BASE_URL"}
 
 # SSM prefix: set SSM_PARAMETER_PREFIX=/eco-policy/prod (or any path) to enable SSM storage.
 # When set, GET /api/keys loads from SSM on startup; PUT /api/keys writes to SSM.
@@ -171,9 +175,13 @@ def _write_env_file() -> None:
         if _ENV_FILE.exists():
             for line in _ENV_FILE.read_text().splitlines():
                 key = line.split("=", 1)[0].strip()
-                if key not in _KEY_ENV_MAP.values():
+                if key not in (*_KEY_ENV_MAP.values(), *_CONFIG_ENV_MAP.values()):
                     lines.append(line)
         for env_var in _KEY_ENV_MAP.values():
+            val = os.getenv(env_var, "")
+            if val:
+                lines.append(f"{env_var}={val}")
+        for env_var in _CONFIG_ENV_MAP.values():
             val = os.getenv(env_var, "")
             if val:
                 lines.append(f"{env_var}={val}")
@@ -195,6 +203,9 @@ class ApiKeysPayload(BaseModel):
     google_api_key: str | None = None
     zhipu_api_key: str | None = None
     minimax_api_key: str | None = None
+    deepseek_api_key: str | None = None
+    qwen_api_key: str | None = None
+    qwen_base_url: str | None = None
 
 
 @app.get("/api/keys", tags=["system"])
@@ -206,7 +217,8 @@ def get_api_keys():
             return None
         return key[:4] + "..." + key[-4:] if len(key) > 8 else "****"
 
-    return {field: _mask(os.getenv(env_var)) for field, env_var in _KEY_ENV_MAP.items()}
+    return {**{field: _mask(os.getenv(env_var)) for field, env_var in _KEY_ENV_MAP.items()},
+            "qwen_base_url": os.getenv("QWEN_BASE_URL") or QWEN_DEFAULT_BASE_URL}
 
 
 @app.put("/api/keys", tags=["system"])
@@ -214,16 +226,29 @@ def set_api_keys(payload: ApiKeysPayload):
     """Set API keys at runtime and persist them (SSM in production, .env locally)."""
     deps.agents.clear()
 
+    updated_fields: list[str] = []
+    needs_env_write = False
     for field, env_var in _KEY_ENV_MAP.items():
         val = getattr(payload, field)
         if val is not None:
             os.environ[env_var] = val
+            updated_fields.append(field)
             # SSM first (production); fall back to .env file (local dev)
             if not _save_key_to_ssm(env_var, val):
-                _write_env_file()
-                break  # _write_env_file writes all keys at once
+                needs_env_write = True
 
-    return {"detail": "API keys updated"}
+    if payload.qwen_base_url is not None:
+        os.environ["QWEN_BASE_URL"] = payload.qwen_base_url.strip().rstrip("/") or QWEN_DEFAULT_BASE_URL
+        updated_fields.append("qwen_base_url")
+        needs_env_write = True
+
+    if not updated_fields:
+        raise HTTPException(status_code=400, detail="No API keys provided")
+
+    if needs_env_write:
+        _write_env_file()
+
+    return {"detail": "API keys updated", "updated_fields": updated_fields}
 
 
 @app.get("/health", tags=["system"])
@@ -233,7 +258,7 @@ def health():
 
 @app.get("/api/models", tags=["system"])
 def get_available_models():
-    """Return available LLM models for configured providers."""
+    """Return all enabled LLM models for the workflow selector."""
     from schema_to_workforce.utils.model_utils import get_default_model_key
     from schema_to_workforce.utils.provider_registry import get_provider_registry
 
@@ -246,7 +271,7 @@ def get_available_models():
     return {
         "provider": provider_name,
         "default_model": default_key,
-        "models": registry.get_configured_model_options(),
+        "models": registry.get_all_model_options(),
     }
 
 
