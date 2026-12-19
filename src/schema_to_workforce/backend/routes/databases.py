@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections import Counter
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, UploadFile
+from chromadb.errors import NotFoundError
+from langchain_chroma import Chroma
 
 from schema_to_workforce.backend.deps import (
     agents,
     get_db_manager,
     get_or_create_pipeline,
+    multi_agent_pipelines,
     pipelines,
+    workforce_pipelines,
 )
 from schema_to_workforce.backend.schemas import CreateDatabaseRequest
 from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
@@ -20,6 +25,32 @@ from schema_to_workforce.rag.enhanced_pipeline import EnhancedRAGPipeline
 router = APIRouter(prefix="/api/databases", tags=["databases"])
 
 UPLOAD_DIR = Path("data/uploads")
+_logger = logging.getLogger(__name__)
+
+
+def _document_count(mgr, db_id: str) -> int:
+    """Read persisted sources without initializing a retrieval/embedding model."""
+    db_path = mgr.get_database_path(db_id) / "chroma_db"
+    if not (db_path / "chroma.sqlite3").exists():
+        return 0
+    try:
+        store = Chroma(
+            collection_name=db_id,
+            persist_directory=str(db_path),
+            embedding_function=None,
+            create_collection_if_not_exists=False,
+        )
+        result = store.get(include=["metadatas"])
+        return len({
+            meta["source"] for meta in result.get("metadatas", [])
+            if meta and meta.get("source")
+        })
+    except NotFoundError:
+        # A newly created database has no collection until its first upload.
+        return 0
+    except Exception:
+        _logger.exception("Could not read document count for database %s", db_id)
+        return 0
 
 
 # ── CRUD ──────────────────────────────────────────────────────────────────────
@@ -32,11 +63,7 @@ def list_databases():
     results = []
     for cfg in mgr.list_databases():
         data = cfg.to_dict()
-        try:
-            pipeline = get_or_create_pipeline(cfg.db_id)
-            data["document_count"] = len(pipeline.indexed_docs)
-        except Exception:
-            data["document_count"] = 0
+        data["document_count"] = _document_count(mgr, cfg.db_id)
         results.append(data)
     return results
 
@@ -65,11 +92,7 @@ def get_database(db_id: str):
     if config is None:
         raise HTTPException(status_code=404, detail="Database not found")
     data = config.to_dict()
-    try:
-        pipeline = get_or_create_pipeline(db_id)
-        data["document_count"] = len(pipeline.indexed_docs)
-    except Exception:
-        data["document_count"] = 0
+    data["document_count"] = _document_count(mgr, db_id)
     return data
 
 
@@ -115,24 +138,31 @@ async def index_documents(db_id: str, files: list[UploadFile]):
     pipeline = get_or_create_pipeline(db_id)
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+    # Uploaded PDFs are kept: context expansion re-reads the original source
+    # referenced by every stored chunk.
     saved_paths: list[Path] = []
-    try:
-        for f in files:
-            if not f.filename or not f.filename.lower().endswith(".pdf"):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Only PDF files are accepted: {f.filename}",
-                )
-            dest = UPLOAD_DIR / f"{uuid.uuid4().hex}_{f.filename}"
-            content = await f.read()
-            dest.write_bytes(content)
-            saved_paths.append(dest)
+    for f in files:
+        if not f.filename or not f.filename.lower().endswith(".pdf"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only PDF files are accepted: {f.filename}",
+            )
+        dest = UPLOAD_DIR / f"{uuid.uuid4().hex}_{f.filename}"
+        content = await f.read()
+        dest.write_bytes(content)
+        saved_paths.append(dest)
 
-        stats = pipeline.index_documents(saved_paths)
-        return stats
-    finally:
-        for p in saved_paths:
-            p.unlink(missing_ok=True)
+    stats = pipeline.index_documents(saved_paths)
+    if stats.get("errors"):
+        raise HTTPException(status_code=422,
+            detail="Indexing stopped before embedding: " + "; ".join(stats["errors"]))
+    for key in list(agents):
+        if key.startswith(f"{db_id}:"):
+            agents.pop(key, None)
+    multi_agent_pipelines.pop(db_id, None)
+    multi_agent_pipelines.pop(f"single:{db_id}", None)
+    workforce_pipelines.pop(db_id, None)
+    return stats
 
 
 # ── Documents & Chunks ───────────────────────────────────────────────────────
