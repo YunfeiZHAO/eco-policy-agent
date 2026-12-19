@@ -1,6 +1,29 @@
 # ECO - Policy RAG with Multi-Agent Workforce
 
-A policy document analysis system with two execution modes: **ChatAgent Pipeline** (fixed 6-stage workflow) and **Workforce** (big task auto-decomposition).
+A system for coding trade agreements against a codebook (DCA: *Decompose, Collect, Adjudicate*).
+It has two execution modes: the **Workflow**, an evidence-bound multi-agent coding pipeline,
+and **Workforce**, which decomposes a big task automatically.
+
+The Workflow implements the pipeline described in the paper: three-round hybrid retrieval,
+one Relevance screening pass with first-hop context, three independent Judges, and a Final
+Result that adjudicates their opinions rather than voting. **Each stage is specified in
+[`docs/specs/`](docs/specs/00-overview.md)**, including every place where the code
+intentionally differs from the paper.
+
+## Specifications
+
+| Spec | Stage |
+|------|-------|
+| [00](docs/specs/00-overview.md) | Overview, design principles, changes from the previous pipeline |
+| [01](docs/specs/01-document-indexing.md) | Treaty-structure-aware PDF parsing, chunking and coverage checks |
+| [02](docs/specs/02-model-providers.md) | Provider registry, Qwen3.6-27B defaults, context budget |
+| [03](docs/specs/03-evidence-context.md) | Evidence context: originals, Article handoff, cross-references |
+| [04](docs/specs/04-hybrid-retrieval.md) | Fixed three-round query plan and one screening pass |
+| [05](docs/specs/05-judges.md) | Judge evidence packet, opinions, disagreement checks |
+| [06](docs/specs/06-final-result.md) | Adjudication, null reasons, delivery validation, advisory review |
+| [07](docs/specs/07-agents-and-orchestration.md) | Agents and workflow wiring; legacy code removed |
+| [08](docs/specs/08-frontend.md) | How the UI presents screening, opinions and the decision |
+| [09](docs/specs/09-evaluation.md) | Evaluation runner and scorer (accuracy, κ, weighted κ, Fleiss' κ, tokens) |
 
 ## Features
 
@@ -8,7 +31,7 @@ A policy document analysis system with two execution modes: **ChatAgent Pipeline
 
 | Mode | Architecture | Speed | Use Case |
 |------|--------------|-------|----------|
-| **Workflow** | Fixed 6-stage pipeline | ~5-6s | Fast, deterministic policy QA |
+| **Workflow** | DCA coding pipeline (Decompose → Retrieve → Screen → 3 Judges → Result) | minutes per question | Codebook coding with audited evidence |
 | **Workforce** | Big task auto-decomposition | ~2-3min | Exploratory analysis |
 
 ### Model Configuration
@@ -22,9 +45,9 @@ A policy document analysis system with two execution modes: **ChatAgent Pipeline
 ### Workflow UI
 
 - Live step-by-step progress with configurable poll interval
-- **Final Answer** panel — validated answer surfaced after the pipeline completes
-- **Per-judge cards** — score, rationale, and issues for each judge agent
-- Structured judge output parsing (JSON and free-text) via `llm_response` utilities
+- **Relevance evidence** — the original provisions handed to the Judges, with source, heading and pages
+- **Judge opinions** — code, reasoning, references and specific uncertainties for each Judge
+- **Adjudicated decision** — the Final Result's code (or null reason), reasoning and post-review state
 
 ### Supported LLM Providers
 
@@ -102,13 +125,18 @@ Mount `data/` for persistent databases and indexes. Pass secrets via `--env-file
 
 ## Architecture
 
-### Workflow Mode (ChatAgent Pipeline)
+### Workflow Mode (DCA pipeline)
 
 ```
-Retriever → Relevance → Resolver → Judges (×N) → Result → Validation → Final Answer
+Decompose → Retriever (3 rounds, hybrid) → Relevance screening + first-hop context
+          → Judges ×3 (explicit evidence · institutional interpretation · robustness)
+          → Final Result (adjudication) → advisory post-review
 ```
 
-Fixed 6-stage pipeline with explicit context passing. Judges run in parallel; each returns a normalized score, body, and issues list.
+Judges see only screened original provisions and give independent opinions. The Final
+Result adjudicates their opinions against the same evidence; it may return no code with a
+`null_reason` (`no_relevant_evidence` or `missing_required_material`). The post-review flags
+issues for a human but never changes the code. See [spec 07](docs/specs/07-agents-and-orchestration.md).
 
 ### Workforce Mode (Big Task)
 
@@ -157,7 +185,8 @@ All context provided upfront; the Workforce coordinator handles decomposition.
 │   │   └── ...
 ├── src/schema_to_workforce/
 │   ├── agents/
-│   │   ├── multi_agent.py             ChatAgent Pipeline (6-stage)
+│   │   ├── agents.py                  Relevance, Judge and Result agents
+│   │   ├── multi_agent_workflow.py    DCA pipeline orchestration
 │   │   └── workforce_pipeline.py      Workforce mode (big task)
 │   ├── backend/
 │   │   ├── app.py                     FastAPI app, provider/model APIs
@@ -168,7 +197,9 @@ All context provided upfront; the Workforce coordinator handles decomposition.
 │   │   ├── provider_registry.py       Multi-provider presets & registry
 │   │   ├── model_utils.py             Model creation & platform detection
 │   │   └── llm_response.py            Judge output parsing & normalization
-│   └── rag/                           RAG engine
+│   └── rag/                           Indexing, retrieval, evidence context, judge/result inputs and checks
+├── scripts/eval/                      Evaluation runner and scorer (spec 09)
+├── docs/specs/                        Stage specifications 00–09
 ├── data/
 │   ├── providers.json                 Provider registry (auto-created)
 │   └── databases/                     Per-database configs & indexes
@@ -187,10 +218,28 @@ uv run schema-to-workforce query "What are the data protection provisions?"
 uv run schema-to-workforce interactive
 ```
 
+## Evaluation
+
+```bash
+# Run every codebook question on one agreement (gold answers are never read here)
+uv run python scripts/eval/run.py --pdf path/to/agreement.pdf --model qwen3.6-27b
+
+# Score one or more runs against gold files
+uv run python scripts/eval/score.py --run runs/<name> --gold gold/<name>.json
+```
+
+See [spec 09](docs/specs/09-evaluation.md) for options, run layout and scoring rules.
+
 ## Tests
 
 ```bash
 make test
 # or
 uv run pytest tests/ -v
+cd frontend && npx vitest run
 ```
+
+Tests that need the private agreement PDFs are marked `private_data`. They are skipped
+unless a `测试/` folder is found in a parent directory or `DCA_PRIVATE_DATA` points to one.
+`test_basic_functionality.py` and `test_rag_system.py` download an embedding model, so they
+need network access to Hugging Face.
