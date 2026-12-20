@@ -294,15 +294,15 @@ onMounted(async () => {
     }
     availableModels.value = models
     modelOptions.value = models.map((m) => ({ label: m.label, value: m.key }))
-    // Set default: per-db saved model > MiniMax > first model
+    // Set default: saved database model > backend default > first model
     if (!globalModel.value) {
       const savedModel = dbInfo?.default_model
       const savedExists = savedModel && models.find(m => m.key === savedModel)
       if (savedExists) {
         globalModel.value = savedModel
       } else {
-        const minimaxModel = models.find(m => m.key === 'MINIMAX_M2_7')
-        globalModel.value = minimaxModel ? minimaxModel.key : (models.length > 0 ? models[0].key : '')
+        const defaultModel = models.find(model => model.key === m.default_model)
+        globalModel.value = defaultModel ? defaultModel.key : (models.length > 0 ? models[0].key : '')
       }
     }
   } catch (e) {

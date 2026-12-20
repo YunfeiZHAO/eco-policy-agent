@@ -73,6 +73,10 @@ include = [
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-ra"
+markers = [
+    "private_data: needs the private research PDFs (测试/*.pdf); skipped when they are absent",
+    "assume_result_reasoning: replace the advisory LLM reasoning review with a no-concern verdict",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1B2A49"/><stop offset="1" stop-color="#12395A"/></linearGradient></defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <g transform="translate(640,200) scale(0.95) translate(-266,-126)">
+  <g fill="none" stroke="#E8F1F2" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M80 60 V196 H120 A68 68 0 0 0 120 60 Z"/>
+    <path d="M348 80 A68 68 0 1 0 348 176"/>
+    <path d="M372 196 L412 60 L452 196"/>
+  </g>
+  <line x1="385" y1="150" x2="439" y2="150" stroke="#0E9F8E" stroke-width="6"/>
+  <g fill="#0E9F8E"><circle cx="80" cy="60" r="13"/><circle cx="80" cy="196" r="13"/><circle cx="348" cy="80" r="13"/><circle cx="348" cy="176" r="13"/><circle cx="232" cy="128" r="13"/><circle cx="372" cy="196" r="13"/><circle cx="452" cy="196" r="13"/><circle cx="385" cy="150" r="9"/><circle cx="439" cy="150" r="9"/></g>
+  <circle cx="188" cy="128" r="15" fill="#F2A93B"/><circle cx="412" cy="150" r="10" fill="#F2A93B"/><circle cx="412" cy="60" r="17" fill="#F2A93B"/>
+  </g>
+  <line x1="540" y1="340" x2="740" y2="340" stroke="#0E9F8E" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="640" cy="340" r="6" fill="#F2A93B"/>
+  <g text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <text x="640" y="408" font-size="40" font-weight="700" fill="#E8F1F2">A Human-Aligned Multi-AI-Agent for Deductive</text>
+    <text x="640" y="460" font-size="40" font-weight="700" fill="#E8F1F2">Content Analysis of Political Texts</text>
+    <text x="640" y="516" font-size="30" font-style="italic" fill="#7FD6CB">Evidence From Trade Agreements</text>
+    <text x="640" y="580" font-size="20" letter-spacing="2" fill="#F2A93B">RETRIEVAL → RELEVANCE → 3 JUDGES → RESULT → REVIEW</text>
+  </g>
+</svg>

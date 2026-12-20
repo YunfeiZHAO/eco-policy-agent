@@ -6,7 +6,12 @@ This module contains all agent implementations used by the multi-agent workflow.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 import logging
+import os
+import re
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -17,8 +22,51 @@ from pydantic import BaseModel as PydanticBaseModel
 
 from schema_to_workforce.utils.llm_response import extract_json_from_llm, normalize_judge_result
 from schema_to_workforce.utils.model_utils import create_model
+from schema_to_workforce.rag.evidence_context import (
+    EVIDENCE_VERSION, JUDGE_HANDOFF_POLICY, chunk_id, context_request_key,
+)
+from schema_to_workforce.rag.evidence_scope import SCOPE_OUTPUT_RULES, validate_scope_checks
+from schema_to_workforce.rag.evidence_bindings import EvidenceBindings, format_model_evidence
+from schema_to_workforce.rag.compact_requirements import (
+    REQUIREMENTS_VERSION, RELEVANCE_RULES, RELEVANCE_CONTRACT, RESULT_SCOPE_RULES, RESULT_CONTRACT,
+    screening_source_errors,
+)
+from schema_to_workforce.rag.judge_inputs import format_judge_evidence, judge_handoff_facts, judge_coverage
+from schema_to_workforce.rag.result_validation import validate_result_delivery
+from schema_to_workforce.rag.delivery_gaps import DELIVERY_POLICY, OUTPUT_RULES, output_gaps
+from schema_to_workforce.rag.judge_opinion import judge_opinion
+from schema_to_workforce.rag.coding_decision import DECISION_RULES, DECISION_VERSION, coverage_prompt, current_coding_prompt
+from schema_to_workforce.rag.judge_disagreement import (
+    DISAGREEMENT_RULES, judge_code_summary,
+)
+from schema_to_workforce.rag.coding_basis import BASIS_RULES, VERIFICATION_POLICY, assess_basis, apply_basis_policy, decision_code, original_decision
+from schema_to_workforce.rag.result_inputs import (
+    EXACT_QUESTION_RULES, RESULT_INPUT_RULES, RESULT_INPUT_VERSION,
+    result_context, result_judge_handoff,
+)
+from schema_to_workforce.rag.prompt_payloads import (
+    compact_evidence_payload, judge_handoff, model_json, restricted_coverage, partition_originals,
+)
+from schema_to_workforce.utils.context_budget import (
+    budgeted_step, conservative_size, ContextBudgetExceeded, evidence_messages, fit_coverage_request,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _source_agent(**kwargs):
+    """Original evidence uses a checked budget, never an LLM-written summary."""
+    if isinstance(getattr(kwargs.get("model"), "evidence_input_budget", None), int):
+        kwargs["summarize_threshold"] = None
+    return ChatAgent(**kwargs)
+
+
+def _assess_coding_basis(candidate, context, task, model):
+    def verifier(rules, backend):
+        return _source_agent(system_message=BaseMessage(role_name="Result Reasoning Reviewer",
+            role_type=RoleType.ASSISTANT, meta_dict=None, content=rules), model=backend)
+    return assess_basis(candidate, context.get("chunks", []), task,
+        context.get("verification_coverage", {}), model, verifier, context.get("source_availability"))
 
 
 def _parse_policy_task_text(raw_input: str) -> "DecomposeResult | None":
@@ -89,9 +137,13 @@ def _parse_policy_task_text(raw_input: str) -> "DecomposeResult | None":
     explanation = " ".join(explanation_lines).strip()
     coding_scheme: list[CodingOption] = []
     for cl in coding_lines:
-        m2 = re.match(r"^(\d+)\s*:\s*(.+)", cl)
-        if m2:
-            coding_scheme.append(CodingOption(code=m2.group(1), label=m2.group(2).strip()))
+        matches = list(re.finditer(r"(\d+)\s*:", cl))
+        for idx, match in enumerate(matches):
+            start = match.end()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cl)
+            label = cl[start:end].strip(" ;,")
+            if label:
+                coding_scheme.append(CodingOption(code=match.group(1), label=label))
 
     return DecomposeResult(question=question, explanation=explanation, coding_scheme=coding_scheme)
 
@@ -105,16 +157,25 @@ def _render_prompt_template(template: str, values: dict[str, str]) -> str:
 
 
 def _format_validated_chunks(chunks: list[dict[str, Any]]) -> str:
-    """Format validated chunks for prompt injection."""
-    if not chunks:
-        return "No validated chunks were provided."
+    return format_model_evidence(chunks)
 
-    sections: list[str] = []
-    for index, chunk in enumerate(chunks, start=1):
-        source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-        content = str(chunk.get("content", "")).strip()
-        sections.append(f"[Chunk {index}] Source: {source}\n{content}")
-    return "\n\n".join(sections)
+
+def _handoff_context(context: dict) -> str:
+    """Transmit retrieval gaps as caveats, never as evidence or a global veto."""
+    if not context.get("context_retrieval"):
+        return ""
+    return ("\nCANDIDATE HANDOFF: These are relevant ORIGINAL candidates, not pre-approved "
+            "support for a code. Read ALL supplied passages, including low-scoring and incomplete "
+            "candidates. Successful supplements are separate originals. A failed or pending lookup "
+            "does not invalidate other independent evidence. Decide which gaps affect the actual "
+            "provisions you rely on; do not invent missing text or treat lookup failure as code 0/NA. "
+            "Retain a primary-text code with review when an unread auxiliary reference may change its scope or exception. Establish necessary combinations and applicability yourself. Retrieval notes are not treaty text.\n"
+            "Under context_hop_limit=1, only direct Relevance requests are fulfilled. "
+            "References discovered in supplements remain unread unless independently retrieved. "
+            "No Judge request starts another lookup. If an unread original prevents reliable coding, "
+            "leave assigned_code null and record its locator and why it is necessary in review_gaps; "
+            "otherwise explain why the remaining gap does not prevent the proposed code.\n"
+            + json.dumps(context["context_retrieval"], ensure_ascii=False, separators=(",", ":")))
 
 
 def _confidence_to_score(value: Any) -> float | None:
@@ -127,6 +188,61 @@ def _confidence_to_score(value: Any) -> float | None:
             "high": 0.9,
         }.get(normalized)
     return None
+
+
+CODING_STRENGTH_RULES = """
+==================================================
+CODING STRENGTH RULES
+==================================================
+
+When the code scheme distinguishes soft and hard commitments, use these rules:
+
+- Hard commitment: assign the hard/highest affirmative code supported by the code scheme when the validated chunks contain a directly relevant mandatory obligation, prohibition, or requirement. Mandatory language includes "shall", "must", "shall adopt or maintain", "shall not", "is required to", "prohibit", or "proscribe".
+- Soft commitment: assign the soft affirmative code only when the validated chunks contain only aspirational, cooperative, best-efforts, recognition, promotion, or encouragement language, such as "recognise", "endeavour", "promote", "encourage", "cooperate", "as appropriate", or "subject to cooperation", without a directly relevant mandatory obligation.
+- If the same article contains both mandatory language and soft cooperation language, do not downgrade the mandatory clause to soft merely because nearby paragraphs are cooperative.
+- If at least one validated chunk directly answers the Core Question with mandatory legal language, do not answer "unclear" unless a specific exception in the validated chunks negates or makes that obligation inapplicable.
+- For consumer protection questions, language such as "Each Party shall adopt or maintain consumer protection laws" is hard evidence for a hard affirmative code when the code scheme includes yes (hard).
+"""
+
+
+CODEBOOK_INTERPRETATION_RULES = """
+CODEBOOK EXAMPLES AND EXPLICIT REQUIREMENTS:
+Wording introduced by 'e.g.', 'for example', 'could include' or 'among others'
+illustrates possible provisions; it is not a mandatory list of phrases to find.
+Assess the legal function actually stated by the supplied text and its verified
+relationships. Do not require an example's literal words merely because the
+codebook gives that example. Conversely, preserve explicit requirements such as
+'coded only if', a specified chapter/sector, or an express reference to content,
+fees or algorithms. Examples do not relax those requirements. Explain whether
+the actual rule answers the question; headings or related keywords alone are
+not enough. Do not automatically accept a conflict clause or cooperation clause.
+"""
+
+EVIDENCE_RELATION_RULES = """
+EVIDENCE RELATION RULES (apply also to custom prompts):
+- First establish that the text answers the exact coding question, then assess
+  its strength. A soft commitment about a related topic is not a soft YES to
+  the target question. Missing evidence is not code 0, code 1, or 'limited'.
+- A storage chunk can contain multiple articles. Read each article and paragraph
+  separately. Cooperation language in one article does not modify the next.
+- Supplementary evidence describes scope, conditions, exceptions, or references.
+  It must have a text-supported relationship to direct evidence; it cannot
+  support a positive code by itself. A score-3 fragment can be useful together
+  with a related article even though it is insufficient alone.
+- Chapter/Title locations come from the source headings. Same-page proximity,
+  common keywords, or being in one chunk do not establish applicability.
+- Do not invent referenced chapter titles. Use the supplied resolved headings;
+  if a required reference remains unresolved, report missing evidence.
+- Follow the supplied codebook scope. Identify sector-specific restrictions
+  (e.g. financial services) explicitly; do not silently generalize them.
+- For data-flow exceptions identify the data-flow rule, the exception, and the
+  quoted text connecting them. Generic privacy/cooperation provisions alone
+  do not establish an exception to free movement of data. Apply any alternative
+  route explicitly allowed by the supplied codebook explanation.
+- For least-restrictive-measure questions identify the necessity/proportionality
+  rule or the general-exception route allowed by the codebook, including scope.
+- Select supplied evidence; the program attaches source IDs and original text.
+""" + SCOPE_OUTPUT_RULES + CODEBOOK_INTERPRETATION_RULES + DECISION_RULES
 
 
 class CodingOption(PydanticBaseModel):
@@ -144,6 +260,12 @@ class DecomposeAgent:
     """Agent that parses raw user input into question, explanation, and coding scheme."""
 
     def __init__(self, model_key: str | None = None):
+        self.model_key = model_key
+        if model_key == "deepseek-chat":
+            self.model = None
+            self.agent = None
+            return
+
         self.model = create_model(model_key)
         system_message = BaseMessage(
             role_name="Input Decomposer",
@@ -151,7 +273,7 @@ class DecomposeAgent:
             meta_dict=None,
             content=self._get_system_prompt(),
         )
-        self.agent = ChatAgent(system_message=system_message, model=self.model)
+        self.agent = _source_agent(system_message=system_message, model=self.model)
 
     def _get_system_prompt(self) -> str:
         return """You are an input decomposition agent for policy coding tasks.
@@ -173,6 +295,28 @@ Respond with valid JSON only:
 
     def decompose(self, raw_input: str) -> DecomposeResult:
         """Parse raw user input into structured question, explanation, and coding scheme."""
+        if self.model_key == "deepseek-chat":
+            text_result = _parse_policy_task_text(raw_input)
+            if text_result and text_result.question and text_result.coding_scheme:
+                return text_result
+            raw = self._decompose_with_deepseek_http(raw_input)
+            if raw:
+                parsed = extract_json_from_llm(raw)
+                if isinstance(parsed, dict):
+                    try:
+                        return DecomposeResult(
+                            question=parsed.get("question", ""),
+                            explanation=parsed.get("explanation", ""),
+                            coding_scheme=[
+                                CodingOption(code=str(opt.get("code", "")), label=str(opt.get("label", "")))
+                                for opt in parsed.get("coding_scheme", [])
+                                if isinstance(opt, dict)
+                            ],
+                        )
+                    except Exception:
+                        logger.exception("Failed to build DecomposeResult from DeepSeek JSON")
+            return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
+
         prompt = f"""Parse this raw policy coding task into the structured JSON format:
 
 {raw_input}
@@ -182,7 +326,7 @@ Extract:
 - Any contextual explanation or coding guidance
 - The coding scheme options with their code values and descriptive labels"""
 
-        response = self.agent.step(prompt)
+        response = budgeted_step(self.agent, prompt, getattr(self, "model", None))
         raw = response.msg.content or ""
         parsed = extract_json_from_llm(raw)
 
@@ -208,6 +352,45 @@ Extract:
 
         return DecomposeResult(question=raw_input, explanation="", coding_scheme=[])
 
+    def _decompose_with_deepseek_http(self, raw_input: str) -> str:
+        prompt = f"""Parse this raw policy coding task into the structured JSON format:
+
+{raw_input}
+
+Extract:
+- The core policy question (single sentence)
+- Any contextual explanation or coding guidance
+- The coding scheme options with their code values and descriptive labels"""
+        api_key = os.getenv("DEEPSEEK_API_KEY")
+        if not api_key:
+            raise ValueError("No DeepSeek API key configured. Set DEEPSEEK_API_KEY.")
+
+        payload = json.dumps({
+            "model": "deepseek-chat",
+            "messages": [
+                {"role": "system", "content": self._get_system_prompt()},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0,
+            "max_tokens": 1000,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/chat/completions",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            logger.exception("DeepSeek direct decompose call failed: %s", exc)
+            return ""
+        return data.get("choices", [{}])[0].get("message", {}).get("content", "") or ""
+
 
 class RelevanceAgent:
     """Agent that evaluates if retrieved evidence is sufficient for the query."""
@@ -222,97 +405,35 @@ class RelevanceAgent:
         self.model = create_model(model_key)
         self._scoring_prompt = scoring_prompt  # custom scoring scale overrides default
         self.retrieve_fn = retrieve_fn
-        self.max_retries = max_retries
+        self.max_retries = max_retries  # Formal search rounds, including the initial search.
         system_message = BaseMessage(
             role_name="Relevance Evaluator",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
             content=self._get_system_prompt(),
         )
-        self.agent = ChatAgent(system_message=system_message, model=self.model)
+        self.agent = _source_agent(system_message=system_message, model=self.model)
 
     def _get_system_prompt(self) -> str:
-        if self._scoring_prompt:
-            return self._scoring_prompt
-        return """You are an Evidence Adjudication Agent for institutional content analysis.
-
-Your task is NOT to judge general topical similarity.
-
-Your task is to determine whether the retrieved passage provides sufficiently specific and reliable evidence for answering the coding question.
-
-A passage should receive a high score ONLY if a human coder could reasonably use it to make a reliable coding decision.
-
-When in doubt, assign the lower score.
-
-==================================================
-SCORING SCALE
-==================================================
-
-1 — Irrelevant
-The passage does not address the coding question.
-
-2 — Broadly Related
-The passage discusses the same general topic area, but does not provide usable evidence for coding.
-
-3 — Potentially Relevant but Insufficient
-The passage contains partially relevant information, but it is too vague, indirect, or incomplete for reliable coding.
-
-4 — Strong Evidence
-The passage substantially addresses the coding question and likely supports a coding decision, though some ambiguity may remain.
-
-5 — Direct Evidence
-The passage explicitly and unambiguously answers the coding question and is sufficient on its own for coding.
-
-==================================================
-PASSING RULE
-==================================================
-
-Judge Passed = score >= 4
-
-==================================================
-IMPORTANT
-==================================================
-
-Do NOT reward passages simply because they contain similar keywords or discuss related topics.
-
-Focus on whether the passage provides decision-useful evidence.
-
-Respond with valid JSON only:
-{
-  "score": integer,
-  "judge_passed": true/false,
-  "reasoning": "...",
-  "confidence": "low/medium/high"
-}"""
+        custom = self._scoring_prompt or ""
+        for rule in (DECISION_RULES, SCOPE_OUTPUT_RULES, RELEVANCE_CONTRACT):
+            custom = custom.replace(rule.strip(), "")
+        custom = re.sub(
+            r"(?ms)^=+\s*\nOUTPUT FORMAT\s*\n=+\s*\n.*?(?=^=+\s*\n[A-Z][A-Z &]+\s*\n=+|\Z)",
+            "", custom)
+        return (custom + "\n" + RELEVANCE_RULES + "\n" + CODEBOOK_INTERPRETATION_RULES
+                + "\n" + EXACT_QUESTION_RULES)
 
     _MAX_RETRIES = 3
 
-    def _evaluate_chunk(self, index: int, source: str, content: str, question: str, explanation: str) -> dict:
-        """Evaluate a single chunk, retrying up to _MAX_RETRIES times on failure."""
-        prompt = f"""==================================================
-INPUT
-==================================================
-
-Core Question:
-{question}
-
-Explanation:
-{explanation}
-
-Retrieved Passage:
-{content}
-
-==================================================
-OUTPUT FORMAT
-==================================================
-
-{{
-  "score": integer,
-  "judge_passed": true/false,
-  "reasoning": "...",
-  "confidence": "low/medium/high"
-}}"""
-
+    def _evaluate_chunk(self, index: int, source: str, content: str, question: str, explanation: str,
+                        evidence_chunk: dict | None = None) -> dict:
+        """Screen once; only transport failures may retry in a fresh conversation."""
+        supplied_chunks = getattr(content, "chunks", [])
+        if evidence_chunk is None and supplied_chunks:
+            evidence_chunk = supplied_chunks[0]
+        prompt = ("Core Question:\n" + question + "\nExplanation:\n" + explanation
+                  + "\nRetrieved Passage:\n" + str(content) + "\n" + RELEVANCE_CONTRACT)
         # Each thread needs its own ChatAgent instance (ChatAgent is not thread-safe)
         system_message = BaseMessage(
             role_name="Relevance Evaluator",
@@ -320,300 +441,161 @@ OUTPUT FORMAT
             meta_dict=None,
             content=self._get_system_prompt(),
         )
-        agent = ChatAgent(system_message=system_message, model=self.model)
-
-        last_exc: Exception | None = None
+        prompt += "\n" + OUTPUT_RULES
+        raw, received, last_exc = "", False, None
+        input_audit = []
+        # Transport failures may retry in a fresh conversation. Once any reply
+        # arrives, missing fields/invalid JSON never cause another model call.
         for attempt in range(self._MAX_RETRIES):
             try:
-                response = agent.step(prompt)
-                raw = response.msg.content
-                parsed = extract_json_from_llm(raw)
-                if not isinstance(parsed, dict):
-                    raise ValueError("non-dict response")
-                score = int(parsed.get("score", 1))
-                return {
-                    "index": index,
-                    "source": source,
-                    "score": score,
-                    "judge_passed": score >= 4,
-                    "reasoning": parsed.get("reasoning", ""),
-                    "confidence": parsed.get("confidence", "medium"),
-                }
+                agent = _source_agent(system_message=system_message, model=self.model)
+                response = budgeted_step(agent, prompt, getattr(self, "model", None), input_audit)
+                raw, received = response.msg.content or "", True
+                break
+            except ContextBudgetExceeded as exc:
+                last_exc = exc
+                break
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Relevance chunk %d attempt %d/%d failed: %s", index, attempt + 1, self._MAX_RETRIES, exc)
-
-        logger.error("Relevance chunk %d failed after %d retries: %s", index, self._MAX_RETRIES, last_exc)
-        return {
-            "index": index,
-            "source": source,
-            "score": 1,
-            "judge_passed": False,
-            "reasoning": "",
-            "confidence": "low",
-        }
+                logger.warning("Relevance transport attempt %d failed: %s", attempt + 1, type(exc).__name__)
+        parsed = extract_json_from_llm(raw) if received else None
+        scope_errors = []
+        if isinstance(parsed, dict):
+            if evidence_chunk is not None:
+                parsed = EvidenceBindings(supplied_chunks or [evidence_chunk]).output(parsed)
+                scope_errors = screening_source_errors(parsed, [evidence_chunk])
+            gaps = output_gaps("relevance", parsed,
+                ("reasoning", "context_status", "context_requests"), scope_errors,
+                check_scope_explanations=False)
+            status = parsed.get("context_status")
+            if not isinstance(status, str) or status not in {"irrelevant", "needs_context", "sufficient"}:
+                gaps += output_gaps("relevance", {}, errors=["筛选状态缺失或无效；保留候选。"])
+            if parsed.get("context_status") == "needs_context" and not parsed.get("context_requests"):
+                gaps += output_gaps("relevance", {}, errors=["需要补取但没有具体目标；保留原文和缺口，不编造请求。"])
+            try:
+                score = int(parsed.get("score"))
+                if isinstance(parsed.get("score"), bool) or score not in range(1, 6):
+                    raise ValueError("Score outside 1..5")
+            except (TypeError, ValueError, OverflowError):
+                score = None
+                if "score" in parsed:
+                    gaps += output_gaps("relevance", {}, errors=["旧版相关性评分不是1至5的整数；保留候选。"])
+            return {"index": index, "source": source, "score": score,
+                "judge_passed": score is not None and score >= 4,
+                "reasoning": parsed.get("reasoning"), "confidence": parsed.get("confidence"),
+                "evidence_role": parsed.get("evidence_role", "candidate"),
+                "missing_evidence": parsed.get("missing_evidence", []),
+                "scope_check": parsed.get("scope_check"), "raw_model_output": raw,
+                "raw_model_attempts": [raw], "explanation_validation_errors": scope_errors,
+                "evidence_bindings": parsed.get("evidence_bindings"),
+                "context_status": status if isinstance(status, str) else "candidate",
+                "context_requests": parsed.get("context_requests", []),
+                "delivery_gaps": gaps, "output_delivery_policy": DELIVERY_POLICY,
+                "input_budget_audit": input_audit}
+        gaps = output_gaps("relevance", parsed)
+        if received:
+            gaps[0]["raw_reply"] = raw
+        return {"index": index, "source": source, "score": None, "judge_passed": False,
+            "reasoning": None, "confidence": None, "context_status": "candidate",
+            "context_requests": [], "raw_model_output": raw,
+            "raw_model_attempts": [raw] if received else [],
+            "delivery_gaps": gaps,
+            "output_delivery_policy": DELIVERY_POLICY, "input_budget_audit": input_audit,
+            "evaluation_error": "Relevance reply is not a JSON object" if received else str(last_exc),
+            "input_budget_exceeded": isinstance(last_exc, ContextBudgetExceeded)}
 
     def evaluate(self, question: str, chunks: list[dict], explanation: str = "") -> dict:
-        """Evaluate all chunks in parallel using a thread pool."""
-        indexed = [
-            (i, chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown")), chunk.get("content", ""))
-            for i, chunk in enumerate(chunks)
-        ]
+        """Screen every candidate once, in parallel; set sufficiency belongs to the Judges.
+
+        Only an explicit, reasoned ``irrelevant`` verdict excludes a candidate.
+        Missing or failed evaluations keep the candidate for the Judges.
+        """
+        if not chunks and not getattr(self, "_coverage_snapshot", {}).get("article_targets"):
+            return {"overall_sufficient": False, "passed_chunks_count": 0, "total_chunks_count": 0,
+                    "chunks": [], "evidence_groups": [], "evidence_version": EVIDENCE_VERSION,
+                    "missing_evidence": ["Operative text for: " + question], "retry_queries": []}
+        indexed = []
+        for i, chunk in enumerate(chunks):
+            cid = chunk_id(chunk)
+            origins = set(chunk.get("metadata", {}).get("context_for", []))
+            companions = [c for c in chunks if chunk_id(c) != cid and
+                (cid in c.get("metadata", {}).get("context_for", []) or chunk_id(c) in origins)]
+            indexed.append((i, chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown")),
+                            format_model_evidence([chunk, *companions], scope_reports=False), chunk))
 
         chunk_results: list[dict] = [{}] * len(chunks)
 
-        with ThreadPoolExecutor(max_workers=min(len(chunks), 8)) as pool:
+        with ThreadPoolExecutor(max_workers=max(1, min(len(chunks), 8))) as pool:
             futures = {
                 pool.submit(self._evaluate_chunk, i, source, content, question, explanation): i
-                for i, source, content in indexed
+                for i, source, content, chunk in indexed
             }
             for future in as_completed(futures):
                 result = future.result()
                 chunk_results[result["index"]] = result
 
-        passed_count = sum(1 for c in chunk_results if c.get("judge_passed", False))
+        for item, chunk in zip(chunk_results, chunks):
+            item["chunk_id"] = chunk_id(chunk)
+            item["scope_validation_errors"] = screening_source_errors(item, [chunk])
+        excluded = {item["chunk_id"] for item in chunk_results
+                    if item.get("context_status") == "irrelevant"
+                    and isinstance(item.get("reasoning"), str) and item["reasoning"].strip()}
+        requests = [request for item in chunk_results if item.get("context_status") == "needs_context"
+                    for request in (item.get("context_requests") or []) if isinstance(request, dict)
+                    and request.get("chunk_id") not in excluded
+                    and isinstance(request.get("reason"), str) and request["reason"].strip()]
+        model_errors = [item["evaluation_error"] for item in chunk_results if item.get("evaluation_error")]
+        retained = {chunk_id(c) for c in chunks if chunk_id(c) not in excluded}
+        for item in chunk_results:
+            item["individually_passed"] = item["judge_passed"] and not item.get("scope_validation_errors")
+            item["retained_for_judges"] = item["chunk_id"] in retained
+            item["validated_group_member"] = False
+            item["retention_reason"] = ("相关候选交给 Judge；补取和证据组校验结果作为审查信息，不作为整题阻断条件。"
+                if item["chunk_id"] in retained else "已明确判断与本题无关。")
+            if item["chunk_id"] in retained:
+                item["evidence_role"] = "candidate"
+        scope_requests = []
+        seen_requests = set()
+        for request in requests:
+            key = context_request_key(request)
+            if key not in seen_requests:
+                seen_requests.add(key)
+                scope_requests.append(request)
+        missing = (["Referenced chapter or title scope/application text needed to establish applicability."]
+                   if scope_requests else [])
         return {
-            "overall_sufficient": passed_count > 0,
-            "passed_chunks_count": passed_count,
+            "overall_sufficient": False,
+            "passed_chunks_count": len(retained),
             "total_chunks_count": len(chunks),
             "chunks": chunk_results,
+            "evidence_groups": [], "evidence_version": EVIDENCE_VERSION,
+            "handoff_policy": JUDGE_HANDOFF_POLICY, "judge_candidate_ids": sorted(retained),
+            "has_judge_candidates": bool(retained), "supported_chunks_count": 0,
+            "missing_evidence": missing, "scope_requests": scope_requests,
+            "retry_queries": [], "validation_errors": [],
+            "individual_evaluation_errors": model_errors,
+            "excluded_chunk_ids": sorted(excluded),
+            "context_triage": [{"chunk_id": item["chunk_id"], "status": item.get("context_status", "candidate"),
+                                "requests": item.get("context_requests", [])} for item in chunk_results],
+            "input_budget_exceeded": False,
+            "validation_blocked": False,
         }
 
-    def _decide_next_params(
-        self,
-        question: str,
-        explanation: str,
-        last_eval: dict,
-        all_attempts: list[dict],
-    ) -> dict:
-        """Use LLM with a FunctionTool to choose retrieval params for the next attempt."""
-        from camel.toolkits import FunctionTool
-
-        decided: dict = {}
-
-        def set_retrieval_params(
-            top_k: int,
-            hybrid_alpha: float,
-            score_threshold: float = 0.0,
-            use_reranking: bool = False,
-            use_query_expansion: bool = False,
-        ) -> str:
-            """Set parameters for the next document retrieval attempt.
-
-            Args:
-                top_k: Number of chunks to retrieve (increase when results are thin).
-                hybrid_alpha: 0.0 = pure keyword (BM25), 1.0 = pure semantic vector.
-                    Lower when the question needs exact term matching.
-                score_threshold: Minimum relevance score to keep a chunk (0.0–1.0).
-                use_reranking: Re-rank retrieved chunks by cross-encoder score.
-                use_query_expansion: Expand query with synonyms/related terms.
-            """
-            decided.update({
-                "top_k": top_k,
-                "hybrid_alpha": hybrid_alpha,
-                "score_threshold": score_threshold,
-                "use_reranking": use_reranking,
-                "use_query_expansion": use_query_expansion,
-            })
-            return f"Parameters set: top_k={top_k}, alpha={hybrid_alpha}"
-
-        tool = FunctionTool(set_retrieval_params)
-        system_msg = BaseMessage(
-            role_name="Retrieval Optimizer",
-            role_type=RoleType.ASSISTANT,
-            meta_dict=None,
-            content="""You are a retrieval parameter optimizer for policy document search.
-When the retrieved chunks are insufficient, call set_retrieval_params() with better parameters.
-
-Guidelines:
-- Increase top_k when too few chunks were returned.
-- Lower hybrid_alpha (toward 0.0) for questions needing exact term/article-number matching.
-- Raise hybrid_alpha (toward 1.0) for conceptual/thematic questions.
-- Raise score_threshold (0.1–0.3) when results contain noisy off-topic chunks.
-- Enable use_reranking when results were close but ordering seemed wrong.
-- Enable use_query_expansion when the query could benefit from synonyms.
-
-Always call set_retrieval_params() exactly once.""",
-        )
-        optimizer = ChatAgent(system_message=system_msg, model=self.model, tools=[tool])
-
-        history = "\n".join(
-            f"  Attempt {a['attempt'] + 1}: top_k={a['params'].get('top_k')}, "
-            f"alpha={a['params'].get('hybrid_alpha', 0.5):.2f}, "
-            f"reranking={a['params'].get('use_reranking')}, "
-            f"expansion={a['params'].get('use_query_expansion')} "
-            f"→ {a['passed_count']}/{a['num_results']} passed"
-            for a in all_attempts
-        )
-        prompt = (
-            f"Question: {question}\n\nExplanation: {explanation}\n\n"
-            f"Retrieval history:\n{history}\n\n"
-            f"Last result: {last_eval['passed_chunks_count']}/{last_eval['total_chunks_count']} chunks passed. "
-            "Insufficient. Call set_retrieval_params() with better parameters."
-        )
-        try:
-            optimizer.step(prompt)
-        except Exception as exc:
-            logger.warning("_decide_next_params LLM call failed: %s", exc)
-
-        if not decided:
-            prev = all_attempts[-1]["params"]
-            decided = {
-                "top_k": min(prev.get("top_k", 5) + 5, 20),
-                "hybrid_alpha": max(prev.get("hybrid_alpha", 0.5) - 0.2, 0.1),
-                "score_threshold": prev.get("score_threshold", 0.0),
-                "use_reranking": True,
-                "use_query_expansion": True,
-            }
-        return decided
+    def screen_candidates(self, question: str, chunks: list[dict], explanation: str = "") -> dict:
+        """Screening entry point used by the retrieval controller (spec 04)."""
+        return self.evaluate(question, chunks, explanation)
 
     def evaluate_with_retrieval(
-        self,
-        question: str,
-        explanation: str,
-        initial_chunks: list[dict],
-        initial_params: dict,
-        on_attempt: Any | None = None,
+        self, question: str, explanation: str, initial_chunks: list[dict],
+        initial_params: dict, on_attempt: Any | None = None,
+        context_expander: Any | None = None,
+        scope_retriever: Any | None = None,
+        initial_query: str | None = None,
     ) -> dict:
-        """Evaluate chunks and retry retrieval up to max_retries times if insufficient.
-
-        Uses LLM-driven parameter selection (via FunctionTool) to decide what to change.
-        Falls back to a heuristic when the LLM call fails.
-
-        Args:
-            on_attempt: Optional callback(attempt_record, eval_result) called after each attempt.
-                        Use for live status updates during the pipeline run.
-
-        Returns:
-            Standard evaluate() result dict plus:
-                retrieval_attempts: list of per-attempt metadata
-                best_attempt: index of the best attempt
-                best_chunks: raw chunks from the best attempt (for downstream stages)
-        """
-        if self.retrieve_fn is None:
-            result = self.evaluate(question, initial_chunks, explanation)
-            attempt = {"attempt": 0, "params": initial_params, "num_results": len(initial_chunks),
-                       "passed_count": result["passed_chunks_count"], "sufficient": result["overall_sufficient"]}
-            if on_attempt:
-                on_attempt(attempt, result, initial_chunks)
-            return {**result, "retrieval_attempts": [attempt], "best_attempt": 0, "best_chunks": initial_chunks}
-
-        best_chunks = initial_chunks
-        best_eval: dict | None = None
-        best_attempt_idx = 0
-        all_attempts: list[dict] = []
-        current_chunks = initial_chunks
-        current_params = dict(initial_params)
-
-        for attempt_num in range(self.max_retries):
-            if attempt_num > 0:
-                try:
-                    current_chunks = self.retrieve_fn(**current_params)
-                except Exception as exc:
-                    logger.warning("Retrieval attempt %d failed: %s", attempt_num, exc)
-                    break
-
-            eval_result = self.evaluate(question, current_chunks, explanation)
-            attempt_record: dict = {
-                "attempt": attempt_num,
-                "params": dict(current_params),
-                "num_results": len(current_chunks),
-                "passed_count": eval_result["passed_chunks_count"],
-                "sufficient": eval_result["overall_sufficient"],
-            }
-            all_attempts.append(attempt_record)
-            if on_attempt:
-                on_attempt(attempt_record, eval_result, current_chunks)
-
-            if best_eval is None or eval_result["passed_chunks_count"] > best_eval["passed_chunks_count"]:
-                best_chunks = current_chunks
-                best_eval = eval_result
-                best_attempt_idx = attempt_num
-
-            if eval_result["overall_sufficient"]:
-                break
-
-            if attempt_num < self.max_retries - 1:
-                current_params = self._decide_next_params(question, explanation, eval_result, all_attempts)
-
-        if best_eval is None:
-            best_eval = self.evaluate(question, initial_chunks, explanation)
-
-        return {
-            **best_eval,
-            "retrieval_attempts": all_attempts,
-            "best_attempt": best_attempt_idx,
-            "best_chunks": best_chunks,
-        }
-
-
-class ScopeContextResolver:
-    """Agent that resolves scope and exception context from policy documents."""
-
-    def __init__(self, model_key: str | None = None):
-        self.model = create_model(model_key)
-        system_message = BaseMessage(
-            role_name="Scope & Context Resolver",
-            role_type=RoleType.ASSISTANT,
-            meta_dict=None,
-            content=self._get_system_prompt(),
-        )
-        self.agent = ChatAgent(system_message=system_message, model=self.model)
-
-    def _get_system_prompt(self) -> str:
-        return """You are a scope and context resolver for policy document analysis.
-
-Your task is to identify and resolve:
-1. **Scope**: What is the scope of application? (geographic, temporal, entity types)
-2. **Exceptions**: What exceptions, exemptions, or special conditions apply?
-3. **Context Relationships**: How do different policy sections relate to each other?
-4. **Dependencies**: What other policies or regulations does this reference?
-
-Respond in JSON format:
-{
-    "scope": {
-        "geographic": ["list of applicable regions"],
-        "temporal": "time period of applicability",
-        "entities": ["types of entities covered"]
-    },
-    "exceptions": [
-        {"condition": "...", "description": "..."}
-    ],
-    "cross_references": [
-        {"document": "...", "section": "...", "relevance": "..."}
-    ],
-    "enriched_context": "Summary of the policy context with scope and exceptions"
-}"""
-
-    def resolve(self, query: str, chunks: list[dict], relevance_result: dict) -> dict:
-        """Resolve scope and context from validated chunks."""
-        chunks_text = ""
-        for i, chunk in enumerate(chunks):
-            source = chunk.get("source", chunk.get("metadata", {}).get("source", "Unknown"))
-            content = chunk.get("content", "")
-            chunks_text += f"\n--- Chunk {i} (Source: {source}) ---\n{content}\n"
-
-        prompt = f"""Query: {query}
-
-Policy Document Excerpts:
-{chunks_text}
-
-Analyze these excerpts to identify the scope, exceptions, cross-references, and overall context.
-Provide a comprehensive context resolution that will help answer the query accurately."""
-
-        response = self.agent.step(prompt)
-        try:
-            content = response.msg.content
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0]
-            return json.loads(content.strip())
-        except Exception:
-            return {
-                "scope": {"geographic": [], "temporal": "", "entities": []},
-                "exceptions": [],
-                "cross_references": [],
-                "enriched_context": chunks_text,
-            }
+        """Run the fixed search plan, one screening pass and one context batch (spec 04)."""
+        from schema_to_workforce.rag.coverage_retrieval import run_retrieval
+        return run_retrieval(self, question, explanation, initial_chunks, initial_params,
+                             on_attempt, context_expander, scope_retriever, initial_query)
 
 
 class JudgeAgent:
@@ -624,6 +606,7 @@ Respond with valid JSON only (no markdown fences required, but allowed).
 Use the JSON structure requested in the task prompt. If confidence is expressed as low/medium/high,
 that is acceptable.
 When a coding scheme is available, include "assigned_code" if you can justify one from the evidence.
+Your code is an unverified Judge opinion for Result; do not claim independent verification.
 """
 
     DEFAULT_PROMPT_NAMES = {
@@ -787,14 +770,15 @@ Identify: Off-topic content, missing key query aspects, or insufficient focus.""
             role_name=f"Judge Agent ({judge_type})",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
-            content="You are a policy document analysis judge.\n" + self.JUDGE_JSON_SCHEMA,
+            content="You are a policy document analysis judge.\n" + self.JUDGE_JSON_SCHEMA + "\n" + BASIS_RULES + "\n" + DECISION_RULES,
         )
-        self.agent = ChatAgent(system_message=system_message, model=self.model)
+        self.agent = _source_agent(system_message=system_message, model=self.model)
 
-    def evaluate(self, query: str, context: dict, scope_context: dict, decompose_result: DecomposeResult | None = None) -> dict:
-        """Evaluate a specific aspect of the policy analysis."""
+    def _request(self, query, context, scope_context, decompose_result):
         explanation = decompose_result.explanation if decompose_result else ""
-        validated_chunks = _format_validated_chunks(context.get("chunks", []))
+        chunks = context.get("chunks", [])
+        known_chunks = context.get("_judge_known_chunks", chunks)
+        validated_chunks = format_judge_evidence(chunks, known_chunks)
         coding_section = ""
         if decompose_result and decompose_result.coding_scheme:
             scheme_lines = "\n".join(
@@ -803,23 +787,60 @@ Identify: Off-topic content, missing key query aspects, or insufficient focus.""
             coding_section = f"\n\nCoding Scheme (assign one of these codes when justified):\n{scheme_lines}\n"
 
         prompt = _render_prompt_template(
-            self.prompt_template,
+            current_coding_prompt(self.prompt_template).replace(DECISION_RULES.strip(), ""),
             {
                 "question": query,
                 "explanation": explanation,
                 "validated_chunks": validated_chunks,
             },
         )
+        if "{validated_chunks}" not in self.prompt_template:
+            prompt += f"\n\nValidated Chunks:\n{validated_chunks}\n"
+        if "{question}" not in self.prompt_template:
+            prompt += f"\nCore Question:\n{query}\n"
+        if "{explanation}" not in self.prompt_template:
+            prompt += f"\nExplanation:\n{explanation}\n"
         prompt += (
+            f"\n{CODING_STRENGTH_RULES}\n"
+            f"\n{EVIDENCE_RELATION_RULES}\n"
             f"{coding_section}\n\n"
-            "Additional runtime context:\n"
-            f"Scope & Context Resolution:\n{str(scope_context)}\n\n"
-            "Return valid JSON only."
+            "Return valid JSON only. Include scope_checks for EACH supplied passage, "
+            "using the mandatory location/scope schema above."
         )
+        prompt += _handoff_context({"context_retrieval": judge_handoff_facts(
+            context, chunks, known_chunks, resolver=scope_context)})
+        prompt += "\n" + EXACT_QUESTION_RULES + "\n" + OUTPUT_RULES
+        coverage_block = "\nPROGRAM SOURCE COVERAGE:\n" + json.dumps(
+            judge_coverage(context.get("verification_coverage"), chunks), ensure_ascii=False)
+        prompt += coverage_block
+        if context.get("_budget_partitioned"):
+            prompt += ("\nBATCH ASSESSMENT: You see a subset of the relevant originals. "
+                "Assess every supplied passage. Your code is provisional for this packet, "
+                "not a whole-agreement conclusion. A feature missing here cannot establish global absence. "
+                "Keep cross-packet references and unresolved issues explicit.\n")
+        return prompt, coverage_block
 
-        response = self.agent.step(prompt)
+    def evaluate(self, query: str, context: dict, scope_context: dict, decompose_result: DecomposeResult | None = None) -> dict:
+        """Evaluate all originals, using bounded independent packets if needed."""
+        prompt, coverage_block = self._request(query, context, scope_context, decompose_result)
+        input_audit = []
+        # Judge coverage is already a compact receipt, with no optional target
+        # catalogue. Preserve its facts and all gaps; split originals if needed.
+        try:
+            response = budgeted_step(self.agent, prompt, getattr(self, "model", None), input_audit)
+        except ContextBudgetExceeded:
+            if context.get("_budget_partitioned") or len(context.get("chunks", [])) < 2:
+                raise
+            return self._evaluate_batches(query, context, scope_context, decompose_result)
         raw = response.msg.content or ""
-        parsed = extract_json_from_llm(raw)
+        initial_raw = raw
+        judge_attempts = [{"attempt": 0, "raw_model_output": raw}]
+        bindings = EvidenceBindings(context.get("chunks", []))
+        parsed = bindings.output(extract_json_from_llm(raw))
+        required_ids = {chunk_id(c) for c in context.get("chunks", [])}
+        if isinstance(parsed, dict):
+            _, scope_errors = validate_scope_checks(parsed.get("scope_checks", []), context.get("chunks", []), required_ids, require_support=False)
+            judge_attempts[0]["scope_validation_errors"] = scope_errors
         if isinstance(parsed, dict):
             if parsed.get("score") is None:
                 inferred_score = _confidence_to_score(parsed.get("confidence"))
@@ -830,88 +851,142 @@ Identify: Off-topic content, missing key query aspects, or insufficient focus.""
                     if isinstance(parsed.get(key), str) and parsed[key].strip():
                         parsed["feedback"] = parsed[key].strip()
                         break
-            return normalize_judge_result(parsed, raw, self.judge_type)
+            result = normalize_judge_result(parsed, raw, self.judge_type)
+            _, scope_errors = validate_scope_checks(parsed.get("scope_checks", []), context.get("chunks", []), required_ids, require_support=False)
+            result["scope_checks"] = parsed.get("scope_checks", [])
+            result["scope_validation_errors"] = scope_errors
+            result["scope_validation"] = "failed" if scope_errors else "passed"
+            result["delivery_gaps"] = output_gaps("judge", parsed, ("scope_checks",), scope_errors)
+            result["provided_chunk_ids"] = [chunk_id(c) for c in context.get("chunks", [])]
+            result["output_delivery_policy"] = DELIVERY_POLICY
+            result["raw_model_output"] = raw
+            result["initial_raw_model_output"] = initial_raw
+            result["judge_delivery_attempts"] = judge_attempts
+            result["evidence_bindings"] = parsed.get("evidence_bindings")
+            result["input_budget_audit"] = input_audit
+            for field in ("negative_assessment", "review_gaps", "model_proposed_code"):
+                if field in parsed:
+                    result[field] = parsed[field]
+            return self._deliver_opinion(result)
 
         if parsed is not None:
             logger.warning("Judge %s returned non-object JSON: %s", self.judge_type, type(parsed).__name__)
 
         logger.debug("Judge %s using markdown fallback parsing", self.judge_type)
-        return normalize_judge_result(None, raw, self.judge_type)
+        result = normalize_judge_result(None, raw, self.judge_type)
+        _, scope_errors = validate_scope_checks([], context.get("chunks", []), required_ids, require_support=False)
+        result.update({"scope_checks": [], "scope_validation_errors": scope_errors,
+                       "scope_validation": "failed" if scope_errors else "passed", "raw_model_output": raw,
+                       "initial_raw_model_output": initial_raw, "judge_delivery_attempts": judge_attempts,
+                       "input_budget_audit": input_audit})
+        result["delivery_gaps"] = output_gaps("judge", parsed, errors=scope_errors)
+        result["provided_chunk_ids"] = [chunk_id(c) for c in context.get("chunks", [])]
+        result["output_delivery_policy"] = DELIVERY_POLICY
+        result["unparsed_reply"] = raw
+        return self._deliver_opinion(result)
+
+    @staticmethod
+    def _deliver_opinion(result):
+        """Deliver a Judge opinion; only post-review decides human review status."""
+        result = judge_opinion(result)
+        # Preserve existing execution provenance, not a human-review decision.
+        result.update(code_validated=False, code_withheld=False,
+                      basis_verification="not_run", basis_verification_policy=VERIFICATION_POLICY)
+        if decision_code(result) is None:
+            result["model_proposed_code"] = None
+        return result
+
+    def _evaluate_batches(self, query, context, scope_context, task):
+        model = self.model
+        budget = model.evidence_input_budget
+        def subset(chunks):
+            return {**context, "chunks": chunks, "_budget_partitioned": True,
+                    "_judge_known_chunks": context.get("_judge_known_chunks", context["chunks"]),
+                    "verification_coverage": restricted_coverage(context.get("verification_coverage"), chunks)}
+        def fits(chunks):
+            ctx = subset(chunks)
+            request, block = self._request(query, ctx, scope_context, task)
+            return conservative_size(evidence_messages(self.agent, request)) <= budget
+        packets = partition_originals(context["chunks"], fits)
+        outputs = []
+        for packet in packets:
+            worker = JudgeAgent.__new__(JudgeAgent)
+            worker.judge_type, worker.model, worker.prompt_template = self.judge_type, model, self.prompt_template
+            worker.agent = _source_agent(system_message=self.agent.system_message, model=model)
+            output = worker.evaluate(query, subset(packet), scope_context, task)
+            output["assessed_chunk_ids"] = [chunk_id(c) for c in packet]
+            outputs.append(output)
+        checks = [check for output in outputs for check in output.get("scope_checks", [])]
+        errors = [error for output in outputs for error in output.get("scope_validation_errors", [])]
+        return self._deliver_opinion({"judge_type": self.judge_type, "assigned_code": None,
+            "answer": "All candidates were assessed in separate packets; packet codes are not global decisions.",
+            "feedback": "Result must independently synthesise the packet findings against original evidence.",
+            "scope_checks": checks, "scope_validation": "failed" if errors else "passed",
+            "scope_validation_errors": errors,
+            "batch_assessments": [judge_handoff(output, context["chunks"]) for output in outputs],
+            "assessed_chunk_ids": [chunk_id(c) for c in context["chunks"]],
+            "raw_model_output": model_json([output.get("raw_model_output", "") for output in outputs]),
+            "judge_delivery_attempts": [{"assessed_chunk_ids": output["assessed_chunk_ids"],
+                "attempts": output.get("judge_delivery_attempts", [])} for output in outputs],
+            "input_budget_audit": [entry for output in outputs for entry in output.get("input_budget_audit", [])],
+            "delivery_gaps": [gap for output in outputs for gap in output.get("delivery_gaps", [])],
+            "provided_chunk_ids": [chunk_id(c) for c in context["chunks"]],
+            "output_delivery_policy": DELIVERY_POLICY})
 
 
 class ResultAgent:
     """Agent that aggregates judge metrics into final results with evidence."""
 
     DEFAULT_PROMPT_NAME = "Result Synthesis Default"
+    MAX_REPAIRS = 0
+    DELIVERY_VERSION = "1129-result-delivery-v1-immutable-decision"
+    OUTPUT_CONTRACT = RESULT_CONTRACT
 
-    DEFAULT_PROMPT = """You are a Result Synthesis and Coding Agent for institutional content analysis.
+    DEFAULT_PROMPT = """You are the final adjudicator of the Judge Agents' assessments for policy analysis.
+Use the supplied Judge outputs as the starting point and organizing basis of your decision.
+Compare their conclusions, reasoning and reservations, then verify their arguments against
+the complete original task, codebook and supplied original passages. Retain responsibility
+for the final code; Judge opinions are unverified and agreement is not proof.
 
-Your task is to synthesize the outputs of three analytical agents and produce a final coding decision according to the provided code scheme.
+In the existing synthesis_reasoning field, give one integrated explanation that:
+- Identifies each supplied Judge by its actual J1/J2/J3 identifier or supplied role,
+  states its actual proposed code or answer, and summarizes its central argument or concern.
+- Explains which arguments you accept, qualify or reject, and why, using the original
+  passages and the exact codebook conditions. Distinguish accepting a Judge's code
+  from accepting all of that Judge's reasoning.
+- When Judges disagree, identifies the precise disputed condition or interpretation,
+  addresses each competing position including minority opinions, and explains the
+  decisive source or codebook rule behind your resolution. Never decide by majority vote.
+  Include the required disagreement_review when Judge codes differ, and make its
+  resolution consistent with synthesis_reasoning and final_code.
+- When Judges agree, briefly explains their shared basis and whether their different
+  reasons or robustness concerns affect the final code, scope or confidence.
+- Connects the final code explicitly to this adjudication, preserving material exceptions,
+  contrary evidence and unresolved issues. If departing from every Judge's proposed code,
+  explain the specific omission or error that warrants doing so. If a material dispute
+  remains unresolved, retain the best defensible code when possible and record the
+  competing interpretation with review_required and review_reasons under the existing rules.
 
-You should NOT mechanically vote across agents.
-
-Instead, evaluate:
-- whether the explicit evidence supports the conclusion;
-- whether the institutional interpretation is grounded in the validated chunks;
-- whether robustness concerns weaken or qualify the conclusion;
-- whether the final decision matches the code scheme.
-
-Do not invent evidence beyond the validated chunks.
-Do not overstate certainty.
-If the evidence is insufficient or ambiguous, use the appropriate uncertain, limited, or negative code according to the code scheme.
-
-==================================================
-INPUT
-==================================================
+Make the adjudication visible in synthesis_reasoning itself, even when a separate
+disagreement_review is present. Do not merely list Judge outputs and then give an
+unconnected evidence analysis. Do not invent a missing Judge position or treat an
+abstention or missing output as agreement; explain any material limit on adjudication.
+Use the authoritative output contract supplied by the backend.
 
 Core Question:
 {question}
-
 Explanation:
 {explanation}
-
 Code Scheme:
 {code_scheme}
-
 Validated Chunks:
 {validated_chunks}
-
 Explicit Evidence Agent Output:
 {explicit_evidence_output}
-
 Institutional Interpretation Agent Output:
 {institutional_interpretation_output}
-
 Robustness Assessment Agent Output:
-{robustness_assessment_output}
-
-==================================================
-SYNTHESIS RULES
-==================================================
-
-1. If all three agents substantially agree and evidence is strong, produce a high-confidence final code.
-
-2. If the Explicit Evidence Agent finds unclear evidence but the Institutional Interpretation Agent finds support, consider whether the support is implied, limited, or conditional.
-
-3. If the Robustness Assessment Agent identifies serious ambiguity, exceptions, carve-outs, or missing evidence, reduce confidence or choose a limited/unclear code if available.
-
-4. If the validated chunks do not provide sufficient evidence, do not force a positive code.
-
-5. The final code must be the EXACT CODE VALUE from the Code Scheme (the number or key on the left-hand side of the colon, e.g. "0" or "2"), NOT the label text.
-
-==================================================
-OUTPUT FORMAT
-==================================================
-
-{
-  "final_answer": "brief narrative verdict (yes/no/limited/unclear)",
-  "final_code": "<EXACT code value from Code Scheme, e.g. '0' or '2' — never use the label text here>",
-  "consensus_level": "high/medium/low",
-  "synthesis_reasoning": "...",
-  "key_supporting_evidence": "...",
-  "robustness_concerns": "...",
-  "confidence": "low/medium/high"
-}"""
+{robustness_assessment_output}"""
 
     def __init__(self, model_key: str | None = None, prompt_override: str | None = None):
         self.model = create_model(model_key)
@@ -920,14 +995,122 @@ OUTPUT FORMAT
             role_name="Result Aggregator",
             role_type=RoleType.ASSISTANT,
             meta_dict=None,
-            content="You are a result aggregation agent for policy coding analysis. Return valid JSON only.",
+            content="You are the final adjudicator of the supplied Judge assessments. "
+                "Organize your decision around their arguments, verify them against the original "
+                "task, codebook and supplied sources, and explain which positions you accept, "
+                "qualify or reject in synthesis_reasoning. You are responsible for the final code. "
+                "Follow the complete task, source rules and output contract in the user request. "
+                "Judge opinions are unverified; never decide by majority vote.",
         )
-        self.agent = ChatAgent(system_message=system_message, model=self.model)
+        self.agent = _source_agent(system_message=system_message, model=self.model)
+
+    def _stage_originals(self, query, context, task):
+        """Read every candidate in bounded packets; the MODEL chooses rereads.
+
+        This is evidence selection, not programmatic coding or Top-K pruning.
+        Cross-packet dependencies are retained. The final request still receives
+        the full originals selected as necessary, never generated substitutes.
+        """
+        chunks = context["chunks"]
+        all_ids = {chunk_id(c) for c in chunks}
+        catalogue = [{"chunk_id": chunk_id(c), "heading": c.get("metadata", {}).get("section_title", "")}
+                     for c in chunks]
+        system = BaseMessage(role_name="Result Evidence Reader", role_type=RoleType.ASSISTANT,
+            meta_dict=None, content="Read original evidence and identify necessary rereads. Do not assign a final global code.")
+        probe = _source_agent(system_message=system, model=self.model)
+        def request(packet):
+            return ("STAGED ORIGINAL READING. Assess EACH supplied passage against this question. "
+                "Select every potentially decisive provision, definition, qualification and exception for final rereading. "
+                "Keep cross-packet dependencies explicit using actual chunk IDs from the catalogue. "
+                "A missing feature in this packet is not proof of whole-agreement absence. "
+                "Do not assign a final code. Return JSON with assessments (one object per supplied chunk, "
+                "with chunk_id and reasoning), selected_chunk_ids (from THIS packet), required_chunk_ids "
+                "(necessary related originals from the global catalogue), and unresolved_issues (array). "
+                "Explain selections and uncertainty in the assessments; do not copy the full originals.\nQuestion:\n"
+                + OUTPUT_RULES + query + "\nExplanation and codebook:\n" + model_json(task.model_dump() if task else {})
+                + "\nAvailable original IDs (directory only):\n" + model_json(catalogue)
+                + "\nOriginals for this packet:\n" + str(_format_validated_chunks(packet)))
+        budget = self.model.evidence_input_budget
+        packets = partition_originals(chunks, lambda packet:
+            conservative_size(evidence_messages(probe, request(packet))) <= budget)
+        selections, notes, calls, input_audit = set(), [], [], []
+        audit = {"all_read_chunk_ids": [], "reread_chunk_ids": [], "packet_count": len(packets),
+                 "reader_calls": calls, "input_budget_audit": input_audit}
+        self._staged_budget_audit = audit
+        for packet in packets:
+            binding = EvidenceBindings(packet)
+            packet_ids = {chunk_id(c) for c in packet}
+            base = request(packet)
+            draft, errors = None, []
+            for attempt in range(1):
+                agent = _source_agent(system_message=system, model=self.model)
+                prompt = base
+                response = budgeted_step(agent, prompt, self.model, input_audit)
+                raw = response.msg.content or ""
+                draft = extract_json_from_llm(raw)
+                calls.append({"chunk_ids": sorted(packet_ids), "attempt": attempt, "raw_model_output": raw})
+                errors = []
+                if not isinstance(draft, dict):
+                    errors.append("Return the required JSON source-selection object.")
+                else:
+                    assessments = draft.get("assessments", [])
+                    if not isinstance(assessments, list):
+                        assessments = []
+                    assessed = [binding.resolve(item.get("chunk_id")) for item in assessments if isinstance(item, dict)]
+                    if (len(assessed) != len(packet_ids) or set(assessed) != packet_ids
+                            or any(not isinstance(item, dict) or not isinstance(item.get("reasoning"), str)
+                                   or not item["reasoning"].strip() for item in assessments)):
+                        errors.append("Explain exactly every supplied original, using each chunk_id once.")
+                    resolved = {}
+                    for field, allowed in (("selected_chunk_ids", packet_ids), ("required_chunk_ids", all_ids)):
+                        values = draft.get(field)
+                        if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+                            errors.append(f"{field} must be an array of supplied original IDs.")
+                            continue
+                        resolved[field] = [value if value in all_ids else binding.resolve(value) for value in values]
+                        if any(value not in allowed for value in resolved[field]):
+                            errors.append(f"{field} includes an unknown or out-of-packet ID.")
+                    if not isinstance(draft.get("unresolved_issues"), list):
+                        errors.append("Preserve uncertainties in an unresolved_issues array.")
+                    if not errors:
+                        for item, cid in zip(assessments, assessed):
+                            item["chunk_id"] = cid
+                        draft.update(resolved)
+                        selections.update(resolved["selected_chunk_ids"] + resolved["required_chunk_ids"])
+                        notes.append(compact_evidence_payload(draft, chunks))
+                        audit["all_read_chunk_ids"].extend(chunk_id(c) for c in packet)
+                        break
+            if errors:
+                selections.update(packet_ids)
+                if isinstance(draft, dict):
+                    for field in ("selected_chunk_ids", "required_chunk_ids"):
+                        values = draft.get(field, [])
+                        if isinstance(values, list):
+                            selections.update(cid for value in values
+                                if (cid := (value if isinstance(value, str) and value in all_ids
+                                            else binding.resolve(value))) in all_ids)
+                notes.append({"provided_chunk_ids": sorted(packet_ids),
+                    "first_reply": compact_evidence_payload(draft, chunks),
+                    "delivery_gaps": output_gaps("result_reader", draft, errors=errors)})
+                audit["all_read_chunk_ids"].extend(chunk_id(c) for c in packet)
+                audit.setdefault("delivery_gaps", []).extend(output_gaps("result_reader", draft, errors=errors))
+        if not selections:
+            raise ContextBudgetExceeded("Staged reading selected no original for a defensible final judgment; no synthetic 0/NA was assigned.")
+        selected = [c for c in chunks if chunk_id(c) in selections]
+        staged = {**context, "chunks": selected, "_budget_staged": True,
+            "verification_coverage": restricted_coverage(context.get("verification_coverage"), selected),
+            "staged_findings": notes, "_all_originals": chunks, "source_availability": context.get("source_availability", {}),
+            "relevance_candidate_count": context.get("relevance_candidate_count", len(chunks))}
+        audit["reread_chunk_ids"] = [chunk_id(c) for c in selected]
+        return staged, audit
 
     def aggregate(self, query: str, judge_results: list[dict], context: dict, decompose_result: DecomposeResult | None = None) -> dict:
         """Aggregate judge results into final answer with evidence."""
-        import traceback
-
+        context = result_context(context, judge_results)
+        if decompose_result:
+            query = decompose_result.question
+        if not context.get("_budget_staged"):
+            self._staged_budget_audit = None
         explanation = decompose_result.explanation if decompose_result else ""
         validated_chunks = _format_validated_chunks(context.get("chunks", []))
         code_scheme = "No coding scheme provided."
@@ -936,11 +1119,23 @@ OUTPUT FORMAT
                 f"  {opt.code}: {opt.label}" for opt in decompose_result.coding_scheme
             )
         judge_payloads = [
-            json.dumps(result, indent=2, default=str)
-            for result in judge_results
+            model_json({**result_judge_handoff(result, context.get("chunks", []), context.get("_all_originals")),
+                        "judge_id": f"J{index}"})
+            for index, result in enumerate(judge_results, 1) if isinstance(result, dict)
         ]
+        # Remove the standard legacy OUTPUT FORMAT section from saved frontend
+        # profiles. Preserve all other analytical instructions and input slots.
+        template = re.sub(
+            r"(?ms)^=+\s*\nOUTPUT FORMAT\s*\n=+\s*\n.*?(?=^=+\s*\n[A-Z][A-Z &]+\s*\n=+|\Z)",
+            "", current_coding_prompt(self.prompt_template))
+        template = template.replace(self.OUTPUT_CONTRACT.strip(), "")
+        template = template.replace(DECISION_RULES.strip(), "")
+        template = template.replace(DISAGREEMENT_RULES.strip(), "")
+        template = re.sub(
+            r"(?ms)^MANDATORY RESULT OUTPUT CONTRACT[^\n]*\n.*?(?=^=+\s*\n[A-Z][A-Z &]+\s*\n=+|\Z)",
+            "", template)
         prompt = _render_prompt_template(
-            self.prompt_template,
+            template,
             {
                 "question": query,
                 "explanation": explanation,
@@ -951,71 +1146,207 @@ OUTPUT FORMAT
                 "robustness_assessment_output": judge_payloads[2] if len(judge_payloads) > 2 else "{}",
             },
         )
-        prompt += "\n\nReturn valid JSON only."
+        if "{validated_chunks}" not in template:
+            prompt += f"\n\nValidated Chunks:\n{validated_chunks}\n"
+        if "{code_scheme}" not in template:
+            prompt += f"\n\nCode Scheme:\n{code_scheme}\n"
+        # Custom profiles may omit Judge slots, or configure more than three
+        # Judges. A disagreement assessment still needs every actual argument.
+        for payload in judge_payloads:
+            if payload not in prompt:
+                prompt += "\nJUDGE ASSESSMENT:\n" + payload
+        # Custom templates may omit task slots. Always include the complete,
+        # authoritative task rather than relying on an agent's restatement.
+        prompt += "\nCOMPLETE ORIGINAL TASK (authoritative; do not shorten or reinterpret):\n" + model_json(
+            decompose_result.model_dump() if decompose_result else {"question": query})
+        prompt += (f"\n{CODING_STRENGTH_RULES}\n{EVIDENCE_RELATION_RULES.replace(SCOPE_OUTPUT_RULES, RESULT_SCOPE_RULES)}\n"
+            "Return valid JSON only. Include citations as an array of objects with "
+            "chunk_id (supplied selector E1/E2...) and role (support or context). "
+            "The program attaches the exact original passage and its source location; "
+            "do not copy quotes or mechanical IDs. "
+            "One verified support citation that independently establishes the assigned code is enough; "
+            "do not require citations for every retrieved or corroborating article. Other articles are "
+            "auxiliary information. For combined groups, cite the necessary related provisions. "
+            "A support quote must justify the actual assigned code, including its strength and scope, "
+            "not merely mention the topic. "
+            "Include applicability checks for selected citations, necessary group members and absence-check sources only. "
+            "Independently verify scope rather than inheriting a judge's claim. "
+            "Give a defensible best code as final_code; record uncertainty separately with "
+            "review_required and review_reasons. Null is reserved for no defensible judgment.")
 
-        response = self.agent.step(prompt)
-        try:
-            content = response.msg.content
-            parsed = extract_json_from_llm(content)
-            if isinstance(parsed, dict):
-                if parsed.get("assigned_code") is None and parsed.get("final_code") is not None:
-                    parsed["assigned_code"] = parsed.get("final_code")
-                # Normalize assigned_code to string
-                if parsed.get("assigned_code") is not None:
-                    parsed["assigned_code"] = str(parsed["assigned_code"])
-                # Safety net: if assigned_code is a label text (e.g. "yes (hard)") rather than
-                # a code value (e.g. "2"), resolve it to the actual code via the coding scheme.
-                if parsed.get("assigned_code") is not None and decompose_result and decompose_result.coding_scheme:
-                    scheme_codes = {opt.code for opt in decompose_result.coding_scheme}
-                    if parsed["assigned_code"] not in scheme_codes:
-                        # Try case-insensitive label match
-                        raw = parsed["assigned_code"].lower().strip()
-                        resolved = next(
-                            (opt.code for opt in decompose_result.coding_scheme
-                             if opt.label.lower().strip() == raw or raw in opt.label.lower()),
-                            None,
-                        )
-                        if resolved is not None:
-                            logger.debug(
-                                "ResultAgent: resolved assigned_code %r → %r via label match",
-                                parsed["assigned_code"], resolved,
-                            )
-                            parsed["assigned_code"] = resolved
-                if parsed.get("answer") is None and parsed.get("final_answer") is not None:
-                    parsed["answer"] = parsed.get("final_answer")
-                if parsed.get("code_explanation") is None and parsed.get("synthesis_reasoning") is not None:
-                    parsed["code_explanation"] = parsed.get("synthesis_reasoning")
-                if parsed.get("overall_score") is None:
-                    inferred_score = _confidence_to_score(parsed.get("confidence"))
-                    if inferred_score is not None:
-                        parsed["overall_score"] = inferred_score
-                if parsed.get("assigned_label") is None and decompose_result and parsed.get("assigned_code") is not None:
-                    matching = next(
-                        (opt.label for opt in decompose_result.coding_scheme if opt.code == str(parsed["assigned_code"])),
-                        None,
-                    )
-                    parsed["assigned_label"] = matching
-                if parsed.get("evidence") is None and parsed.get("key_supporting_evidence"):
-                    parsed["evidence"] = [
-                        {
-                            "source": "synthesized",
-                            "content": str(parsed["key_supporting_evidence"]),
-                            "relevance": "key_supporting_evidence",
-                        }
-                    ]
-                parsed.setdefault("citations", [])
-                parsed.setdefault("metrics", {})
-                return parsed
-            raise ValueError("Result agent did not return JSON object")
-        except Exception:
-            logger.error(f"Error aggregating results: {traceback.format_exc()}")
-            return {
-                "assigned_code": None,
-                "assigned_label": None,
-                "code_explanation": "",
-                "overall_score": None,
-                "answer": response.msg.content,
-                "metrics": {},
-                "evidence": [],
-                "citations": [],
-            }
+        prompt += "\n" + self.OUTPUT_CONTRACT + "\n" + BASIS_RULES + "\n" + DECISION_RULES
+        prompt += "\n" + RESULT_INPUT_RULES + "\n" + EXACT_QUESTION_RULES
+        prompt += "\n" + DISAGREEMENT_RULES + "\n" + OUTPUT_RULES
+        prompt += "\nPROGRAM JUDGE CODE RECORDS (IDs and codes are facts, not votes):\n" + model_json(
+            judge_code_summary(judge_results, {o.code for o in decompose_result.coding_scheme} if decompose_result else set()))
+        if context.get("staged_findings"):
+            prompt += ("\nSTAGED SOURCE FINDINGS: All original candidates were assessed in earlier packets. "
+                "These are unvalidated model notes, not original evidence. Necessary originals selected by the reader "
+                "are supplied in full above. Verify the code against them, preserve material unresolved issues, "
+                "and never infer absence from an unselected passage or a partial receipt.\n"
+                + model_json(compact_evidence_payload(context["staged_findings"], context["chunks"])))
+        prompt += "\nPROGRAM MATERIAL AVAILABILITY (facts, not coding instructions):\n" + model_json({
+            "relevant_candidate_count": context.get("relevance_candidate_count", len(context.get("chunks", []))),
+            "source_availability": context.get("source_availability", {})})
+        coverage_block = "\nPROGRAM SOURCE COVERAGE:\n" + json.dumps(
+            coverage_prompt(context.get("verification_coverage")), ensure_ascii=False)
+        prompt += coverage_block
+        bindings = EvidenceBindings(context.get("chunks", []))
+        chunks = context.get("chunks", [])
+        # Result must select its own groups. Retrieval assessments cannot clear
+        # a citation check or reappear as repair coverage recommendations.
+        groups = []
+        scheme_codes = {o.code for o in decompose_result.coding_scheme} if decompose_result else set()
+        attempts, candidate, parsed = [], None, None
+        initial_raw = last_raw = ""
+        request = prompt
+        checked = {"errors": [], "valid_citations": [], "rejected_citations": [], "scope_errors": []}
+        call_error = None
+        input_audit = []
+        for attempt in range(1):
+            try:
+                agent = self.agent
+                audit = candidate.get("negative_assessment") if isinstance(candidate, dict) else None
+                preferred = audit.get("scope_ids", []) if isinstance(audit, dict) else []
+                bounded_request = fit_coverage_request(agent, request, getattr(self, "model", None),
+                    context.get("verification_coverage"), coverage_block, preferred if isinstance(preferred, list) else [])
+                response = budgeted_step(agent, bounded_request, getattr(self, "model", None), input_audit)
+                last_raw = response.msg.content or ""
+                if attempt == 0:
+                    initial_raw = last_raw
+                payload = extract_json_from_llm(last_raw)
+                if isinstance(payload, dict):
+                    candidate = payload
+                    parsed = self._normalize_result(bindings.output(candidate), decompose_result)
+                else:
+                    parsed = None
+                checked = validate_result_delivery(parsed, chunks, groups, scheme_codes,
+                    verification_coverage=context.get("verification_coverage"), judge_results=judge_results)
+                attempts.append({"attempt": attempt, "kind": "initial" if not attempt else "repair",
+                    "raw_model_output": last_raw,
+                    "model_proposed_code": parsed.get("assigned_code") if isinstance(parsed, dict) else None,
+                    "validation_errors": checked["errors"], "scope_errors": checked["scope_errors"],
+                    "passed": not checked["errors"]})
+                if not checked["errors"]:
+                    break
+            except Exception as exc:
+                is_budget = isinstance(exc, ContextBudgetExceeded)
+                if is_budget and not attempt and getattr(self, "model", None) is not None and not context.get("_budget_staged") and len(chunks) > 1:
+                    try:
+                        staged, staged_audit = self._stage_originals(query, context, decompose_result)
+                        result = self.aggregate(query, judge_results, staged, decompose_result)
+                        result["staged_input_review"] = staged_audit
+                        result["input_budget_audit"] = input_audit + result.get("input_budget_audit", [])
+                        return result
+                    except Exception as stage_exc:
+                        exc = stage_exc
+                        is_budget = isinstance(exc, ContextBudgetExceeded)
+                call_error = {"kind": "input_budget" if is_budget else "model_call_error",
+                              "message": str(exc) if is_budget else type(exc).__name__}
+                attempts.append({"attempt": attempt, "kind": "repair" if attempt else "initial",
+                                 "passed": False, "call_error": call_error})
+                logger.warning("Result delivery stopped: %s", call_error)
+                break
+
+        # Keep a separate immutable snapshot before any advisory checks.
+        original = deepcopy(candidate) if isinstance(candidate, dict) else {}
+        decision = original_decision(original)
+        result = deepcopy(parsed) if isinstance(parsed, dict) else {}
+        code, reason = decision["code"], decision["reason"]
+        result.update(assigned_code=code, final_code=code, result_decision=decision,
+            result_original_output=original, model_proposed_code=code,
+            null_reason=decision.get("null_reason"), code_withheld=False,
+            coding_status="coded" if code is not None else decision.get("null_reason") or "result_output_error")
+        # Compatibility narrative aliases contain Result's own words only.
+        for key in ("answer", "final_answer", "code_explanation"):
+            result[key] = original.get(key, reason)
+        result["assigned_label"] = next((o.label for o in decompose_result.coding_scheme
+            if str(o.code) == str(code)), None) if code is not None and decompose_result else None
+        result.update(raw_model_output=last_raw, initial_raw_model_output=initial_raw,
+            result_delivery_version=self.DELIVERY_VERSION, result_delivery_attempts=attempts,
+            result_repair_count=0, result_delivery_validation="passed" if not checked.get("errors") else "failed",
+            result_delivery_report=checked,
+            citation_validation_errors=[e["message"] for e in checked.get("errors", [])
+                if e not in checked.get("judge_disagreement", {}).get("errors", [])],
+            scope_validation_errors=checked.get("scope_errors", []),
+            scope_validation="failed" if checked.get("scope_errors") else "passed",
+            citation_warnings=checked.get("scope_errors", []) + checked.get("rejected_citations", []),
+            unverified_citations=checked.get("rejected_citations", []),
+            decision_policy_version=DECISION_VERSION,
+            basis_verification_policy=VERIFICATION_POLICY,
+            verification_coverage=coverage_prompt(context.get("verification_coverage")),
+            absence_verified=checked.get("absence_verified", False),
+            result_input_version=RESULT_INPUT_VERSION,
+            requirements_version=REQUIREMENTS_VERSION,
+            result_input_audit={"provided_chunk_ids": [chunk_id(c) for c in chunks],
+                "original_chunk_ids": [chunk_id(c) for c in chunks], "judge_count": len(judge_results),
+                "relevance_assessments_forwarded": False, "upstream_support_groups_used": False},
+            input_budget_audit=input_audit,
+            result_call_error=call_error,
+            evidence_bindings=bindings.output({})["evidence_bindings"])
+        by_id = {chunk_id(c): c for c in chunks}
+        result["citations"] = [{**citation,
+            "source": by_id[citation["chunk_id"]].get("metadata", {}).get("source", ""),
+            "page_num": by_id[citation["chunk_id"]].get("metadata", {}).get("page_num")}
+            for citation in checked.get("valid_citations", [])]
+        result["judge_disagreement"] = checked.get("judge_disagreement", {})
+        result["decision_validation_errors"] = checked.get("decision_validation", {}).get("errors", [])
+        if getattr(self, "_staged_budget_audit", None) is not None:
+            result["staged_input_review"] = self._staged_budget_audit
+        if call_error:
+            result["review_kind"] = call_error["kind"]
+        result["delivery_gaps"] = output_gaps("result", original,
+            errors=checked.get("errors", []), check_scope_explanations=False)
+        result["output_delivery_policy"] = DELIVERY_POLICY
+        # Fixed source checks run before the small reasoning-only LLM audit.
+        assessment = _assess_coding_basis(original, context, decompose_result, getattr(self, "model", None))
+        if call_error:
+            assessment.setdefault("incomplete_reasons", []).append("Result 调用或输出处理异常：" + call_error["message"])
+            if assessment.get("status") == "trusted":
+                assessment["status"] = "incomplete"
+        result = apply_basis_policy(result, assessment)
+        result["citation_validation"] = ("needs_review" if assessment.get("fixed_checks", {}).get("issues")
+            else "incomplete" if assessment.get("fixed_checks", {}).get("errors") else "passed")
+        return result
+
+    @staticmethod
+    def _normalize_result(parsed, decompose_result):
+        original_code = parsed.get("assigned_code", parsed.get("final_code"))
+        if "final_code" in parsed or "assigned_code" in parsed:
+            selected = parsed.get("final_code") if "final_code" in parsed else parsed.get("assigned_code")
+            parsed["assigned_code"] = selected
+            parsed["final_code"] = selected
+        if not parsed.get("final_answer") and isinstance(parsed.get("synthesis_reasoning"), str):
+            parsed["final_answer"] = parsed["synthesis_reasoning"]
+        if parsed.get("answer") is None and parsed.get("final_answer") is not None:
+            parsed["answer"] = parsed.get("final_answer")
+        if parsed.get("code_explanation") is None and parsed.get("synthesis_reasoning") is not None:
+            parsed["code_explanation"] = parsed.get("synthesis_reasoning")
+        if parsed.get("overall_score") is None:
+            inferred_score = _confidence_to_score(parsed.get("confidence"))
+            if inferred_score is not None:
+                parsed["overall_score"] = inferred_score
+        if parsed.get("assigned_label") is None and decompose_result and parsed.get("assigned_code") is not None:
+            matching = next(
+                (opt.label for opt in decompose_result.coding_scheme if opt.code == str(parsed["assigned_code"])),
+                None,
+            )
+            parsed["assigned_label"] = matching
+        if parsed.get("evidence") is None and parsed.get("key_supporting_evidence"):
+            parsed["evidence"] = [
+                {
+                    "source": "synthesized",
+                    "content": str(parsed["key_supporting_evidence"]),
+                    "relevance": "key_supporting_evidence",
+                }
+            ]
+        if "final_code" in parsed and parsed["final_code"] == original_code:
+            parsed["final_code"] = parsed.get("assigned_code")
+        if "final_code" not in parsed and "assigned_code" in parsed:
+            parsed["final_code"] = parsed["assigned_code"]
+        if "final_code" in parsed and "assigned_code" not in parsed:
+            parsed["assigned_code"] = parsed["final_code"]
+        if parsed.get("assigned_code") is None:
+            parsed["assigned_label"] = None
+        parsed.setdefault("metrics", {})
+        return parsed
